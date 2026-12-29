@@ -1532,6 +1532,14 @@ export const BB_RAMP_L = (BB_RAMP_OUT + BB_RAMP_PIVOT_BACK) / dcos(BB_RAMP_ANGLE
 export const BB_RAMP_TIP_Z = BB_RAMP_PIVOT_Z - BB_RAMP_L * dsin(BB_RAMP_ANGLE);
 
 /**
+ * HOW FAR PAST THE TIP LINE THE RAMP REACHES ON ITS WAY DOWN (in): its lip swings on a circle round a pivot 4.5 in up, so it is
+ * furthest out level with that, 1.35 in past where it lands. R105 holds "at all times", so THIS is what the size of a
+ * robot is judged by (`bbEnvelopeReach`), not `BB_RAMP_OUT`: a Trowel was 23.5 in long with its ramp down and 24.9 as it fell.
+ */
+export const BB_RAMP_SWING_OUT =
+  Math.sqrt((BB_RAMP_OUT + BB_RAMP_PIVOT_BACK) ** 2 + (BB_RAMP_PIVOT_Z - BB_RAMP_FLOOR_Z) ** 2) - BB_RAMP_PIVOT_BACK;
+
+/**
  * ⚠️ **THE RAMP AS A NECTAR BAR** (owner, 2026-11-01: "If someone has a flower ramp, it should be
  * able to double as a nectar bar. It may need another button for control in that case."). The
  * height the bar's lowest edge stands at: midway between a POLLEN's 2.8 in and a NECTAR's 3.6, so
@@ -2723,14 +2731,14 @@ export const BB_TUBE_OUT = { edge: 2.85, corner: 2.9 } as const;
 
 /**
  * HOW FAR PAST THE CHASSIS EACH SIDE OF THIS BUILD REACHES WITH EVERYTHING OUT (in): its intake, side rollers and
- * all, the FLOWER ramp down, and the Box Tube's arm. The one description of "what R105 has to contain besides the
+ * all, the FLOWER ramp on its way down, and the Box Tube's arm. The one description of "what R105 has to contain besides the
  * frame", shared by the size limits and `legal.ts`, which adds a turret's swing to it.
  */
 export function bbEnvelopeReach(spec: RobotSpec): Record<BbEdge, number> {
   const out: Record<BbEdge, number> = { front: 0, back: 0, left: 0, right: 0 };
   const reach = bbIntakeReach(spec) + bbArchetypeWallExtra(bbIntakeKindOf(spec));
   const ramp = bbRampMouth(spec);
-  for (const e of bbIntakeEdges(bbIntakeMountOf(spec))) out[e] = reach + (e === ramp ? BB_RAMP_OUT : 0);
+  for (const e of bbIntakeEdges(bbIntakeMountOf(spec))) out[e] = reach + (e === ramp ? BB_RAMP_SWING_OUT : 0);
   const lift = bbLiftOf(spec);
   if (lift) {
     const d = MOUNT_DIR[lift.mount];

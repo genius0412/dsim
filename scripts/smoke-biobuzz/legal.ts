@@ -7,7 +7,8 @@ import { BB_BOT_BUILD_KEYS, bbBotBuildByKey } from '../../src/games/biobuzz/ai/b
 import { BB_DEFAULT_SPEC } from '../../src/games/biobuzz/coerce';
 import { bbBoxTubeJoints, bbBoxTubePose, bbSizeLimits } from '../../src/games/biobuzz/config';
 import { bbIntakeFolds } from '../../src/games/biobuzz/intakeStage';
-import { bbFullBox, bbSizeLegal, bbStartBox, bbStartsAimed } from '../../src/games/biobuzz/legal';
+import { bbNoFit } from '../../src/games/biobuzz/deck';
+import { bbFullBox, bbSizeLegal, bbSizeOver, bbStartBox, bbStartsAimed } from '../../src/games/biobuzz/legal';
 import { bbCarriesNectar, bbIntakeKindOf, bbLauncherOf, bbLiftOf } from '../../src/games/biobuzz/mechs';
 import { BB_INTAKE_MOUNTS, BB_MOUNT_POSITIONS } from '../../src/games/biobuzz/mounts';
 import { BB_PRESET_LIST, bbSpecMatches } from '../../src/games/biobuzz/presets';
@@ -88,6 +89,7 @@ export function legalChecks(check: Check): void {
   const old = {
     'a double turret on posts, 18 long': was(18, 18, 'front', 'sweeper', { kind: 'twinturret', mount: 'front', mount2: 'back' }),
     'side rollers on both flanks, 17 wide': was(15, 17, 'side', 'siderollers', { kind: 'turret', mount: 'center' }),
+    'a FLOWER ramp on its way down, 14 long with an intake at each end': was(14, 17, 'frontback', 'ramp', { kind: 'turret', mount: 'center' }),
     'a sweeper at both ends of 18 in': was(18, 18, 'frontback', 'sweeper', { kind: 'turret', mount: 'center' }),
   };
   const slip = Object.entries(old).filter(([, s]) => bbSizeLegal(s) || !bbSizeLegal(bbCoerceSpec(s)) || bbLauncherOf(bbCoerceSpec(s), 0).kind !== bbLauncherOf(s, 0).kind);
@@ -120,13 +122,35 @@ export function legalChecks(check: Check): void {
               const raw = { ...BB_DEFAULT_SPEC, drivetrain, length: 15, width: 16, heightIn: 16, intakeMount, bbMech: { launcher: { kind, mount: 'center', hoodDeg: 70 }, lift: tube ? { kind: 'vslide', mount: 'back' } : null, intake: { kind: ik, feed: 'mixed', reject: 'passthrough' } } } as unknown as RobotSpec;
               const s = bbCoerceSpec(raw);
               n++;
-              const same = s.drivetrain === drivetrain && bbLauncherOf(s, 0).kind === kind && bbIntakeKindOf(s) === ik && !!bbLiftOf(s) === tube && bbCarriesNectar(s);
+              // (the one intake that gives way: a FLOWER ramp with a double turret AND a Box Tube fits no size, below)
+              const mine = ik === 'ramp' && tube && kind === 'twinturret' ? 'sweeper' : ik;
+              const same = s.drivetrain === drivetrain && bbLauncherOf(s, 0).kind === kind && bbIntakeKindOf(s) === mine && !!bbLiftOf(s) === tube && bbCarriesNectar(s);
               // (space, not parts: side rollers at both ends of a double or a NECTAR head reach too far for R105, and no
               //  legal size holds two heads, a Box Tube and two intakes. The builder greys both)
               const room = ik !== 'siderollers' && !(tube && kind === 'twinturret');
               if (!same || (s.intakeMount !== intakeMount && room)) lost.push(`${drivetrain} ${intakeMount} ${ik} ${kind} tube ${tube} -> ${name(s)}`);
             }
     check('legal/parts: every drivetrain, launcher, intake, feed and Box Tube goes on one robot with every other', lost.length === 0, lost.length ? `${lost.length} of ${n}: ${lost.slice(0, 4).join(' | ')}` : `${n} builds`);
+  }
+
+  // ...a FLOWER ramp, a double turret and a Box Tube are over 24 in on every chassis they stand on, wherever they stand:
+  // the ramp on its way down one end, the tube's arm out of the other
+  {
+    let [stood, least] = [0, 1e9];
+    for (let length = 12; length <= 18; length += 1)
+      for (const width of [14, 15.5, 17])
+        for (const mount of BB_MOUNT_POSITIONS)
+          for (const mount2 of BB_MOUNT_POSITIONS)
+            for (const tube of ['back', 'left', 'backleft', 'backright', 'right'] as const) {
+              if (mount === 'center' || mount2 === 'center' || mount === mount2) continue;
+              const s = { ...was(length, width, 'front', 'ramp', { kind: 'twinturret', mount, mount2 }), shooterMount: mount } as RobotSpec;
+              s.bbMech = { ...s.bbMech!, lift: { kind: 'vslide', mount: tube } };
+              if (bbNoFit(s)) continue;
+              stood++;
+              const o = bbSizeOver(s);
+              least = Math.min(least, Math.max(o.length, o.width));
+            }
+    check('legal/parts: ...but a FLOWER ramp with a double turret and a Box Tube, which no size holds', stood > 100 && least > 0, `${stood} placings, the nearest ${least.toFixed(2)} in over`);
   }
 
   // ---- the drawing: the cards and builds from all over the range, as they start and with everything out
@@ -196,7 +220,6 @@ export function legalChecks(check: Check): void {
 
       const g = buildRobotGroup(s, 1, 'blue', 'high');
       for (const st of g.userData.intakeStages ?? []) poseStage(st, 0, 0);
-      for (const p of g.userData.rampPivots ?? []) poseRamp(p, 0, 1);
       const p = bbPlacePointLocal(s);
       if (g.userData.tube && p) {
         const { frame, stages } = g.userData.tube;
@@ -204,7 +227,12 @@ export function legalChecks(check: Check): void {
         const h = Math.hypot(d.x, d.y);
         poseBoxTube(g, bbBoxTubeJoints(frame, bbBoxTubePose(frame, stages, p, { x: d.x / h, y: d.y / h }), 1));
       }
-      const b = measure(g);
+      // (the ramp level on its way down, where it stands furthest out, as well as down)
+      const b = new THREE.Vector3();
+      for (const e of g.userData.rampPivots?.length ? [0.69, 0.72, 1] : [1]) {
+        for (const q of g.userData.rampPivots ?? []) poseRamp(q, 0, e);
+        b.max(measure(g));
+      }
       if (Math.max(b.x, b.y) > 24 + SLACK || Math.min(b.x, b.y) > 18 + SLACK || b.z > 29) full.push(`${name(s)}: ${b.toArray().map((q) => q.toFixed(2)).join(' x ')}`);
       disposeRobotGroup(g);
     }
@@ -212,7 +240,7 @@ export function legalChecks(check: Check): void {
     check('legal/drawn: ...some turrets hang out of the cube turned, and those start facing ahead', ahead.length > 0, `${ahead.length} of ${builds.length}, presets ${ahead.filter((s) => BB_PRESET_LIST.includes(s)).map((s) => s.name).join(', ') || 'none'}`);
     check('legal/drawn: R102: every robot as drawn starts inside the 18 in cube', start.length === 0, start.length ? `${start.length}: ${start.slice(0, 3).join(' | ')}` : `${drawn.length} robots`);
     check('legal/drawn: a robot stands on its card and in the builder exactly as it starts a match', posed.length === 0, posed.length ? `${posed.length}: ${posed.slice(0, 2).join(' | ')}` : `${drawn.length} robots`);
-    check('legal/drawn: R105.A: ...and is inside 18 x 24 x 29 with its intake, ramp and Box Tube all out', full.length === 0, full.length ? `${full.length}: ${full.slice(0, 3).join(' | ')}` : `${drawn.length} robots`);
+    check('legal/drawn: R105.A: ...and is inside 18 x 24 x 29 with its intake, ramp and Box Tube all out, and all through the ramp’s swing', full.length === 0, full.length ? `${full.length}: ${full.slice(0, 3).join(' | ')}` : `${drawn.length} robots`);
   } finally {
     if (!had) delete g0.document;
   }

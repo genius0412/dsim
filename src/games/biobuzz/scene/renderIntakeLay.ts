@@ -149,7 +149,7 @@ export interface BbIntakeLay extends BbIntakeRoller {
   /** how far forward the FLOWER ramp leans when it is folded, for a turret's head to turn behind it */
   lean: number;
   /** THE RAMP FOR THE START, or null where it has no better place than in front of the lowered intake: its pivot is on
-   *  the end of an ARM, `r` long about (`x`, `z`), swung back over the frame to angle `back` (`out` in play), with the
+   *  the end of an ARM, `r` long about (`x`, `z`), swung up and over that to angle `back`, above the frame (`out` in play), with the
    *  ramp turned `turn` forward so its sheet stands upright across the front of the folded stage (rad). `path`: how
    *  far the arm and the turn are along at each sixteenth of the stage's fold, so that they never meet on the way */
   visor: { x: number; z: number; r: number; out: number; back: number; turn: number; path: readonly (readonly [arm: number, turn: number])[] } | null;
@@ -168,8 +168,12 @@ export function rampAt(L: Pick<BbIntakeLay, 'rx' | 'rz' | 'visor' | 'lean'>, fol
   const arm = V.out + (V.back - V.out) * a;
   return { x: V.x + V.r * Math.cos(arm), z: V.z + V.r * Math.sin(arm), arm, turn: Math.max(turn, L.lean + (V.turn - L.lean) * b) };
 }
-/** the height of its arm's own hinge, on the pivot plate, over the frame's side plate for the arm to swing clear of that */
-const VISOR_Z = 5.6;
+/** how far past the frame's face a FLOWER ramp may stand at the start to be upright in front of the folded stage, rather
+ *  than low under it (in). `foldedOutOf` in `intakeStage.ts` counts this much */
+const RAMP_START_OUT = 0.6;
+/** how high its arm's own hinge may be on the pivot plate, the first that will do: over the frame's side plate, in whose
+ *  plane the arm and the ramp's own arms are */
+const VISOR_Z = [5.6, 5.4, 5.2, 5.8, 6, 6.3, 6.6] as const;
 
 type Hinge = Pick<BbIntakeLay, 'px' | 'pz' | 'lx' | 'lz'>;
 /** WHERE A CARRIAGE IS: its links raised `link` and the carriage tipped `tip` (rad) */
@@ -243,8 +247,13 @@ const within = (h: readonly Pt[], [x, z]: Pt): boolean =>
     const [bx, bz] = h[(i + 1) % h.length];
     return ((bx - ax) * (z - az) - (bz - az) * (x - ax)) / (Math.hypot(bx - ax, bz - az) || 1) > -0.08;
   });
+/** the FLOWER ramp's arm in its folded frame, from the pivot, counter-clockwise */
+export function bbRampArmOutline(): Pt[] {
+  return [[-0.3, -0.3], [0.3, -0.3], [1, 0.6], [0.98, 5.55], [0.62, 6.2], [0.2, 6.2], [0.42, 5.4], [0.5, 0.85], [-0.3, 0.3]];
+}
+const RAMP_ARM: readonly Pt[] = dense(bbRampArmOutline(), 0.4);
 /** the corners of the FLOWER ramp folded up, from its pivot: its sheet, its side rails, its arms' feet */
-const RAMP_FOLDED: readonly Pt[] = [[1.97, 4.5], [1.66, 4.32], [0.5, 5.2], [-0.1, 6.95], [0.12, 6.95]];
+const RAMP_FOLDED: readonly Pt[] = [[2.03, 4.55], [1.75, 4.32], [0.5, 5.2], [0.02, 5.88], [-0.12, 6.7], [-0.1, 6.95], [0.12, 6.95]];
 const ring = (x: number, z: number, r: number, n: number): Pt[] => Array.from({ length: n }, (_, i): Pt => [x + r * Math.cos((2 * Math.PI * i) / n), z + r * Math.sin((2 * Math.PI * i) / n)]);
 
 export const PIVOT_HUB_R = 0.5;
@@ -409,7 +418,8 @@ export function bbIntakeLay(spec: RobotSpec, m: ReturnType<typeof bbMouths>[numb
   const pts = [...wideP, ...armP];
   const z1 = bbUpperDeckZ(spec) + 0.2;
   // a FLOWER ramp folded up in front of it: its sheet, and the feet of its arms
-  const rampPts = (x: number, z: number, a: number): Pt[] => RAMP_FOLDED.map(([u, w]) => [x + u * Math.cos(a) + w * Math.sin(a), z + w * Math.cos(a) - u * Math.sin(a)]);
+  const turned = (P: readonly Pt[], x: number, z: number, a: number): Pt[] => P.map(([u, w]) => [x + u * Math.cos(a) + w * Math.sin(a), z + w * Math.cos(a) - u * Math.sin(a)]);
+  const rampPts = (x: number, z: number, a: number): Pt[] => turned(RAMP_FOLDED, x, z, a);
   if (swing === 'ramp') while (L.lean < 0.6 && rampPts(L.rx, L.rz, L.lean).some(([u, w]) => hits(u, u, -half, half, w, w))) L.lean += 0.02;
   // (up in play. For the start it stands over the frame, in front of the folded stage, and is not in its way)
   let ramp = swing === 'ramp' ? dense(hull(rampPts(L.rx, L.rz, L.lean)), 0.5) : null;
@@ -584,47 +594,73 @@ export function bbIntakeLay(spec: RobotSpec, m: ReturnType<typeof bbMouths>[numb
       wheelP = bands[2].P = wheels;
     }
   }
-  /** THE RAMP'S WAY THERE: the smoothest run of arm and turn from its place in play to its place at the start that
-   *  keeps its sheet clear of the stage folding meanwhile, and of the robot */
-  const visorPath = (V: NonNullable<BbIntakeLay['visor']>): [number, number][] => {
-    const T = 16;
-    const N = 12;
-    const parts = Array.from({ length: T + 1 }, (_, i) => {
-      const p = stagePose(L, (L.fold * i) / T);
-      return [pts, wheelP].filter((q) => q.length).map((q) => { const P = q.map(([x, z]) => stageAt(L, x, z, p)); return { P, H: hull(P) }; });
-    });
-    const poses = new Map<number, { Q: Pt[]; H: Pt[]; bad: number }>();
-    /** 0 where the ramp is clear there, 1 where it meets the stage, more where it meets the robot */
-    const meets = (t: number, a: number, b: number): number => {
-      let at = poses.get(a * 16 + b);
-      if (!at) {
+  /** THE ARMS THE RAMP IS ON ARE IN THE PLANE OF THE FRAME'S SIDE PLATES: does one round (`x`, `z`) at every point of
+   *  `P` stay above those, and clear of what overhangs? */
+  const armClear = (P: readonly Pt[], a: number): boolean =>
+    P.every(([u, w]) => (u - a > rail || w - a > low(Math.min(u, rail)) + 0.05) && ![1, -1].some((q) => hits(u - a, u + a, q > 0 ? half - 0.28 : 0.16 - half, q > 0 ? half - 0.16 : 0.28 - half, w - a, w + a, 0.02)));
+  const line = ([x0, z0]: Pt, [x1, z1]: Pt): Pt[] => Array.from({ length: 9 }, (_, i): Pt => [x0 + ((x1 - x0) * i) / 8, z0 + ((z1 - z0) * i) / 8]);
+  const armsClear = (V: Pt, x: number, z: number, a: number): boolean => armClear(line(V, [x, z]), 0.34) && armClear(turned(RAMP_ARM, x, z, a), 0);
+  type Visor = NonNullable<BbIntakeLay['visor']>;
+  /** THE RAMP'S WAY THERE, up and over its hinge: the smoothest run of arm and turn from its place in play to its place at
+   *  the start that keeps its sheet clear of the stage folding meanwhile and of the robot, and its arms over the frame.
+   *  Null where there is none. (A*: a step costs the squares of what it moves) */
+  const T = 16;
+  const N = 12;
+  let stages: { P: Pt[]; H: Pt[] }[][] = [];
+  const visorPath = (V: Visor): [number, number][] | null => {
+    // (it may lean further out on the way than it ends)
+    const most = Math.max(N, Math.min(31, Math.ceil((N * (1.9 - L.lean)) / Math.max(0.1, V.turn - L.lean))));
+    if (!stages.length)
+      stages = Array.from({ length: T + 1 }, (_, i) => {
+        const p = stagePose(L, (L.fold * i) / T);
+        return [pts, wheelP].filter((q) => q.length).map((q) => { const P = q.map(([x, z]) => stageAt(L, x, z, p)); return { P, H: hull(P) }; });
+      });
+    const poses = new Map<number, { Q: Pt[]; H: Pt[]; x: number; z: number } | null>();
+    const free = (t: number, a: number, b: number): boolean => {
+      let at = poses.get(a * 32 + b);
+      if (at === undefined) {
         const arm = V.out + ((V.back - V.out) * a) / N;
-        const c = rampPts(V.x + V.r * Math.cos(arm), V.z + V.r * Math.sin(arm), L.lean + ((V.turn - L.lean) * b) / N);
+        const [x, z, turn] = [V.x + V.r * Math.cos(arm), V.z + V.r * Math.sin(arm), L.lean + ((V.turn - L.lean) * b) / N];
+        const c = rampPts(x, z, turn);
         const Q = dense(c, 0.5);
-        poses.set(a * 16 + b, (at = { Q, H: hull(c), bad: Q.some(([u, w]) => hits(u, u, -half, half, w, w) || (body && w < z1 && u < rail - 2.6) || w < low(u) + 0.2) ? 4 : 0 }));
+        const ok = armsClear([V.x, V.z], x, z, turn) && !Q.some(([u, w]) => hits(u, u, -half, half, w, w) || (body && w < z1 && u < rail - 2.6) || w < low(u) + 0.2);
+        poses.set(a * 32 + b, (at = ok ? { Q, H: hull(c), x: Math.min(...c.map((k) => k[0])) - 0.08, z: Math.min(...c.map((k) => k[1])) - 0.08 } : null));
       }
-      const { Q, H } = at;
-      const [x0, z0] = [Math.min(...H.map((k) => k[0])) - 0.08, Math.min(...H.map((k) => k[1])) - 0.08];
-      return at.bad + (parts[t].some((q) => q.P.some((k) => k[0] > x0 && k[1] > z0 && within(H, k)) || Q.some((k) => within(q.H, k))) ? 1 : 0);
+      if (!at) return false;
+      const { Q, H, x, z } = at;
+      return !stages[t].some((q) => q.P.some((k) => k[0] > x && k[1] > z && within(H, k)) || Q.some((k) => within(q.H, k)));
     };
-    let row = new Map<number, { cost: number; way: number[] }>([[0, { cost: 0, way: [0] }]]);
-    for (let t = 1; t <= T; t++) {
-      const next = new Map<number, { cost: number; way: number[] }>();
-      for (const [k, { cost, way }] of row) for (let da = 0; da <= 3; da++) for (let db = 0; db <= 3; db++) {
-        const [a, b] = [(k >> 4) + da, (k & 15) + db];
-        if (a > N || b > N || (N - a > 3 * (T - t)) || (N - b > 3 * (T - t))) continue;
-        const key = a * 16 + b;
-        const least = cost + da * da + db * db;
-        if ((next.get(key)?.cost ?? 1e9) > least) next.set(key, { cost: least, way: [...way, key] });
+    const left = (t: number, a: number, b: number): number => (t === T ? 0 : ((N - a) ** 2 + (N - b) ** 2) / (T - t));
+    type Step = { t: number; a: number; b: number; cost: number; from: Step | null };
+    const open: Step[][] = [];
+    const push = (q: Step): void => void (open[Math.floor(4 * (q.cost + left(q.t, q.a, q.b)))] ??= []).push(q);
+    const done = new Set<number>();
+    push({ t: 0, a: 0, b: 0, cost: 0, from: null });
+    for (let i = 0; i < open.length; i++) while (open[i]?.length) {
+      const q = open[i].pop()!;
+      const key = (q.t * 32 + q.a) * 32 + q.b;
+      if (done.has(key)) continue;
+      done.add(key);
+      if (q.t && !free(q.t, q.a, q.b)) continue;
+      if (q.t === T) {
+        const way: [number, number][] = [];
+        for (let k: Step | null = q; k; k = k.from) way.unshift([k.a / N, k.b / N]);
+        return way;
       }
-      for (const [k, q] of next) q.cost += 1000 * meets(t, k >> 4, k & 15);
-      row = next;
+      const t = q.t + 1;
+      for (let da = 0; da <= 3; da++) for (let db = -3; db <= 4; db++) {
+        const [a, b] = [q.a + da, q.b + db];
+        if (a > N || b < 0 || b > most || N - a > 3 * (T - t) || N - b > 4 * (T - t) || b - N > 3 * (T - t)) continue;
+        const cost = q.cost + da * da + db * db;
+        push({ t, a, b, cost, from: q });
+        i = Math.min(i, Math.floor(4 * (cost + left(t, a, b))));
+      }
     }
-    return row.get(N * 16 + N)!.way.map((k) => [(k >> 4) / N, (k & 15) / N]);
+    return null;
   };
   if (swing === 'ramp' && L.fold > 0) {
     // THE RAMP FOR THE START: as far back as the folded stage, the body and what stands over the mouth let its sheet
-    // stand. Its arms go down outside the frame's own sides
+    // stand, on arms that go there over the frame's side plates
     const F = stagePose(L, L.fold);
     const folded = dense(pts.concat(wheelP).map(([x, z]) => stageAt(L, x, z, F)), 9);
     const skin = hull(folded);
@@ -633,27 +669,42 @@ export function bbIntakeLay(spec: RobotSpec, m: ReturnType<typeof bbMouths>[numb
       const h = hull(P);
       return !q.some(([u, w]) => within(skin, [u, w]) || hits(u, u, -half, half, w, w) || (body && w < z1 && u < rail - 2.6) || w < low(u) + 0.2) && !folded.some((k) => within(h, k));
     };
-    let best: { x: number; z: number; turn: number; out: number } | null = null;
-    for (let turn = L.lean; turn < 1.25; turn += 0.06) for (let z = 5; z < 6.3; z += 0.3) {
+    const found: { x: number; z: number; turn: number; out: number }[] = [];
+    for (let turn = L.lean; turn < 1.25; turn += 0.06) for (let z = 5.1; z < 6.4; z += 0.3) {
       const P0 = rampPts(0, z, turn);
       const nose = Math.max(...P0.map(([u]) => u));
-      for (let out = -0.05; out < (best?.out ?? L.tip - rail) - 0.02; out += 0.05) {
+      for (let out = -0.05; out < L.tip - rail - 0.02; out += 0.05) {
         const x = rail + out - nose;
-        if (x > L.rx - 1 || !clear(P0.map(([u, w]): Pt => [u + x, w]))) continue;
-        best = { x, z, turn, out };
+        if (x > L.rx - 1 || !armClear(turned(RAMP_ARM, x, z, turn), 0) || !clear(P0.map(([u, w]): Pt => [u + x, w]))) continue;
+        found.push({ x, z, turn, out });
         break;
       }
     }
+    // of those no further out than the stage behind it or `RAMP_START_OUT`, else the nearest in, the most upright that has a way there: a few of
+    // them, no two alike
+    const reach = (q: (typeof found)[number]): number => Math.max(q.out, L.out, RAMP_START_OUT) + 0.12 * q.turn;
+    found.sort((a, b) => reach(a) - reach(b));
+    const tried: typeof found = [];
+    let best: { V: Visor; out: number } | null = null;
+    for (const q of found) {
+      if (tried.length > 11 || tried.some((k) => Math.abs(k.z - q.z) < 0.5 && Math.abs(k.turn - q.turn) < 0.14)) continue;
+      const hinges = VISOR_Z.map((z): Pt => [(L.rx ** 2 - q.x ** 2 + (L.rz - z) ** 2 - (q.z - z) ** 2) / (2 * (L.rx - q.x)), z])
+        // (the hinge's own boss stays behind the chassis's edge)
+        .filter(([x, z]) => x < rail - 0.12 && armsClear([x, z], L.rx, L.rz, L.lean) && armsClear([x, z], q.x, q.z, q.turn));
+      if (!hinges.length) continue;
+      tried.push(q);
+      for (const [x, z] of hinges.slice(0, 2)) {
+        const V: Visor = { x, z, r: Math.hypot(L.rx - x, L.rz - z), out: Math.atan2(L.rz - z, L.rx - x), back: Math.atan2(q.z - z, q.x - x), turn: q.turn, path: [] };
+        if (V.back < V.out) V.back += 2 * Math.PI;
+        const path = visorPath(V);
+        if (path) best = { V: { ...V, path }, out: q.out };
+        if (path) break;
+      }
+      if (best) break;
+    }
     if (best) {
-      const { x: bx, z: bz } = best;
-      const at = (q: number): number => (L.rx ** 2 - bx ** 2 + (L.rz - q) ** 2 - (bz - q) ** 2) / (2 * (L.rx - bx));
-      let z = VISOR_Z;
-      // (the hinge's own boss stays behind the chassis's edge)
-      while (z > 4.6 && at(z) > rail - 0.12) z -= 0.1;
-      const x = at(z);
-      L.visor = { x, z, r: Math.hypot(L.rx - x, L.rz - z), out: Math.atan2(L.rz - z, L.rx - x), back: Math.atan2(best.z - z, best.x - x), turn: best.turn, path: [] };
-      L.visor.path = visorPath(L.visor);
-      L.out = Math.max(L.out, best.out, x + 0.36 - rail);
+      L.visor = best.V;
+      L.out = Math.max(L.out, best.out, best.V.x + 0.36 - rail);
     } else Object.assign(L, { fold: 0, tuck: null, out: front(DOWN) });
   }
   const clears = (): boolean => [1, 2, 3, 4, 5, 6, 7, 8].every((i) => !blocked(stagePose(L, 0, 0, (L.lift * i) / 8)));

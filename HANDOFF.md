@@ -1,3 +1,12 @@
+# HANDOFF: 2026-12-29b (the FLOWER ramp clips nothing and is legal as it falls; `SIM_PATCH` 29)
+
+**State: `SIM_PATCH` 29 is a SERVER change (server first, then the site). No migration.** Owner: "Robot still illegal with intake and ramp. The ramp goes into the robot." Right on both. Rules in `docs/area/biobuzz.md` (search "The FLOWER ramp" and "COUNTS AT ITS FURTHEST").
+
+- **The ramp's arms went through the side plates** at the start and while the intake folded, on nearly every ramp robot. They go up and over their hinge now, and the sheet stands in front of the folded intake. Lane RENDER compares the ramp with the whole robot at every pose; it never had.
+- **The size rule counted the ramp where it lands**, 1.35 in short of its furthest out on the way down (`BB_RAMP_SWING_OUT`). Trowel was 24.9 in. Ramp robots over the limit load up to 1.5 in shorter; Trowel is 13 in long.
+- ⚠️ **A ramp, a double turret and a Box Tube together fit no chassis** (0.74 in over at the nearest; R105.B rules out a software interlock). Such a robot loads with a sweeper in place of the ramp, and the builder greys the pick.
+- On a robot 14 in tall a folded ramp counts for more of the start footprint (`squat`).
+
 # HANDOFF: 2026-12-29 (the part count is out; `SIM_PATCH` 28)
 
 **State: `SIM_PATCH` 28 is a SERVER change (server first, then the site). No migration.** Owner, on the day before's R503 rule: "You should be able to do all the mechanisms without going over the servo limit. That is bs." They were right.

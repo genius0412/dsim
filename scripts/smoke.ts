@@ -47250,7 +47250,7 @@ function fxImportFixed(): RobotSpec {
   const newest = gates.reduce((a, g) => (g.n > a.n ? g : a), { n: 0, at: '' });
   check('sim patch: the gates were found (the next check is not vacuous)', gates.length >= 20, String(gates.length));
   // patches with no gate, each by the owner's decision: their rule runs for every replay (the ledger says so)
-  const ungated = [20, 21, 22, 23, 24, 26, 27, 28]; // the BIOBUZZ 3D intake that folds and lifts; the build rules (`deck.ts`), twice; the fold in 2D; the bolted intake; the size rules (`legal.ts`); the turrets that start ahead, and the part limits that came and went
+  const ungated = [20, 21, 22, 23, 24, 26, 27, 28, 29]; // the BIOBUZZ 3D intake that folds and lifts; the build rules (`deck.ts`), twice; the fold in 2D; the bolted intake; the size rules (`legal.ts`); the turrets that start ahead, the part limits that came and went, and the ramp's swing
   check(
     'sim patch: SIM_PATCH is the newest gate the code has, or a patch named as having none (a lower value stamps every new replay below rules it was recorded with)',
     Math.max(newest.n, ...ungated) === Cfg.SIM_PATCH && ungated.every((n) => !gates.some((g) => g.n === n) && readFileSync('src/config.ts', 'utf8').includes(` *  ${n}  BIOBUZZ`)),

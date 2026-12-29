@@ -969,9 +969,13 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
   - **The FLOWER ramp** is one plain sheet in the accent between two rails: nothing on it. Its flat is the
     sim's blade to 1e-3 (`BB_RAMP_IN` to `BB_RAMP_OUT`), and its back edge turns down, drawn only. A
     near-black accent is lifted to a smoke grey (`sheetTint`), or the sheet is lost against the floor. Folded,
-    it leans forward (`L.lean`) as far as a turret head over the mouth needs. **For the start its pivot swings back over
-    the frame** on an arm of its own (`L.visor`, `rampAt`, `poseRamp`) and the sheet stands across the folded stage.
-    `visorPath` plans the arm and the turn against the stage's own swing so they never meet on the way.
+    it leans forward (`L.lean`) as far as a turret head over the mouth needs. **For the start its pivot goes up and over its
+    hinge, back over the frame**, on an arm of its own (`L.visor`, `rampAt`, `poseRamp`), and the sheet stands in front of the folded stage.
+    `visorPath` (A* over arm, turn and the stage's fold) keeps sheet, rails and arms clear of the stage and the robot all the way.
+    ⚠️ **ITS ARMS ARE IN THE SIDE PLATES' OWN PLANE** (0.16 to 0.28 in inside the mouth's edge), so they may only pass OVER those. They
+    used to go down past the hinge, through the plates (owner, 2026-12-29: "The ramp goes into the robot"), and lane RENDER never
+    compared the ramp with the still robot there. `intake/clear: ...nor do the ramp, its arms` does now. `RAMP_FOLDED` has to keep up with the drawn corners.
+    On a robot 14 in tall it stands further out (`squat`, `foldedOutOf`).
   - **The parked NECTAR bar leans 0.6 rad forward** (`BAR_LEAN`), clear of every head by 0.03 or more, twins at
     the mouth's corners included; 0.5 rad is not. The pose is drawn only: the sim reads `bbBarOut` and
     `bbBarAt`, and the swing takes `BB_BAR_DEPLOY_S` whatever its angle.
@@ -3122,7 +3126,7 @@ and its two means differ by up to 50 between seed sets, so 20 points between two
 |---|---|---|---|---|---|
 | Honeybee | mecanum · front sweeper · centre turret, both elements | 23 | 460 | 278 | 265 |
 | Pollinator | mecanum, 14 x 15 · sweepers front and back · centre turret, both, and a left Box Tube | 26 | 460 | 346 | 302 |
-| Trowel | mecanum · FLOWER ramp in front, sweeper behind · centre turret, both | 24.5 | 460 | 307 | 289 |
+| Trowel | mecanum, 13 x 17 · FLOWER ramp in front, sweeper behind · centre turret, both | 24.5 | 460 | 327 | 292 |
 | Waggle | mecanum · a sweeper on each side · centre turret, both | 24.5 | 460 | 321 | 307 |
 | Sniper | swerve, 11 x 13 · sweepers front and back · centre turret, both elements | 27.5 | 480 | 324 | 323 |
 | Skimmer | xdrive · sweepers front and back · double turret, side by side | 25 | 520 | 282 | 263 |
@@ -3415,6 +3419,10 @@ claw. `bbSizeOver` is inches over, per axis: `bbStartBox` (intake folded, or bol
 - ⚠️ **THE LEGAL SIZES HAVE HOLES** (11 and 12 in, not 11.5), so the builder's dial steps over them (`setSize`).
 - `proud` is how far the drawing stands past the solid, measured on 1,040 robots. The physics does not read it. Lane LEGAL
   measures drawn vertices: redraw an intake and it says so.
+- ⚠️ **A FLOWER RAMP COUNTS AT ITS FURTHEST, NOT WHERE IT LANDS** (`BB_RAMP_SWING_OUT`, `SIM_PATCH` 29). Its lip swings on a circle, 1.35 in past
+  `BB_RAMP_OUT` when level, and "at all times" covers that: Trowel was 23.5 in long down and 24.9 falling. A ramp with two intakes is 13 in long
+  at most. R105.B wants a physical limit, not software, so the Box Tube's arm counts as out with it: a ramp, a double turret and a Box Tube
+  together fit NO chassis (0.74 in over at the nearest), and that ramp loads as a sweeper. The builder greys it.
 - A SANDBOX robot answers to R105 alone. An import is its CAD.
 - ⚠️ **A TURRET MAY START AIMED ONLY WHERE ITS HEAD FITS THE CUBE ANY WAY ROUND** (`bbStartsAimed`, `SIM_PATCH` 27). The rule took a
   head as facing ahead while `spawn.ts` aimed it at the HIVE, so 55 of 1,000 builds, Mason one of them, could start over 18 in.
@@ -3424,7 +3432,7 @@ servo limit"). Eight motors: four drive, two on the launcher, one for the intake
 Servos go to a swerve's four pods and each turret's yaw and hood, which is eight at the most. The rest share a drive: an intake's lift,
 its ramp and its NECTAR bar off the intake motor run backwards through one-way bearings, the feed gate off the hood's end stop, the tube's
 claw arm off the last of its extension, and POLLEN and NECTAR are sorted by size. `SIM_PATCH` 27 counted a motor or servo for every part and
-stripped robots by it for a day; 28 took it out. Do not count parts again. Lane LEGAL, `legal/parts`, puts every mechanism on with every other.
+stripped robots by it for a day; 28 took it out. Do not count parts again. Lane LEGAL, `legal/parts`, puts every mechanism on with every other but the one set R105 has no room for (above).
 
 ⚠️ **ONE ROBOT, ONE POSE** (`poseForStart`). The menu stage and the first frame of a match show a robot folded, its turret ahead. The
 builder's turntable and the cards showed it with everything down, in a dashed box of chassis x `heightIn` that every front intake stood

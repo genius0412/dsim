@@ -150,8 +150,10 @@ function foldedOutOf(q: { gap: number; lip: number; own: boolean; side: boolean;
   // (a small robot, its launcher's head at the mouth or over it: hung back under the head, where that is high enough)
   if (gap < 1.55 && r > 1.65 && deck > 8 && !big) return deck > 10 ? (reach > 3 ? 2.2 : 1.7) : reach > 3 ? 2.5 : 2.4;
   if (gap < 1.55) return r > 1.65 || deck < 7.45 ? (big ? 3.8 : 3.4) : gap < 0.8 ? (big ? (gecko ? 3.6 : 3) : gecko ? 2.2 : 1.85) : gecko ? 2.1 : 1.3;
-  if (r > 1.65) return gap < 2.57 ? 2.35 : 1.25;
-  if (gap < 2.57) return gecko ? 1.4 : ramp ? 1.1 : 0.95;
+  // (on a robot 14 in tall a FLOWER ramp stands in front of the folded wheels, not over them)
+  const squat = ramp && deck < 7;
+  if (r > 1.65) return gap < 2.57 ? (squat ? 2.9 : 2.35) : 1.25;
+  if (gap < 2.57) return gecko ? (squat ? 1.75 : 1.4) : squat ? 1.35 : ramp ? 1.1 : 0.95;
   return ramp ? 0.7 : big ? 0.65 : 0.25;
 }
 

@@ -43,6 +43,7 @@ import {
   Y_LUG,
   type BbIntakeLay,
   type UnderStage,
+  bbRampArmOutline,
 } from './renderIntakeLay';
 import {
   BB3_MOUTH_SLOT_Z,
@@ -1992,11 +1993,6 @@ export function bbRampArm(half: number, q: 1 | -1, c = 0, holes: readonly (reado
   ];
 }
 export const BB_RAMP_STANDOFFS: readonly [number, number][] = [[0.66, 5.62], [0.36, 5.98]];
-/** the arm's outline in the folded frame, counter-clockwise */
-export function bbRampArmOutline(): [number, number][] {
-  return [[-0.3, -0.3], [0.3, -0.3], [1, 0.6], [0.98, 5.55], [0.62, 6.2], [0.2, 6.2], [0.42, 5.4], [0.5, 0.85], [-0.3, 0.3]];
-}
-
 /** the NECTAR bar's arm, in its pivot's frame: from a hub on the roller's shaft out to the bar */
 export function bbBarArm(len: number): [number, number][] {
   return [[-0.36, -0.3], [0.3, -0.36], [len, -0.2], [len + 0.18, 0], [len, 0.2], [0.3, 0.36], [-0.36, 0.3]];

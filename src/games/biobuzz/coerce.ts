@@ -227,13 +227,19 @@ export function coerceBiobuzzSpec(raw: RobotSpec, base: RobotSpec = BB_DEFAULT_S
   if (!(BB_INTAKE_MOUNTS as readonly string[]).includes(mount)) mount = BB_DEFAULT_INTAKE_MOUNT;
   // ...a shorter reach first, so the mouths stay where the player put them, then the one front mouth
   const rampEdge = raw.bbMech?.intake?.rampEdge;
-  const asked = rampEdge !== undefined && out.bbMech?.intake ? { ...out.bbMech, intake: { ...out.bbMech.intake, rampEdge } } : out.bbMech;
+  let asked = rampEdge !== undefined && out.bbMech?.intake ? { ...out.bbMech, intake: { ...out.bbMech.intake, rampEdge } } : out.bbMech;
   const holds = (m: BbIntakeMount, intake: RobotSpec['intake']): boolean => bbMountFits({ ...out, bbMech: asked, intake, intakeMount: m }, m);
   if (!holds(mount, out.intake)) {
     if (holds(mount, 'sloped')) out.intake = 'sloped';
     else {
       mount = 'front';
       if (!holds(mount, out.intake)) out.intake = 'sloped';
+      // ...and no chassis of any size holds a FLOWER ramp beside a double turret and a Box Tube: with the ramp on its way
+      // down and the tube's arm out it is over R105's 24 in. The launcher and the tube stay, on a plain sweeper
+      if (!holds(mount, 'sloped') && out.bbMech?.intake?.kind === 'ramp') {
+        out.bbMech = { ...out.bbMech, intake: { ...out.bbMech.intake, kind: 'sweeper' } };
+        asked = out.bbMech;
+      }
     }
   }
   out.intakeMount = mount as BbIntakeMount;

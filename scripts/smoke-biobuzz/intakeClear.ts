@@ -22,7 +22,8 @@ import { cmd, folding, mkWorld3d, mkWorld3dPair, run3d, setup, type Check } from
  * the size and the launcher), with the stage down, floated, half way and folded:
  *  (1) every wheel's SWEPT cylinder is 0.07 in or more from every part that does not turn with it;
  *  (2) the stage crosses nothing that is bolted to the robot, and nor do the ramp and the NECTAR bar
- *      through their whole swing;
+ *      through their whole swing, nor does the ramp, its arms and what carries it, on the way to the start
+ *      (owner, 2026-12-29: "The ramp goes into the robot");
  *  (3) a turret's head turned right round crosses no part of the intake, down or folded;
  *  (4) folded, the stage stands no further past the frame's face than its layout says (`out`), which is
  *      what the 18 in cube is measured with;
@@ -132,11 +133,11 @@ export function intakeClearanceChecks(check: Check): void {
     let near: [number, string] = [1e9, 'nothing measured'];
     let loose = 0; // rubber outside the cylinders the clearance is measured from
     let past: [number, string] = [-1e9, 'nothing measured'];
-    const crossed = { stage: [] as string[], swing: [] as string[], head: [] as string[] };
+    const crossed = { stage: [] as string[], swing: [] as string[], ramp: [] as string[], head: [] as string[] };
     const rise = [1e9, 1e9, 1e9, 1e9];
     const tall: number[][] = [];
     const held: string[] = [];
-    let lifts = 0;
+    let [lifts, onWay] = [0, 0];
     const squeeze: [number, number] = [1e9, -1e9];
     // `BB_INTAKE_FROM` starts the sample elsewhere in the grid, so a few runs cover much of it
     let [builds, swings, heads, folds, n] = [0, 0, 0, 0, Number(process.env.BB_INTAKE_FROM ?? 0)];
@@ -276,6 +277,11 @@ export function intakeClearanceChecks(check: Check): void {
                   }
                   for (const p of ramps) poseRamp(p, k);
                   g.updateMatrixWorld(true);
+                  if (ramps.length) {
+                    const hit = crossing(meshes.filter((m) => inRamp(m) && under(m, g.getObjectByName(`robot:intake:${L.edge}`)!)), still, joint);
+                    if (hit) crossed.ramp.push(`${hit}, ${name}, ${what}`);
+                    onWay++;
+                  }
                   // (4)
                   if (name === 'folded' && !bolted) {
                     folds++;
@@ -313,8 +319,8 @@ export function intakeClearanceChecks(check: Check): void {
               pose(0);
               const pivots: { node: THREE.Object3D; to: (t: number) => void }[] = [...ramps.map((node) => ({ node, to: (t: number) => poseRamp(node, 0, t) })), ...stages.flatMap(({ bar }) => (bar ? [{ node: bar.node as THREE.Object3D, to: (t: number) => void (bar.node.rotation.y = bar.up + (bar.down - bar.up) * t) }] : []))];
               for (const p of pivots) {
-                const rest = meshes.filter((m) => !under(m, p.node) && !inHead(m)).map(solid);
-                const mine = meshes.filter((m) => under(m, p.node));
+                const rest = meshes.filter((m) => !under(m, p.node) && !(p.node.userData.arm && under(m, p.node.userData.arm as THREE.Object3D)) && !inHead(m)).map(solid);
+                const mine = meshes.filter((m) => (p.node.userData.arm ? inRamp(m) && (under(m, p.node) || under(m, p.node.userData.arm as THREE.Object3D)) : under(m, p.node)));
                 for (let i = 0; i <= 8; i++) {
                   p.to(i / 8);
                   p.node.updateMatrixWorld(true);
@@ -366,6 +372,7 @@ export function intakeClearanceChecks(check: Check): void {
     check('intake/clear: ...and no rubber stands outside those cylinders', loose < 0.02, loose.toFixed(4));
     check('intake/clear: the stage crosses nothing on the robot at any of those poses, the FLOWER ramp up with it, folded or out', crossed.stage.length === 0, first(crossed.stage));
     check(`intake/clear: the ramp and the NECTAR bar cross nothing through their whole swing (${swings} swings, 9 poses)`, swings > 20 && crossed.swing.length === 0, first(crossed.swing));
+    check(`intake/clear: ...nor do the ramp, its arms and what carries them on the way from the start (${onWay} poses)`, onWay > 60 && crossed.ramp.length === 0, first(crossed.ramp));
     check(`intake/clear: a turret turned right round crosses no part of the intake, down or folded (${heads} heads)`, heads > 20 && crossed.head.length === 0, first(crossed.head));
     check(`intake/fold: folded, the stage and the FLOWER ramp with it reach no further past the frame than its layout says (${folds} folds)`, folds > 60 && past[0] <= 0.12, `${past[0].toFixed(3)}: ${past[1]}`);
     check(`intake/lift: BOTH stages ride up: on a robot 16 in tall or more the second stage's axle rises 1.25 in and 65 % of what the front one does, at 17 mouths in 20 (${tall.length} mouths)`, tall.length > 20 && held.length <= tall.length * 0.15, `${held.length} short: ${held.slice(0, 4).join('; ')}`);

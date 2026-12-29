@@ -407,7 +407,10 @@ export const SIM_VERSION = 7;
  *  28  BIOBUZZ: that count is gone. Mechanisms share their drives, so every build fits eight and eight. NOT gated: it is
  *      what loads that changes, not a rule. 2026-12-29, `alpha`.
  *
- *  LEDGER NOTES (comment only; the next patch is 29).
+ *  29  BIOBUZZ: a FLOWER ramp counts toward R105's 24 in at its furthest out, on its way down (`BB_RAMP_SWING_OUT`), so a
+ *      ramp robot may be up to 1.5 in shorter. NOT gated, as 26 is not. 2026-12-29, `alpha`.
+ *
+ *  LEDGER NOTES (comment only; the next patch is 30).
  *  · THE IMPORT FOOT FIRST SHIPPED UNDER 14 (013dbfe3, 2026-12-09) and moved under 15. An import
  *    replay recorded on alpha between the two (3D) replays with the floor it had before the foot,
  *    so it does not replay exactly.
@@ -423,7 +426,7 @@ export const SIM_VERSION = 7;
  *    into alpha only). Any later change to `zeroPower.ts`, the coast branch of `updateRobot`,
  *    `DISABLED_CMD`/`ZERO_CMD` or `settleCoast` takes a `SIM_PATCH` gate (`docs/area/physics.md`).
  */
-export const SIM_PATCH = 28;
+export const SIM_PATCH = 29;
 
 /** does `world` run the rules of `SIM_PATCH` `n`? A live world (no `simPatch`) runs them all; a
  *  replay runs the ones it was recorded under. */

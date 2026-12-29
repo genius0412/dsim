@@ -416,10 +416,12 @@ export function BiobuzzBuilder({ spec, setSpec, hideFrame = false, part }: Biobu
     return 'why' in got ? got.why : undefined;
   }
   /** can the robot be built with this change, on a chassis of any size? */
-  const holds = (next: { launcher?: BbLauncherSpec; lift?: BbLiftSpec | null; mount?: BbIntakeMount }): boolean => {
+  const holds = (next: { launcher?: BbLauncherSpec; lift?: BbLiftSpec | null; mount?: BbIntakeMount; intake?: BbIntakeKind }): boolean => {
     const intakeMount = next.mount ?? bbIntakeMountOf(spec);
-    return !!spec.imported || bbMountFits({ ...spec, intakeMount, bbMech: { ...spec.bbMech, launcher: next.launcher ?? launcher, lift: next.lift === undefined ? lift : next.lift } }, intakeMount);
+    return !!spec.imported || bbMountFits({ ...spec, intakeMount, bbMech: { ...spec.bbMech, intake: next.intake ? { ...intake, kind: next.intake } : spec.bbMech?.intake, launcher: next.launcher ?? launcher, lift: next.lift === undefined ? lift : next.lift } }, intakeMount);
   };
+  /** ...with this intake, on the mouths it has or, where they are too many for it, the front one */
+  const hasIntake = (kind: BbIntakeKind): boolean => holds({ intake: kind }) || holds({ intake: kind, mount: 'front' });
   const twinAt = bbFoldTwinMount(launcher.mount);
   const newLauncher = (kind: BbScoreMode): BbLauncherSpec =>
     kind === 'twinturret' ? { kind, mount: twinAt, mount2: bbResolveMount2(twinAt, launcher.mount2), hoodDeg: launcher.hoodDeg } : { kind, mount: launcher.mount, hoodDeg: launcher.hoodDeg };
@@ -560,10 +562,11 @@ export function BiobuzzBuilder({ spec, setSpec, hideFrame = false, part }: Biobu
             key={k}
             className={`ds-opt ${intakeKind === k ? 'on' : ''}`}
             aria-pressed={intakeKind === k}
+            disabled={!hasIntake(k)}
             onClick={() => pickIntake(k)}
           >
             <span className="ot">{BB_INTAKE_LABELS[k]}</span>
-            <span className="od">{BB_INTAKE_KIND_BLURBS[k]}</span>
+            <span className="od">{hasIntake(k) ? BB_INTAKE_KIND_BLURBS[k] : BB_NO_ROOM}</span>
           </button>
         ))}
       </div>

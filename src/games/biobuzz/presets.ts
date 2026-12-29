@@ -180,7 +180,7 @@ const BB_CARDS: readonly BbCard[] = [
   {
     // the ramp is at the front, a plain sweeper at the back
     name: 'Trowel', teamName: 'Turret and FLOWER ramp · collects at both ends',
-    length: 14, width: 17, heightIn: 16, drivetrain: 'mecanum', driveRpm: 460, over: 2,
+    length: 13, width: 17, heightIn: 16, drivetrain: 'mecanum', driveRpm: 460, over: 2,
     intake: { kind: 'ramp', feed: 'mixed', rampEdge: 'front' }, intakeMount: 'frontback', launcher: { kind: 'turret', mount: 'center' },
   },
   {

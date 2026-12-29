@@ -19,7 +19,7 @@ import * as THREE from 'three';
 import { INTAKE_RAIL_T } from '../../../config';
 import type { RobotSpec } from '../../../types';
 import { BB_DECK_Z, bbBodyLift, bbHead, BB_INTAKE_ARM_INSET, BB_TURRET_RING_H, bbUpperBody } from '../config';
-import { bbHeadSize, bbIsTurreted, bbLauncherOf } from '../mechs';
+import { bbHeadSize, bbIsTurreted, bbLauncherOf, bbRampMouth } from '../mechs';
 import { BB_PLATE_IN, BB_POST_R, BB_SHOULDER, bbDeck, bbPlatePosts, turretRadius } from '../deck';
 import type { BbEdge } from '../mounts';
 import { bbBodyRun, bbChassisKeepOuts, bbMarkDeck, bbShapeKey } from '../parts';
@@ -509,7 +509,9 @@ function markParts(spec: RobotSpec, detail: BbWheelDetail): THREE.BufferGeometry
     else if (zt - zb > 0.4) {
       const m = (B.y0 + B.y1) / 2;
       const [w0, w1] = [0.4, 0.8].map((q) => q * ((B.y1 - B.y0) / 2 - 0.8));
-      out.push(panel([[m - w0, zb], [m + w0, zb], [m + w1, zt], [m - w1, zt]], 'x', s, x + s * 0.06, 0.055, edgeFor(detail, 0.02)));
+      // (nearly flush where a flank's FLOWER ramp has its arms beside it)
+      const ramp = bbRampMouth(spec);
+      out.push(panel([[m - w0, zb], [m + w0, zb], [m + w1, zt], [m - w1, zt]], 'x', s, x + s * (ramp === 'left' || ramp === 'right' ? 0.012 : 0.06), 0.055, edgeFor(detail, 0.02)));
     }
   }
   return out;

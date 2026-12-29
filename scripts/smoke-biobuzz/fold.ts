@@ -314,7 +314,8 @@ function ruleChecks(check: Check): void {
         const p = Math.max(f.front - spec.length / 2, f.rear - spec.length / 2, f.half - spec.width / 2);
         starts.push(`${kind} ${feed} ${intakeMount} ${p.toFixed(2)}`);
         const least = Math.min(...bbMouths(spec).map((_, i) => bbStageRules(spec)[i].out));
-        if (p > most + 1e-9 || p > least) far.push(starts[starts.length - 1]);
+        // (a ramp robot with two intakes is 13 in long, R105, and its launcher nearer the mouth)
+        if (p > (kind === 'ramp' && feed === 'pollen' && intakeMount !== 'front' ? 1.1 : most) + 1e-9 || p > least) far.push(starts[starts.length - 1]);
       }
     for (const [length, width, intakeMount, mount, mount2] of [[16, 16, 'front', 'front', 'back'], [15, 16, 'frontback', 'front', 'back'], [16, 16, 'front', 'left', 'right'], [14, 15, 'side', 'left', 'right']] as const)
       for (const kind of ['sweeper', 'ramp'] as const) {
@@ -333,7 +334,7 @@ function ruleChecks(check: Check): void {
       starts.push(`${spec.length} x ${spec.width} ${kind} ${feed} ${intakeMount} ${p.toFixed(2)}`);
       if (spec.length > 11 || spec.width > 11 || p > 2.5) far.push(starts[starts.length - 1]);
     }
-    check('fold/footprint: before the match a robot 15 in square is its chassis and 0.25 in with a sweeper, 0.7 in with a FLOWER ramp, 1.4 in at most with either for NECTAR; a robot 10 in square 2.5 in at most, and a double too unless its turret stands on posts over the mouth', far.length === 0, (far.length ? far : starts).join('; '));
+    check('fold/footprint: before the match a robot 15 in square is its chassis and 0.25 in with a sweeper, 0.7 in with a FLOWER ramp (1.1 with two intakes), 1.4 in at most with either for NECTAR; a robot 10 in square 2.5 in at most, and a double too unless its turret stands on posts over the mouth', far.length === 0, (far.length ? far : starts).join('; '));
   }
   // a FLOWER ramp is up with its intake, and lowers only once that is down: held, tapped, or tapped twice (stays up)
   for (const physics of ['3d', '2d'] as const) {
