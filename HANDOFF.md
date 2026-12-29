@@ -6,6 +6,7 @@
 - ⚠️ **Robots loaded on alpha while `b22fced4` was live were cut and saved cut.** The app writes settings back on load. An account copy survives until that player next changes a setting. Production never had it.
 - **Kept from that build:** turrets that start ahead where they would hang out of the cube, the fixed intake that no longer starts lifted, cards and builder in the start pose, first-time setup on a computer.
 - **Harvester is 15 in long again**, with folding intakes.
+- **Presets:** Pollinator has two intakes now (346 solo, 302 in 2v2; was 305 and 242). Sniper, Skimmer and Beetle have a sorter.
 
 # HANDOFF: 2026-12-28f (R503 enforced, honest robot pictures, two start-of-match fixes; `SIM_PATCH` 27)
 

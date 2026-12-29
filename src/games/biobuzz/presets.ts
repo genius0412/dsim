@@ -174,8 +174,8 @@ const BB_CARDS: readonly BbCard[] = [
   {
     // the only card whose tube puts NECTAR in a FLOWER, and it scores the HIVE all match as well
     name: 'Pollinator', teamName: 'Turret and Box Tube · the HIVE and the FLOWERS',
-    length: 15, width: 17, heightIn: 16, drivetrain: 'mecanum', driveRpm: 460, over: 2,
-    intake: SORTED, intakeMount: 'front', launcher: { kind: 'turret', mount: 'center' }, tube: 'back',
+    length: 14, width: 15, heightIn: 16, drivetrain: 'mecanum', driveRpm: 460, over: 2,
+    intake: SORTED, intakeMount: 'frontback', launcher: { kind: 'turret', mount: 'center' }, tube: 'left',
   },
   {
     // the ramp is at the front, a plain sweeper at the back
@@ -193,13 +193,13 @@ const BB_CARDS: readonly BbCard[] = [
     // 11 long, so both intakes start inside 18 in bolted on and never have to fold
     name: 'Sniper', teamName: 'Turret · small, quick swerve, collects at both ends',
     length: 11, width: 13, heightIn: 17, drivetrain: 'swerve', driveRpm: 480, over: 1,
-    intake: { kind: 'sweeper', feed: 'mixed' }, intakeMount: 'frontback', launcher: { kind: 'turret', mount: 'center' },
+    intake: SORTED, intakeMount: 'frontback', launcher: { kind: 'turret', mount: 'center' },
   },
   {
     // POLLEN out of the right, NECTAR out of the left
     name: 'Skimmer', teamName: 'Double turret, side by side · x-drive',
     length: 14, width: 16.5, heightIn: 15, drivetrain: 'xdrive', driveRpm: 520, over: 2,
-    intake: { kind: 'sweeper' }, intakeMount: 'frontback', launcher: { kind: 'twinturret', mount: 'right', mount2: 'left' },
+    intake: SORTED, intakeMount: 'frontback', launcher: { kind: 'twinturret', mount: 'right', mount2: 'left' },
   },
   {
     // the POLLEN turret at the back, the NECTAR one over the intake
@@ -230,7 +230,7 @@ const BB_CARDS: readonly BbCard[] = [
     // turrets stay on the HIVE when it is turned
     name: 'Beetle', teamName: 'Tank with a double turret · hard to push',
     length: 14, width: 16.5, heightIn: 15, drivetrain: 'tank', driveRpm: 380, over: 2,
-    intake: { kind: 'sweeper' }, intakeMount: 'frontback', launcher: { kind: 'twinturret', mount: 'right', mount2: 'left' },
+    intake: SORTED, intakeMount: 'frontback', launcher: { kind: 'twinturret', mount: 'right', mount2: 'left' },
   },
 ];
 

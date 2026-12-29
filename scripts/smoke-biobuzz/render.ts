@@ -3499,7 +3499,7 @@ function robotDetailChecks(check: Check): void {
       'old Sniper': [7397, 63, 56],
       StarterBot: [3936, 42, 37],
       Honeybee: [5591, 38, 34],
-      Pollinator: [5999, 50, 46],
+      Pollinator: [7102, 59, 53],
       Trowel: [6994, 50, 44],
       Waggle: [6615, 46, 39],
       Skimmer: [7062, 58, 52],

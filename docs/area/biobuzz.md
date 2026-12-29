@@ -3121,10 +3121,10 @@ and its two means differ by up to 50 between seed sets, so 20 points between two
 | card | build | lb | rpm | solo | 2v2 |
 |---|---|---|---|---|---|
 | Honeybee | mecanum · front sweeper · centre turret, both elements | 23 | 460 | 278 | 265 |
-| Pollinator | Honeybee's, with a back Box Tube | 24.5 | 460 | 328 | 253 |
+| Pollinator | mecanum, 14 x 15 · sweepers front and back · centre turret, both, and a left Box Tube | 26 | 460 | 346 | 302 |
 | Trowel | mecanum · FLOWER ramp in front, sweeper behind · centre turret, both | 24.5 | 460 | 307 | 289 |
 | Waggle | mecanum · a sweeper on each side · centre turret, both | 24.5 | 460 | 321 | 307 |
-| Sniper | swerve, 11 x 13 · sweepers front and back · centre turret, both elements, no sorter | 27.5 | 480 | 324 | 323 |
+| Sniper | swerve, 11 x 13 · sweepers front and back · centre turret, both elements | 27.5 | 480 | 324 | 323 |
 | Skimmer | xdrive · sweepers front and back · double turret, side by side | 25 | 520 | 282 | 263 |
 | Mason | mecanum · front sweeper · double turret, front and back | 23.5 | 460 | 272 | 290 |
 | Forager | butterfly · sweepers front and back · front dumper | 30.5 | 420 / 300 | 301 | 260 |
@@ -3147,8 +3147,10 @@ nor defends. The bots do not use Trowel's ramp either, so what it gets off a FLO
 took POLLEN alone at first and scored 207/228; a swerve with one intake and a sorter scores 314/269 (15 x 17) and
 311/278 (15 x 13).
 
-⚠️ **THE CARDS WERE TUNED UNDER A WRONG PART COUNT.** It is why Pollinator has one intake, and why Sniper, Skimmer and Beetle have no
-sorter. Nothing stops those now ("R503 NEVER TAKES A PART OFF"). The same checks hold every card of all three games to: not sandbox
+**RE-TUNED 2026-12-29, over six seeds each way**, once no part count held four cards back ("R503 NEVER TAKES A PART OFF"). Pollinator's
+second intake took it from 305/242 to 346/302. A sorter changed no score on Sniper, Skimmer or Beetle (bots never pick up the opponent's
+NECTAR) and is on them for the player who does. Sniper at 13 x 15 scored 340/317 against 314/321 at 11 x 13, inside the noise, so it stays small.
+The same checks hold every card of all three games to: not sandbox
 or imported, unchanged by `coercePlayerSpec`, and lighting its own card and no other (`bbSpecMatches`, which reads
 the intake's kind, feed and sorter since this change).
 

@@ -234,7 +234,7 @@ function mountChecks(check: Check): void {
   check('mount/draw: a bolted intake is laid out without a fold, the same one asked to fold with it', lay(build(small)) === 0 && lay(build(small, 'folding')) > 0);
 
   const got = BB_PRESET_LIST.map((p) => `${p.name} ${bbAutoIntakeArm(p)}`).join(', ');
-  check('mount/preset: the starter robots have what their size gives them, and carry no pick', BB_PRESET_LIST.every((p) => armOf(p) === undefined) && got === 'Honeybee fixed, Pollinator fixed, Trowel folding, Waggle folding, Sniper fixed, Skimmer folding, Mason fixed, Forager folding, Acorn fixed, Stinger folding, Beetle folding, StarterBot fixed', got);
+  check('mount/preset: the starter robots have what their size gives them, and carry no pick', BB_PRESET_LIST.every((p) => armOf(p) === undefined) && got === 'Honeybee fixed, Pollinator folding, Trowel folding, Waggle folding, Sniper fixed, Skimmer folding, Mason fixed, Forager folding, Acorn fixed, Stinger folding, Beetle folding, StarterBot fixed', got);
 }
 
 /** the 2D sprite is clipped to the footprint the sim has: folded before the match, lowered after it */
