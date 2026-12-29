@@ -72,7 +72,7 @@ export function fitChecks(check: Check): void {
                 if (l.kind !== kind || !t !== !lift) bad.lost.push(`${name(raw)} -> ${name(s)}`);
                 if (seen.has(key)) continue;
                 seen.add(key);
-                if (seen.size % 83 === 0) drawn.push(s);
+                if (seen.size % 71 === 0) drawn.push(s);
                 const n = name(s);
                 if (bbNoFit(s)) bad.nofit.push(`${n}: ${bbNoFit(s)}`);
                 if (J(bbCoerceSpec(s)) !== J(s)) bad.again.push(n);

@@ -236,7 +236,7 @@ export function coerceBiobuzzSpec(raw: RobotSpec, base: RobotSpec = BB_DEFAULT_S
       if (!holds(mount, out.intake)) out.intake = 'sloped';
       // ...and no chassis of any size holds a FLOWER ramp beside a double turret and a Box Tube: with the ramp on its way
       // down and the tube's arm out it is over R105's 24 in. The launcher and the tube stay, on a plain sweeper
-      if (!holds(mount, 'sloped') && out.bbMech?.intake?.kind === 'ramp') {
+      if (!out.imported && !holds(mount, 'sloped') && out.bbMech?.intake?.kind === 'ramp') {
         out.bbMech = { ...out.bbMech, intake: { ...out.bbMech.intake, kind: 'sweeper' } };
         asked = out.bbMech;
       }

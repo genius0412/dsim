@@ -151,6 +151,9 @@ export function legalChecks(check: Check): void {
               least = Math.min(least, Math.max(o.length, o.width));
             }
     check('legal/parts: ...but a FLOWER ramp with a double turret and a Box Tube, which no size holds', stood > 100 && least > 0, `${stood} placings, the nearest ${least.toFixed(2)} in over`);
+    const cad = { v: 1, id: 'b2b2b2b2b2b2b2b2', heightIn: 14, hull: [{ x: -7, y: -7 }, { x: 7, y: -7 }, { x: 7, y: 7 }, { x: -7, y: 7 }], mech: { intakes: [{ edge: 'front', from: -6, to: 6 }] } };
+    const kept = coercePlayerSpec({ ...BB_DEFAULT_SPEC, imported: cad, bbMech: { launcher: { kind: 'twinturret', mount: 'front', mount2: 'back', hoodDeg: 70 }, lift: { kind: 'vslide', mount: 'left' }, intake: { kind: 'ramp' } } } as unknown as RobotSpec, undefined, 'biobuzz');
+    check('legal/parts: ...and an imported robot, whose size is its CAD, keeps all three', !!kept.imported && bbIntakeKindOf(kept) === 'ramp' && !!bbLiftOf(kept) && bbLauncherOf(kept, 0).kind === 'twinturret');
   }
 
   // ---- the drawing: the cards and builds from all over the range, as they start and with everything out

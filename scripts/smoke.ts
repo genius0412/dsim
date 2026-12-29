@@ -38445,53 +38445,55 @@ const L2_MECH_PINS: Record<string, string> = {
   chain: 'held=2913 280568408:432347152 3067491810:3978456955 2730570165:2501872899',
   // both re-recorded 2026-12-28 for `SIM_PATCH` 23, no gate: 2D starts folded, and the 3D scene's ramp tap in its first
   // four ticks is kept (with that tap taken out, the 3D run is bit-identical to the code before)
-  biobuzz: 'held=1804 2627848170:1179873889 2059541579:2622239123 3771233139:2882848337',
+  biobuzz: 'held=1956 71225275:4098734161 4173909831:1812720192 1463030398:1022297216',
+  // EVERY BIOBUZZ ROW HERE AND IN THE `_PATCHn` TABLES was re-recorded 2026-12-29 for `SIM_PATCH` 29, no gate: the dumper with
+  // a ramp and two intakes is shorter, its ramp counting as it falls. With only that size undone, all 16 were the pins they had.
   // re-recorded again for `SIM_PATCH` 24, no gate: the intakes that fit 18 in are bolted on. With every intake folding
   // again it is the pin it had, held=706 3769757327:3120077562 997766378:923694026. The 2D one did not move
-  bb3d: 'held=826 1030059859:4150023119 3011335710:604681457',
+  bb3d: 'held=869 2572104423:2606419781 362924910:3390894370',
 };
 // `biobuzz` and `bb3d` re-pinned 2026-12-28 for `SIM_PATCH` 25 (a brief push of an opponent's NECTAR is bulldozing):
 // the worldHash halves, the physics, are unchanged. The patch-24 runs must still be the old pins.
 const L2_MECH_PINS_PATCH24 = {
-  biobuzz: 'held=1804 2627848170:1367343129 2059541579:2906722153 3771233139:139546116',
-  bb3d: 'held=826 1030059859:4150023119 3011335710:2437208977',
+  biobuzz: 'held=1956 71225275:1792745196 4173909831:3052659302 1463030398:3675601082',
+  bb3d: 'held=869 2572104423:2606419781 362924910:801972636',
 };
 // `bb3d` re-pinned 2026-12-26 for `SIM_PATCH` 20 (the intake folds and lifts, and a robot starts nearer the wall its
 // back mouth faces); with the intakes held down it lands on this, as before
-const L2_MECH_PIN_PATCH19_BB3D = 'held=770 721808928:3835347347 3905823863:1163564872';
+const L2_MECH_PIN_PATCH19_BB3D = 'held=554 1176187763:3121423675 2758035897:3633111990';
 // `biobuzz` and `bb3d` re-pinned 2026-12-26 for `SIM_PATCH` 18: the grip starts where the drawn wheels touch
 // an element. The patch-17 runs must still be the old pins.
 const L2_MECH_PINS_PATCH17 = {
-  biobuzz: 'held=2041 927313521:1043110254 3822775472:920671631 2469527897:1712463817',
-  bb3d: 'held=659 2945938741:785785897 1805188171:88938029',
+  biobuzz: 'held=2158 3626015328:2258433916 2407638723:2052341561 3331871078:62602461',
+  bb3d: 'held=842 598822797:404162217 3418501445:3119764938',
 };
 // `biobuzz` and `bb3d` re-pinned 2026-12-25 for `SIM_PATCH` 17: a launcher stands on the upper body. The
 // patch-16 runs must still be the old pins.
 const L2_MECH_PINS_PATCH16 = {
-  biobuzz: 'held=2154 1684241533:248439107 2495900505:3249155021 2424680694:1415818051',
-  bb3d: 'held=629 3601869508:1377298440 4200469035:168018965',
+  biobuzz: 'held=1611 3397542940:2594013217 4152684157:1386681989 2516663285:1610980859',
+  bb3d: 'held=567 2109520834:3646152482 603557546:2614434022',
 };
 // `biobuzz` and `bb3d` re-pinned 2026-12-25 for `SIM_PATCH` 16: an intake is open at its ends to an
 // element. The patch-15 runs must still be the old pins.
 const L2_MECH_PINS_PATCH15 = {
-  biobuzz: 'held=338 3337098494:541484166 1347119805:686909890 2704492843:2922858088',
-  bb3d: 'held=670 1475251029:3567255237 2663466069:2719131088',
+  biobuzz: 'held=2516 1829016168:1583125619 3500889391:2768116359 2643333332:1559206845',
+  bb3d: 'held=252 2615451984:3370408241 3324863706:4013672238',
 };
 // `bb3d` re-pinned 2026-12-16 for `SIM_PATCH` 15 (only boxes meet the tiles; a robot's cylinder has a
 // contact skin): its scene has side rollers and turrets. The patch-14 run must still be the old pin.
-const L2_MECH_PINS_PATCH14 = { bb3d: 'held=670 96787224:2177797247 2539851484:283528738' };
+const L2_MECH_PINS_PATCH14 = { bb3d: 'held=252 2615451984:3370408241 3324863706:2044356609' };
 // `biobuzz` re-pinned 2026-11-01 for `SIM_PATCH` 13 (G407/G408 per TU07): only penalty state moved —
 // the worldHash halves are the same. The patch-12 run must still be the old pin.
-const L2_MECH_PINS_PATCH12 = { biobuzz: 'held=338 3337098494:541484166 1347119805:686909890 2704492843:2922858088' };
+const L2_MECH_PINS_PATCH12 = { biobuzz: 'held=2516 1829016168:2661684428 3500889391:215526884 2643333332:1120285674' };
 // `biobuzz` re-pinned 2026-10-24 for `SIM_PATCH` 10: the double turret and the dumper are POLLEN +
 // NECTAR intakes and take the opponent's NECTAR now. The patch-9 run must still be the old pin.
-const L2_MECH_PINS_PATCH9 = { biobuzz: 'held=338 3337098494:541484166 1347119805:686909890 2704492843:2922858088' };
+const L2_MECH_PINS_PATCH9 = { biobuzz: 'held=2032 3752722773:4041637047 3827697238:938836132 841231292:3901188279' };
 // `bb3d` re-pinned 2026-10-04 for `SIM_PATCH` 7 (the FLOWER plates over their measured outline); the
 // old pin is the patch-6 run's, checked beside it.
-const L2_MECH_PINS_PATCH6 = { bb3d: 'held=624 1519817438:518094354 1441980715:3115666263' };
+const L2_MECH_PINS_PATCH6 = { bb3d: 'held=250 2391619813:3346148559 2530321497:1154340805' };
 // `bb3d` re-pinned 2026-10-02 for `SIM_PATCH` 3 (the 3D wall square-up inside the solve); the old
 // pin is the patch-2 run's, checked beside it — see `IMP_STANDARD_PINS_PATCH2`.
-const L2_MECH_PINS_PATCH2 = { bb3d: 'held=620 3674436229:4279507452 2360988830:4163589729' };
+const L2_MECH_PINS_PATCH2 = { bb3d: 'held=250 156282289:3303792727 3748364208:265984942' };
 const L2_MECH_SPECS: Record<'decode' | 'chain' | 'biobuzz', Partial<RobotSpec>[]> = {
   decode: [
     { intake: 'sloped', canSort: true },

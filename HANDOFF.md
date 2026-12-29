@@ -6,6 +6,8 @@
 - **The size rule counted the ramp where it lands**, 1.35 in short of its furthest out on the way down (`BB_RAMP_SWING_OUT`). Trowel was 24.9 in. Ramp robots over the limit load up to 1.5 in shorter; Trowel is 13 in long.
 - ⚠️ **A ramp, a double turret and a Box Tube together fit no chassis** (0.74 in over at the nearest; R105.B rules out a software interlock). Such a robot loads with a sweeper in place of the ramp, and the builder greys the pick.
 - On a robot 14 in tall a folded ramp counts for more of the start footprint (`squat`).
+- 16 pins in `smoke.ts` (`L2_MECH_PINS*`) were re-recorded: their dumper has a ramp and two intakes, so it is shorter. With only the size undone they were all the old pins.
+- ⚠️ Two PERF checks are red on the cloud box, by 2 to 11% (step3d p95 1.55 to 1.66 ms of 1.5, heavy-import reconcile 8.1 to 8.3 ms of 8). `7b90127`, before this, measures the same there (1.64 and 8.3).
 
 # HANDOFF: 2026-12-29 (the part count is out; `SIM_PATCH` 28)
 
