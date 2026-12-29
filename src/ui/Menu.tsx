@@ -687,7 +687,6 @@ export function Menu({ settings, onChange, onImport, onPlay, standardOnly = fals
       </label>
     </>
   );
-  const { noDrive } = moduleFor(settings.game);
   const drivetrainRows = (
     <>
       <h3 className="ds-subh">Drivetrain</h3>
@@ -697,8 +696,6 @@ export function Menu({ settings, onChange, onImport, onPlay, standardOnly = fals
             key={d}
             aria-pressed={spec.drivetrain === d}
             className={`ds-opt mini ${spec.drivetrain === d ? 'on' : ''}`}
-            disabled={!!noDrive?.(spec, d)}
-            title={noDrive?.(spec, d)}
             onClick={() => setSpec({ drivetrain: d })}
           >
             <span className="ot">{DRIVETRAIN_LABELS[d]}</span>

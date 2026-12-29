@@ -162,8 +162,7 @@ const SORTED = { kind: 'sweeper', feed: 'mixed', reject: 'passthrough' } as cons
  * a turret beats a fixed shooter; a roller drive beats a tank; and 460 rpm beats 500 and up, which arrives sooner
  * and stops longer.
  *
- * EVERY CARD IS RANKED-LEGAL: standard hardware, R102 and R105 on size, eight motors and eight servos
- * (R503). LEGAL lane `legal/presets`.
+ * EVERY CARD IS RANKED-LEGAL: standard hardware, and R102 and R105 on size. LEGAL lane `legal/presets`.
  */
 const BB_CARDS: readonly BbCard[] = [
   {
@@ -191,15 +190,13 @@ const BB_CARDS: readonly BbCard[] = [
     intake: SORTED, intakeMount: 'side', launcher: { kind: 'turret', mount: 'center' },
   },
   {
-    // 11 long, so both intakes are bolted on: four steering servos, a turret, its hood and its gate leave one, and
-    // two folding intakes would want two (R503). No room for a sorter either
+    // 11 long, so both intakes start inside 18 in bolted on and never have to fold
     name: 'Sniper', teamName: 'Turret · small, quick swerve, collects at both ends',
     length: 11, width: 13, heightIn: 17, drivetrain: 'swerve', driveRpm: 480, over: 1,
     intake: { kind: 'sweeper', feed: 'mixed' }, intakeMount: 'frontback', launcher: { kind: 'turret', mount: 'center' },
   },
   {
-    // POLLEN out of the right, NECTAR out of the left. No sorter: two hoods, two gates and two
-    // folding intakes have spent its servos (R503)
+    // POLLEN out of the right, NECTAR out of the left
     name: 'Skimmer', teamName: 'Double turret, side by side · x-drive',
     length: 14, width: 16.5, heightIn: 15, drivetrain: 'xdrive', driveRpm: 520, over: 2,
     intake: { kind: 'sweeper' }, intakeMount: 'frontback', launcher: { kind: 'twinturret', mount: 'right', mount2: 'left' },

@@ -217,8 +217,6 @@ export interface GameModule extends GameSimModule {
    * what the checks assert those words are about.
    */
   statTiles?(spec: RobotSpec): readonly GameStatTile[];
-  /** why this robot cannot have that drivetrain, said on its greyed-out button; undefined where it can */
-  noDrive?(spec: RobotSpec, drivetrain: RobotSpec['drivetrain']): string | undefined;
   /**
    * THE THUMBNAIL ON ONE SAVED-ROBOT CARD — beside the name, in the builder's garage.
    *

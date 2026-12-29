@@ -6,7 +6,6 @@ import { bbCoerceSpec } from '../../src/games/biobuzz/robotConfig';
 import { BB_DEFAULT_SPEC } from '../../src/games/biobuzz/coerce';
 import { BB_DECK_Z, BB3_NECTAR_TURRET_R, BB3_NECTAR_TURRET_TOP_Z, BB3_TURRET_R, BB3_TURRET_TOP_Z, bbBoxTubeEnvelopes, bbMechEnvelopes, bbSizeLimits, bbUpperBody, bbUpperDeckZ } from '../../src/games/biobuzz/config';
 import { BB_DECK_MARGIN, BB_HEAD_REACH, BB_TUBE_FLANGE, bbDeck, bbDumperStand, bbNoFit, bbPickCell, bbTubeBase, turretLocal, turretRadius, type BbPart } from '../../src/games/biobuzz/deck';
-import { bbPartsLegal } from '../../src/games/biobuzz/hardware';
 import { bbChassisKeepOuts } from '../../src/games/biobuzz/keepOuts';
 import { BB_LIFT_POSITIONS, bbHeadSize, bbLauncherOf, bbLiftOf } from '../../src/games/biobuzz/mechs';
 import { BB_INTAKE_MOUNTS, BB_MOUNT_POSITIONS, bbShooterEdgeOf, EDGE_DIR } from '../../src/games/biobuzz/mounts';
@@ -70,12 +69,10 @@ export function fitChecks(check: Check): void {
                 const key = J([s.length, s.width, s.intakeMount, s.bbMech]);
                 const l = bbLauncherOf(s, 0);
                 const t = bbLiftOf(s);
-                // (a Box Tube goes only where it would be a ninth motor or servo, R503)
-                const ninth = !t && lift && !bbPartsLegal({ ...s, bbMech: { ...s.bbMech!, lift: raw.bbMech!.lift } });
-                if (l.kind !== kind || (!t !== !lift && !ninth)) bad.lost.push(`${name(raw)} -> ${name(s)}`);
+                if (l.kind !== kind || !t !== !lift) bad.lost.push(`${name(raw)} -> ${name(s)}`);
                 if (seen.has(key)) continue;
                 seen.add(key);
-                if (seen.size % 71 === 0) drawn.push(s);
+                if (seen.size % 83 === 0) drawn.push(s);
                 const n = name(s);
                 if (bbNoFit(s)) bad.nofit.push(`${n}: ${bbNoFit(s)}`);
                 if (J(bbCoerceSpec(s)) !== J(s)) bad.again.push(n);
@@ -120,7 +117,7 @@ export function fitChecks(check: Check): void {
   none('flange', "the Box Tube's flange is whole on the drawn top panel");
   none('tube', 'the folded Box Tube is inside the chassis outline, its arm and claw too');
   none('sweep', 'no turret head turns through the folded Box Tube');
-  none('lost', 'nothing is ever taken off a robot for room: a part with none moves, or the chassis grows');
+  none('lost', 'nothing is ever taken off a robot: a part with no room moves, or the chassis grows');
   none('nofit', 'every coerced build fits by its own rule');
   none('again', 'coercing a coerced build changes nothing');
 
@@ -167,7 +164,7 @@ export function fitChecks(check: Check): void {
     const cellOf = (s: RobotSpec, part: BbPart): string | undefined => (part === 'lift' ? bbLiftOf(s)?.mount : part === 'launcher' ? bbLauncherOf(s, 0).mount : bbLauncherOf(s, 0).mount2);
     for (const im of BB_INTAKE_MOUNTS) for (const kind of KINDS) for (const lift of [null, 'back', 'left']) for (const [L, W] of [[11, 11], [13, 15], [15, 17], [17, 16]] as const) {
       const s = bbCoerceSpec(ask(L, W, im, 'sweeper', { kind, mount: 'back', mount2: 'front' }, lift));
-      for (const part of ['launcher', ...(kind === 'twinturret' ? ['launcher2'] : []), ...(bbLiftOf(s) ? ['lift'] : [])] as BbPart[]) {
+      for (const part of ['launcher', ...(kind === 'twinturret' ? ['launcher2'] : []), ...(lift ? ['lift'] : [])] as BbPart[]) {
         for (const m of kind === 'fixed' || kind === 'dumper' ? (['front', 'back', 'left', 'right'] as const) : part === 'lift' ? BB_LIFT_POSITIONS : BB_MOUNT_POSITIONS) {
           cells++;
           const got = bbPickCell(s, part, m);
@@ -188,7 +185,7 @@ export function fitChecks(check: Check): void {
       for (const k of ['length', 'width'] as const) {
         const least = k === 'length' ? lim.minLength : lim.minWidth;
         const q = bbCoerceSpec({ ...s, [k]: least });
-        if (q[k] !== least || bbLauncherOf(q, 0).kind !== kind || !bbLiftOf(q) !== !bbLiftOf(s) || q.intakeMount !== s.intakeMount) dial.push(`${name(s)} ${k} ${least} -> ${name(q)}`);
+        if (q[k] !== least || bbLauncherOf(q, 0).kind !== kind || !bbLiftOf(q) !== !lift || q.intakeMount !== s.intakeMount) dial.push(`${name(s)} ${k} ${least} -> ${name(q)}`);
       }
     }
     check('fit/builder: a cell the map offers is where the part goes, at the same size', kept.length === 0, kept.length ? `${kept.length}: ${kept.slice(0, 3).join(' | ')}` : `${cells - no} of ${cells} cells`);

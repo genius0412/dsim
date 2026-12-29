@@ -1,13 +1,21 @@
+# HANDOFF: 2026-12-29 (the part count is out; `SIM_PATCH` 28)
+
+**State: `SIM_PATCH` 28 is a SERVER change (server first, then the site). No migration.** Owner, on the day before's R503 rule: "You should be able to do all the mechanisms without going over the servo limit. That is bs." They were right.
+
+- **`hardware.ts` is gone**, with everything that read it: the coercer's cuts, the greyed picks, the Motors and Servos counts. Mechanisms share drives, so every build fits eight and eight (`docs/area/biobuzz.md`, "R503 NEVER TAKES A PART OFF"). Do not count parts again.
+- ⚠️ **Robots loaded on alpha while `b22fced4` was live were cut and saved cut.** The app writes settings back on load. An account copy survives until that player next changes a setting. Production never had it.
+- **Kept from that build:** turrets that start ahead where they would hang out of the cube, the fixed intake that no longer starts lifted, cards and builder in the start pose, first-time setup on a computer.
+- **Harvester is 15 in long again**, with folding intakes.
+
 # HANDOFF: 2026-12-28f (R503 enforced, honest robot pictures, two start-of-match fixes; `SIM_PATCH` 27)
 
 **State: `SIM_PATCH` 27 is a SERVER change (server first, then the site). No migration.** Owner: "The robots move a different way than the home screen & I am pretty sure the robots are still illegal". Rules in `docs/area/biobuzz.md` (search "AND IT CAN BE BUILT" and "ONE ROBOT, ONE POSE").
 
-- **R503, eight motors and eight servos, is enforced** (`src/games/biobuzz/hardware.ts`). 24 % of the builder's loadouts were over, and the Harvester bot. Stored robots that were over load with the least given up. The builder greys what will not fit and shows both counts.
+- (Taken out the next day, see above.) **R503, eight motors and eight servos, was enforced** (`src/games/biobuzz/hardware.ts`). 24 % of the builder's loadouts were over, and the Harvester bot. Stored robots that were over load with the least given up. The builder greys what will not fit and shows both counts.
 - **A turret could start over 18 in** because it spawned aimed at the HIVE. One that does not fit any way round starts facing ahead (Mason is one).
 - **A fixed intake beside a folding one started the match lifted and dropped.** Gone.
 - **The builder and the cards show the start pose**, like Home, inside the real 18 in cube. The old dashed box was the chassis, so every front intake looked over the limit.
 - **First-time setup on a computer**: it started robot-centric while calling field-centric easier, so W drove the robot sideways on screen, and its Whole field pick opened the driver camera. Both fixed (`matchView.ts`, `App.tsx`). Existing players keep their settings.
-- **Harvester is 12 in long now** (was 15), so its intakes are bolted on.
 - Not certain what the owner meant by "move a different way": asked in chat.
 
 # HANDOFF: 2026-12-28e (12 tuned BIOBUZZ presets, one preset picker, first-time setup on every device)

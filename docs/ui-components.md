@@ -652,7 +652,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-field` | src/ui/importer.css:133 | 98 |
+| `.ds-field` | src/ui/importer.css:133 | 97 |
 | `.ds-field-row` | src/ui/phone-records.css:427 | 12 |
 
 ## `ds-fold` — 2

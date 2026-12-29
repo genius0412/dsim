@@ -6,10 +6,9 @@ import type { RobotSpec } from '../../src/types';
 import { BB_BOT_BUILD_KEYS, bbBotBuildByKey } from '../../src/games/biobuzz/ai/builds';
 import { BB_DEFAULT_SPEC } from '../../src/games/biobuzz/coerce';
 import { bbBoxTubeJoints, bbBoxTubePose, bbSizeLimits } from '../../src/games/biobuzz/config';
-import { bbParts, bbPartsBlock, bbPartsLegal } from '../../src/games/biobuzz/hardware';
 import { bbIntakeFolds } from '../../src/games/biobuzz/intakeStage';
 import { bbFullBox, bbSizeLegal, bbStartBox, bbStartsAimed } from '../../src/games/biobuzz/legal';
-import { bbIntakeKindOf, bbLauncherOf, bbLiftOf } from '../../src/games/biobuzz/mechs';
+import { bbCarriesNectar, bbIntakeKindOf, bbLauncherOf, bbLiftOf } from '../../src/games/biobuzz/mechs';
 import { BB_INTAKE_MOUNTS, BB_MOUNT_POSITIONS } from '../../src/games/biobuzz/mounts';
 import { BB_PRESET_LIST, bbSpecMatches } from '../../src/games/biobuzz/presets';
 import { bbPlacePointLocal } from '../../src/games/biobuzz/robot';
@@ -106,46 +105,28 @@ export function legalChecks(check: Check): void {
     const sweeper = BB_PRESET_LIST.find((p) => p.name === 'Honeybee')!;
     const edits = [{ kind: 'siderollers', feed: 'mixed', reject: 'passthrough' }, { kind: 'sweeper', feed: 'pollen' }, { kind: 'sweeper', feed: 'mixed', reject: 'reverse' }] as const;
     check('legal/presets: ...and a different intake, feed or sorter puts it out', edits.every((intake) => !bbSpecMatches({ ...sweeper, bbMech: { ...sweeper.bbMech!, intake } }, sweeper)));
-
-    const count = BB_PRESET_LIST.map((p) => [p.name, bbParts(p)] as const);
-    check('legal/presets: every preset can be built from eight motors and eight servos (R503)', BB_PRESET_LIST.every(bbPartsLegal), count.map(([n, q]) => `${n} ${q.motors}/${q.servos}`).join(', '));
   }
 
-  // ---- R503 over the builder's whole range (owner, 2026-12-28: "I am pretty sure the robots are still illegal")
+  // ---- every mechanism goes with every other (owner, 2026-12-29: "You should be able to do all the mechanisms without
+  // going over the servo limit"). A part count took them off robots for a day, `SIM_PATCH` 27
   {
-    const many = builds.filter((s) => !bbPartsLegal(s));
-    check('legal/parts: no robot the builder can make, and no bot, needs a ninth motor or servo (R503)', many.length === 0, many.length ? `${many.length}: ${many.slice(0, 3).map(name).join(' | ')}` : `${builds.length} builds`);
-    const J = (x: unknown): string => JSON.stringify(x, (_k, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v as object).sort(([a], [b]) => (a < b ? -1 : 1))) : v));
-    const moved = builds.filter((s) => J(bbCoerceSpec(s)) !== J(bbCoerceSpec(bbCoerceSpec(s))));
-    check('legal/parts: ...and a robot brought inside the limit loads as itself after that', moved.length === 0, moved.slice(0, 3).map(name).join(' | '));
-
-    const get = (n: string): RobotSpec => BB_PRESET_LIST.find((p) => p.name === n)!;
-    const both = { ...get('Pollinator'), intakeMount: 'frontback' } as RobotSpec;
-    const pods = { ...get('Skimmer'), drivetrain: 'swerve' } as RobotSpec;
-    const long = { ...get('Sniper'), length: 13, width: 17 } as RobotSpec;
-    const got = [both, pods, long].map((s) => bbCoerceSpec(s));
-    check(
-      'legal/parts: ...it can fail: a turret, a Box Tube and two intakes is nine motors, a double turret on a swerve twelve servos',
-      bbParts(both).motors === 9 && bbParts(pods).servos === 12 && got.every(bbPartsLegal),
-      [both, pods].map((s) => J(bbParts(s))).join(', '),
-    );
-    check(
-      'legal/parts: ...the least is given up: the second intake before the Box Tube, a fold before a drivetrain, never the launcher',
-      got[0].intakeMount === 'front' && !!bbLiftOf(got[0]) && got[1].drivetrain === 'mecanum' && bbLauncherOf(got[1], 0).kind === 'twinturret' && got[2].drivetrain === 'swerve' && got[2].intakeMount === 'frontback' && !bbIntakeFolds(got[2]),
-      got.map(name).join(' | '),
-    );
-    // what a button does and what it says: greyed exactly where the coercer would take another part off
-    const wrong = builds.slice(0, 250).flatMap((s) =>
-      DRIVES.filter((drivetrain) => {
-        const next = { ...s, drivetrain } as RobotSpec;
-        const back = bbCoerceSpec(next);
-        const kept = back.drivetrain === drivetrain && back.intakeMount === s.intakeMount && !bbLiftOf(back) === !bbLiftOf(s) && bbLauncherOf(back, 0).kind === bbLauncherOf(s, 0).kind && bbIntakeKindOf(back) === bbIntakeKindOf(s);
-        return !kept !== !!bbPartsBlock(next, bbCoerceSpec);
-      }).map((d) => `${name(s)} to ${d}`),
-    );
-    check('legal/parts: ...a drivetrain is greyed out where it would cost another part, and nowhere else', wrong.length === 0, wrong.slice(0, 3).join(' | '));
-    const free = { ...pods, sandbox: { shot: 'backspin' } } as unknown as RobotSpec;
-    check('legal/parts: ...and a sandbox robot answers to no part count', bbCoerceSpec(free).drivetrain === 'swerve' && !bbPartsBlock(free, bbCoerceSpec));
+    const lost: string[] = [];
+    let n = 0;
+    for (const drivetrain of DRIVES)
+      for (const kind of ['turret', 'twinturret', 'dumper', 'fixed'])
+        for (const intakeMount of ['front', 'side', 'frontback'])
+          for (const ik of ['sweeper', 'ramp', 'siderollers'])
+            for (const tube of [false, true]) {
+              const raw = { ...BB_DEFAULT_SPEC, drivetrain, length: 15, width: 16, heightIn: 16, intakeMount, bbMech: { launcher: { kind, mount: 'center', hoodDeg: 70 }, lift: tube ? { kind: 'vslide', mount: 'back' } : null, intake: { kind: ik, feed: 'mixed', reject: 'passthrough' } } } as unknown as RobotSpec;
+              const s = bbCoerceSpec(raw);
+              n++;
+              const same = s.drivetrain === drivetrain && bbLauncherOf(s, 0).kind === kind && bbIntakeKindOf(s) === ik && !!bbLiftOf(s) === tube && bbCarriesNectar(s);
+              // (space, not parts: side rollers at both ends of a double or a NECTAR head reach too far for R105, and no
+              //  legal size holds two heads, a Box Tube and two intakes. The builder greys both)
+              const room = ik !== 'siderollers' && !(tube && kind === 'twinturret');
+              if (!same || (s.intakeMount !== intakeMount && room)) lost.push(`${drivetrain} ${intakeMount} ${ik} ${kind} tube ${tube} -> ${name(s)}`);
+            }
+    check('legal/parts: every drivetrain, launcher, intake, feed and Box Tube goes on one robot with every other', lost.length === 0, lost.length ? `${lost.length} of ${n}: ${lost.slice(0, 4).join(' | ')}` : `${n} builds`);
   }
 
   // ---- the drawing: the cards and builds from all over the range, as they start and with everything out

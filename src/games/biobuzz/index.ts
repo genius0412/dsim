@@ -16,8 +16,6 @@ import { drawBiobuzzField } from './drawField';
 import { drawBiobuzzFlowerReadout } from './drawFlowerReadout';
 import { drawBiobuzzRobot } from './drawRobot';
 import { bbSpecSheet, bbStatTiles } from './labels';
-import { bbPartsBlock } from './hardware';
-import { bbCoerceSpec } from './robotConfig';
 import { restBiobuzzMenuWorld } from './menuRest';
 import { BB_PRESET_FILTERS } from './presetFilters';
 import { BB_PRESET_LIST, BB_STARTER_BOTS, bbSpecMatches } from './presets';
@@ -99,7 +97,6 @@ export const BIOBUZZ_MODULE: GameModule = {
    * This says launcher and lift, which is what a BIOBUZZ robot has.
    */
   statTiles: bbStatTiles,
-  noDrive: (spec, drivetrain) => (drivetrain === spec.drivetrain ? undefined : bbPartsBlock({ ...spec, drivetrain }, bbCoerceSpec)),
   /**
    * THE TOUCH BUTTONS moved out of this module, to `src/games/biobuzz/mobile.ts`.
    *

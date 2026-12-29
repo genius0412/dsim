@@ -3496,7 +3496,7 @@ function robotDetailChecks(check: Check): void {
       'old Pollinator': [5752, 38, 33],
       'old Forager': [5803, 38, 32],
       'old Skimmer': [5964, 50, 45],
-      'old Sniper': [7305, 63, 56],
+      'old Sniper': [7397, 63, 56],
       StarterBot: [3936, 42, 37],
       Honeybee: [5591, 38, 34],
       Pollinator: [5999, 50, 46],
@@ -10393,7 +10393,7 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
               }
             }
           }
-          check('box tube: the renderer’s placement point and the collider’s are one number on every build', placeBad === '' && builds > 90, placeBad || `${builds} builds`);
+          check('box tube: the renderer’s placement point and the collider’s are one number on every build', placeBad === '' && builds > 100, placeBad || `${builds} builds`);
           check('box tube: STOWED, every part is inside the frame rail — R101’s starting cube', outFrame === '', outFrame);
           check('box tube: nothing hangs below the low deck', belowDeck === '', belowDeck);
           check('box tube: the mast is held at two heights: its foot on the low deck, and a flange and clamp on the upper one', detached === '', detached);

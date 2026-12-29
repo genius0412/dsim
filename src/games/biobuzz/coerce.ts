@@ -62,7 +62,6 @@ import {
 } from './mounts';
 
 import { bbFitBuild } from './deck';
-import { bbFitParts } from './hardware';
 import { bbAutoIntakeArm, bbIntakeArmFits, bbIntakeArmMatters } from './intakeStage';
 
 /**
@@ -136,10 +135,6 @@ export const BB_DEFAULT_SPEC: RobotSpec = { ...DEFAULT_SPEC, ...BB_PRESETS[0] };
  * across at the call site (`src/sim/spawn.ts`, at the `game === 'biobuzz'` arm).
  */
 export function coerceBiobuzzSpec(raw: RobotSpec, base: RobotSpec = BB_DEFAULT_SPEC): RobotSpec {
-  // R503: eight motors and eight servos, the least given up first (`hardware.ts`)
-  return bbFitParts(coerceBuild(raw, base), (s) => coerceBuild(s, base));
-}
-function coerceBuild(raw: RobotSpec, base: RobotSpec): RobotSpec {
   const out: RobotSpec = { ...raw };
 
   // 0) THE MECHANISM LOADOUT, and its flat MIRRORS, unconditionally. The container is

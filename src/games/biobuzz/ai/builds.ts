@@ -60,13 +60,12 @@ const turret = (mount: 'center'): BbMechSpec['launcher'] => ({ kind: 'turret', m
 const ROSTER: readonly Entry[] = [
   {
     // the reference collector: a swerve turret with sweepers on both ends collects driving either
-    // way and never turns round at either end of a cycle. 12 long, so both are bolted on: folding, they would be
-    // its eighth and ninth servos (R503)
+    // way and never turns round at either end of a cycle
     key: 'harvester',
     label: 'Harvester',
     over: 3,
     spec: {
-      length: 12, width: 17, intake: 'sloped', drivetrain: 'swerve', driveRpm: 470,
+      length: 15, width: 17, intake: 'sloped', drivetrain: 'swerve', driveRpm: 470,
       flywheelInertia: 0, canSort: false, heightIn: 16,
       scoreMode: 'turret', intakeMount: 'frontback', shooterMount: 'center',
       bbMech: { launcher: turret('center'), lift: null, intake: { kind: 'sweeper' } },

@@ -84,7 +84,6 @@ import {
   BB_NO_FIT,
   type BbCellWhy,
 } from './labels';
-import { BB_MAX_MOTORS, BB_MAX_SERVOS, bbParts, bbPartsBlock, bbPartsCounted } from './hardware';
 import { bbIntakeArmFits, bbIntakeArmMatters, bbIntakeFolds } from './intakeStage';
 import { bbCoerceSpec, bbDials } from './robotConfig';
 
@@ -335,7 +334,6 @@ export function BiobuzzBuilder({ spec, setSpec, hideFrame = false, part }: Biobu
   // THE HEIGHT, read through the resolver rather than off the raw field (same rule as the
   // launcher above) so an absent height shows the default.
   const deployed = bbDeployedHeightIn(spec);
-  const used = bbParts(spec);
   // a sandbox robot types its numbers, over its own ranges
   const typed = !!spec.sandbox;
 
@@ -421,15 +419,6 @@ export function BiobuzzBuilder({ spec, setSpec, hideFrame = false, part }: Biobu
   const holds = (next: { launcher?: BbLauncherSpec; lift?: BbLiftSpec | null; mount?: BbIntakeMount }): boolean => {
     const intakeMount = next.mount ?? bbIntakeMountOf(spec);
     return !!spec.imported || bbMountFits({ ...spec, intakeMount, bbMech: { ...spec.bbMech, launcher: next.launcher ?? launcher, lift: next.lift === undefined ? lift : next.lift } }, intakeMount);
-  };
-  /** why this change cannot be made: too many motors or servos, or no chassis it fits on */
-  const noPick = (next: { launcher?: BbLauncherSpec; lift?: BbLiftSpec | null; mount?: BbIntakeMount; kind?: BbIntakeKind }): string | undefined => {
-    if (!holds(next)) return BB_NO_ROOM;
-    const l = next.launcher ?? launcher;
-    return bbPartsBlock(
-      { ...spec, scoreMode: bbScoreModeMirror(l.kind), shooterMount: l.mount, intakeMount: next.mount ?? bbIntakeMountOf(spec), bbMech: { launcher: l, lift: next.lift === undefined ? lift : next.lift, intake: { ...intake, kind: next.kind ?? intakeKind } } },
-      bbCoerceSpec,
-    );
   };
   const twinAt = bbFoldTwinMount(launcher.mount);
   const newLauncher = (kind: BbScoreMode): BbLauncherSpec =>
@@ -554,18 +543,6 @@ export function BiobuzzBuilder({ spec, setSpec, hideFrame = false, part }: Biobu
             onChange={(heightIn) => setSpec({ heightIn })}
           />
         )}
-        {/* R503, the one limit nothing on the robot shows */}
-        {bbPartsCounted(spec) &&
-          ([['Motors', used.motors, BB_MAX_MOTORS], ['Servos', used.servos, BB_MAX_SERVOS]] as const).map(([label, n, most]) => (
-            <p key={label} className="ds-field">
-              <span className="cap">
-                {label}{' '}
-                <span className="val">
-                  {n} / {most}
-                </span>
-              </span>
-            </p>
-          ))}
       </div>
         </>
       )}
@@ -578,15 +555,17 @@ export function BiobuzzBuilder({ spec, setSpec, hideFrame = false, part }: Biobu
           so there is no "none" to offer. All three take a ground POLLEN identically; the blurb
           says the one thing that actually differs — whether it reaches into a FLOWER. */}
       <div className="ds-opts card4">
-        {BB_INTAKE_KINDS.map((k) => {
-          const no = noPick({ kind: k });
-          return (
-            <button key={k} className={`ds-opt ${intakeKind === k ? 'on' : ''}`} aria-pressed={intakeKind === k} disabled={!!no} onClick={() => pickIntake(k)}>
-              <span className="ot">{BB_INTAKE_LABELS[k]}</span>
-              <span className="od">{no ?? BB_INTAKE_KIND_BLURBS[k]}</span>
-            </button>
-          );
-        })}
+        {BB_INTAKE_KINDS.map((k) => (
+          <button
+            key={k}
+            className={`ds-opt ${intakeKind === k ? 'on' : ''}`}
+            aria-pressed={intakeKind === k}
+            onClick={() => pickIntake(k)}
+          >
+            <span className="ot">{BB_INTAKE_LABELS[k]}</span>
+            <span className="od">{BB_INTAKE_KIND_BLURBS[k]}</span>
+          </button>
+        ))}
       </div>
       {/* WHAT IT TAKES — its own choice since 2026-10-24 (it used to follow the launcher). Two
           cards, and the blurb names the cost of the second: a roller cannot see colour. */}
@@ -629,8 +608,8 @@ export function BiobuzzBuilder({ spec, setSpec, hideFrame = false, part }: Biobu
             key={m}
             className={`ds-opt mini ${bbIntakeMountOf(spec) === m ? 'on' : ''}`}
             aria-pressed={bbIntakeMountOf(spec) === m}
-            disabled={!!noPick({ mount: m })}
-            title={noPick({ mount: m })}
+            disabled={!holds({ mount: m })}
+            title={holds({ mount: m }) ? undefined : BB_NO_ROOM}
             onClick={() => setSpec({ intakeMount: m })}
           >
             <span className="ot">{BB_INTAKE_MOUNT_LABELS[m]}</span>
@@ -682,15 +661,18 @@ export function BiobuzzBuilder({ spec, setSpec, hideFrame = false, part }: Biobu
       {/* THREE cards: a launcher is mandatory, so there is no "none" to offer. `card4`, not
           `three`: a fixed three-up squeezed each blurb to one word a line on a phone. */}
       <div className="ds-opts card4">
-        {BB_SCORE_MODES.map((m) => {
-          const no = noPick({ launcher: newLauncher(m) });
-          return (
-            <button key={m} className={`ds-opt ${launcher.kind === m ? 'on' : ''}`} aria-pressed={launcher.kind === m} disabled={!!no} onClick={() => pickLauncher(m)}>
-              <span className="ot">{BB_MODE_LABELS[m]}</span>
-              <span className="od">{no ?? BB_MODE_BLURBS[m]}</span>
-            </button>
-          );
-        })}
+        {BB_SCORE_MODES.map((m) => (
+          <button
+            key={m}
+            className={`ds-opt ${launcher.kind === m ? 'on' : ''}`}
+            aria-pressed={launcher.kind === m}
+            disabled={!holds({ launcher: newLauncher(m) })}
+            onClick={() => pickLauncher(m)}
+          >
+            <span className="ot">{BB_MODE_LABELS[m]}</span>
+            <span className="od">{holds({ launcher: newLauncher(m) }) ? BB_MODE_BLURBS[m] : BB_NO_ROOM}</span>
+          </button>
+        ))}
       </div>
       {/* The mount means a different thing per launcher, so it is a different picker.
           SINGLE TURRET: where the turret is BOLTED. It aims itself, so this is a position, not
@@ -807,8 +789,8 @@ export function BiobuzzBuilder({ spec, setSpec, hideFrame = false, part }: Biobu
             key={k}
             className={`ds-opt mini ${lift?.kind === k ? 'on' : ''}`}
             aria-pressed={lift?.kind === k}
-            disabled={!!noPick({ lift: { kind: k, mount: 'back' } })}
-            title={noPick({ lift: { kind: k, mount: 'back' } })}
+            disabled={!holds({ lift: { kind: k, mount: 'back' } })}
+            title={holds({ lift: { kind: k, mount: 'back' } }) ? undefined : BB_NO_ROOM}
             onClick={() => pickLift(k)}>
             <span className="ot">{bbLiftKindLabel(k)}</span>
           </button>

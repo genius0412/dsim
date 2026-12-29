@@ -64,7 +64,6 @@ Admin console, kind `patch`, tagline empty, one entry per game. Paste everything
 - **A robot has one FLOWER ramp.** A saved robot with a ramp on two sides keeps one.
 - **A robot’s height is now real.** It is 14 to 18 in, and the launcher sits on top, so a taller robot shoots from higher up. A saved robot under 14 in becomes 14 in.
 - **Every standard robot fits FTC’s size rules**: 18 × 18 in to start, and 18 × 24 in with everything out. A saved robot that was too big loads at the nearest size that fits.
-- **Every standard robot can be built from 8 motors and 8 servos**, FTC’s limit. The builder shows both counts and greys out a part that would go over. A saved robot that was over loads without its sorter, folding intake or second intake, or on mecanum.
 - **Set hood angles and one-speed wheels are for sandbox robots now.** A saved fixed shooter with either one sets both itself. To keep your own, switch it to Sandbox and set them again.
 - **Older replays still play.** Some show a note that the ending may land differently. Scores on the boards are unaffected.
 - **You accept the updated terms once** when you sign in.

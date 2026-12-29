@@ -601,12 +601,11 @@ export function robotChecks(check: Check): void {
     // so a constant that grows by a factor rather than a pound is caught.
     {
       const heavy = floor({
-        drivetrain: 'butterfly',
+        drivetrain: 'swerve',
         intakeMount: 'frontback',
-        ...fed('turret', 'mixed'),
+        ...mech('twinturret', 'right', true),
       });
-      // (swerve + a double turret + a tube was the old one. It takes eleven servos, and R503 allows eight)
-      check('mass: butterfly + two sweepers + a turret for both sizes lands in 26..30 lb', heavy >= 26 && heavy <= 30, `${heavy}`);
+      check('mass: swerve + two sweepers + a double turret + a tube lands in 27..30 lb', heavy >= 27 && heavy <= 30, `${heavy}`);
     }
 
     // ROUNDED TO 0.01, the same reason `massLimits` documents: the floor is a sum of decimal

@@ -3147,10 +3147,8 @@ nor defends. The bots do not use Trowel's ramp either, so what it gets off a FLO
 took POLLEN alone at first and scored 207/228; a swerve with one intake and a sorter scores 314/269 (15 x 17) and
 311/278 (15 x 13).
 
-⚠️ **THE PARTS HAVE TO EXIST (R503: eight motors, eight servos).** `hardware.ts` counts them for every
-standard robot, with its assumptions in its header. It is why Pollinator has one intake (a turret, a
-tube and two intakes is nine motors), why no double turret is on a swerve (ten servos at least), why Sniper's two intakes are bolted on
-with no sorter, and why Skimmer and Beetle have no sorter. The same checks hold every card of all three games to: not sandbox
+⚠️ **THE CARDS WERE TUNED UNDER A WRONG PART COUNT.** It is why Pollinator has one intake, and why Sniper, Skimmer and Beetle have no
+sorter. Nothing stops those now ("R503 NEVER TAKES A PART OFF"). The same checks hold every card of all three games to: not sandbox
 or imported, unchanged by `coercePlayerSpec`, and lighting its own card and no other (`bbSpecMatches`, which reads
 the intake's kind, feed and sorter since this change).
 
@@ -3419,14 +3417,12 @@ claw. `bbSizeOver` is inches over, per axis: `bbStartBox` (intake folded, or bol
 - ⚠️ **A TURRET MAY START AIMED ONLY WHERE ITS HEAD FITS THE CUBE ANY WAY ROUND** (`bbStartsAimed`, `SIM_PATCH` 27). The rule took a
   head as facing ahead while `spawn.ts` aimed it at the HIVE, so 55 of 1,000 builds, Mason one of them, could start over 18 in.
 
-⚠️ **AND IT CAN BE BUILT: R503, EIGHT MOTORS AND EIGHT SERVOS** (`hardware.ts`, `SIM_PATCH` 27; owner, 2026-12-28: "I am pretty sure
-the robots are still illegal"). Nothing counted either, and 24 % of the builder's loadouts were over, the Harvester bot included
-(nine servos). `bbFitParts` brings a robot inside, giving up the least first: sorter, fold (cutting up to 3 in of chassis so the intake
-can be bolted on), second intake, ramp, Box Tube, then swerve or butterfly for mecanum. Never the launcher.
-- The builder greys what would cost another part and says why (`bbPartsBlock`: drivetrain, intake, launcher, Box Tube), and lets a pick
-  that costs only a sorter or a fold through. The two must agree: lane LEGAL asks it of 250 builds on every drivetrain. The Frame section
-  shows both counts.
-- A SANDBOX robot has no part count.
+⚠️ **R503 NEVER TAKES A PART OFF A ROBOT** (owner, 2026-12-29: "You should be able to do all the mechanisms without going over the
+servo limit"). Eight motors: four drive, two on the launcher, one for the intakes (both ends off one belt), one on the Box Tube.
+Servos go to a swerve's four pods and each turret's yaw and hood, which is eight at the most. The rest share a drive: an intake's lift,
+its ramp and its NECTAR bar off the intake motor run backwards through one-way bearings, the feed gate off the hood's end stop, the tube's
+claw arm off the last of its extension, and POLLEN and NECTAR are sorted by size. `SIM_PATCH` 27 counted a motor or servo for every part and
+stripped robots by it for a day; 28 took it out. Do not count parts again. Lane LEGAL, `legal/parts`, puts every mechanism on with every other.
 
 ⚠️ **ONE ROBOT, ONE POSE** (`poseForStart`). The menu stage and the first frame of a match show a robot folded, its turret ahead. The
 builder's turntable and the cards showed it with everything down, in a dashed box of chassis x `heightIn` that every front intake stood
