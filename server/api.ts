@@ -100,6 +100,7 @@ import {
   UsernameTakenError,
   profileNames,
   hadEarlierSupport,
+  FRIEND_REQUESTS_MAX,
 } from './db/repo';
 import { announce, supporterAnnouncement } from './communityEvents';
 import {
@@ -1814,6 +1815,9 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse): Prom
           if (outcome === 'blocked') return json(409, { error: "Couldn’t send that request." }), true;
           if (outcome === 'already-friends') return json(409, { error: 'Already friends.' }), true;
           if (outcome === 'duplicate') return json(409, { error: 'Request already sent.' }), true;
+          if (outcome === 'limit') {
+            return json(409, { error: `You have ${FRIEND_REQUESTS_MAX} friend requests waiting. Cancel one to send another.` }), true;
+          }
           return json(200, { outcome }), true;
         }
         case '/api/friends/accept': {

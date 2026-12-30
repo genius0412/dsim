@@ -3998,8 +3998,8 @@ export async function exportAccount(userId: string): Promise<AccountExport | nul
     ),
     q<{ handle: string; username: string | null; created_at: string }>(
       `select pr.handle, pr.username, r.created_at
-         from friend_requests r join profiles pr on pr.user_id = r.to_user_id
-        where r.from_user_id = $1 order by r.created_at`,
+         from (${OUTGOING_SQL}) r join profiles pr on pr.user_id = r.to_user_id
+        order by r.created_at`,
       [userId],
     ),
     q<{ handle: string; username: string | null; created_at: string }>(
@@ -7615,8 +7615,7 @@ export async function listFriends(userId: string): Promise<FriendsPayload> {
      ),
      outg as (
        select p.user_id, p.handle, p.username, ${badgeCols('p.')}, fr.created_at
-         from friend_requests fr join profiles p on p.user_id = fr.to_user_id
-        where fr.from_user_id = $1
+         from (${OUTGOING_SQL}) fr join profiles p on p.user_id = fr.to_user_id
      ),
      blk as (
        select p.user_id, p.handle, p.username, ${badgeCols('p.')}
@@ -7808,7 +7807,21 @@ const shapeSent = (r: SentCols): SentInvite => ({
   createdAt: r.created_at,
 });
 
-export type RequestOutcome = 'sent' | 'accepted' | 'already-friends' | 'blocked' | 'duplicate';
+export type RequestOutcome = 'sent' | 'accepted' | 'already-friends' | 'blocked' | 'duplicate' | 'limit';
+
+/** requests one account may have waiting at once */
+export const FRIEND_REQUESTS_MAX = 50;
+/**
+ * A DECLINE LASTS 30 DAYS, AND THE SENDER IS NOT TOLD (`friend_declines`, 0070). The request is gone
+ * for the player who declined. For the sender it stays in Sent, answers "already sent", can be
+ * cancelled and sent again, and counts towards the cap, exactly as one nobody has answered: any
+ * difference would say it was declined.
+ */
+const DECLINE_LIVE = `declined_at > now() - interval '30 days'`;
+/** the requests $1 has waiting, as $1 sees them */
+const OUTGOING_SQL = `select to_user_id, created_at from friend_requests where from_user_id = $1
+  union all
+  select to_user_id, created_at from friend_declines where from_user_id = $1 and not withdrawn and ${DECLINE_LIVE}`;
 
 /**
  * Send a friend request. Returns an outcome instead of throwing so the handler
@@ -7854,7 +7867,10 @@ export async function sendFriendRequest(fromId: string, toId: string): Promise<R
     if (already.length > 0) return 'already-friends';
 
     const reverse = await query(
-      `delete from friend_requests where from_user_id = $1 and to_user_id = $2 returning 1`,
+      `with r as (delete from friend_requests where from_user_id = $1 and to_user_id = $2 returning 1),
+            d as (delete from friend_declines where from_user_id = $1 and to_user_id = $2
+                  returning not withdrawn and ${DECLINE_LIVE} as waiting)
+       select 1 from r union all select 1 from d where waiting`,
       [toId, fromId],
     );
     if (reverse.length > 0) {
@@ -7865,12 +7881,20 @@ export async function sendFriendRequest(fromId: string, toId: string): Promise<R
       return 'accepted';
     }
 
-    const ins = await query(
-      `insert into friend_requests (from_user_id, to_user_id) values ($1, $2)
-       on conflict (from_user_id, to_user_id) do nothing returning 1`,
+    // one at a time per sender, or two requests at 49 both read 49
+    await query(`select pg_advisory_xact_lock(hashtext($1))`, [`friend-out:${fromId}`]);
+    const open = await query<{ to_user_id: string }>(OUTGOING_SQL, [fromId]);
+    if (open.some((r) => r.to_user_id === toId)) return 'duplicate';
+    if (open.length >= FRIEND_REQUESTS_MAX) return 'limit';
+
+    // declined in the last 30 days and cancelled since: waiting again for the sender, and for nobody else
+    const again = await query(
+      `update friend_declines set withdrawn = false, created_at = now()
+        where from_user_id = $1 and to_user_id = $2 and ${DECLINE_LIVE} returning 1`,
       [fromId, toId],
     );
-    return ins.length > 0 ? 'sent' : 'duplicate';
+    if (!again.length) await query(`insert into friend_requests (from_user_id, to_user_id) values ($1, $2)`, [fromId, toId]);
+    return 'sent';
   });
 }
 
@@ -7912,7 +7936,12 @@ export async function friendIdsOf(userId: string): Promise<string[]> {
 /** decline a request sent TO the caller (caller is the `to` side) */
 export async function declineFriendRequest(callerId: string, fromId: string): Promise<boolean> {
   const del = await q(
-    `delete from friend_requests where from_user_id = $1 and to_user_id = $2 returning 1`,
+    `with gone as (delete from friend_requests where from_user_id = $1 and to_user_id = $2
+                   returning from_user_id, to_user_id, created_at)
+     insert into friend_declines (from_user_id, to_user_id, created_at) select * from gone
+     on conflict (from_user_id, to_user_id)
+       do update set created_at = excluded.created_at, declined_at = now(), withdrawn = false
+     returning 1`,
     [fromId, callerId],
   );
   return del.length > 0;
@@ -7921,7 +7950,10 @@ export async function declineFriendRequest(callerId: string, fromId: string): Pr
 /** withdraw a request the caller SENT (caller is the `from` side) */
 export async function cancelFriendRequest(callerId: string, toId: string): Promise<boolean> {
   const del = await q(
-    `delete from friend_requests where from_user_id = $1 and to_user_id = $2 returning 1`,
+    `with gone as (delete from friend_requests where from_user_id = $1 and to_user_id = $2 returning 1),
+          hid as (update friend_declines set withdrawn = true
+                   where from_user_id = $1 and to_user_id = $2 and not withdrawn and ${DECLINE_LIVE} returning 1)
+     select 1 from gone union all select 1 from hid`,
     [callerId, toId],
   );
   return del.length > 0;
@@ -7953,6 +7985,12 @@ export async function blockUser(callerId: string, targetId: string): Promise<boo
     await query(`delete from friendships where user_low = $1 and user_high = $2`, [low, high]);
     await query(
       `delete from friend_requests
+        where (from_user_id = $1 and to_user_id = $2) or (from_user_id = $2 and to_user_id = $1)`,
+      [callerId, targetId],
+    );
+    // hidden, not deleted: blocking and unblocking must not be a way round a decline
+    await query(
+      `update friend_declines set withdrawn = true
         where (from_user_id = $1 and to_user_id = $2) or (from_user_id = $2 and to_user_id = $1)`,
       [callerId, targetId],
     );
