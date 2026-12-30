@@ -790,7 +790,7 @@ async function boot(label: string, port: number, workers: number, channel = 'alp
 interface Perf {
   rooms: number;
   capRooms: number;
-  workers?: { worker: number; ready: boolean; rooms: number }[];
+  workers?: { worker: number; alive: boolean; ready: boolean; rooms: number }[];
 }
 async function perf(s: Server): Promise<Perf> {
   const r = await fetch(`${s.http}/api/perf`);
@@ -1235,6 +1235,15 @@ async function closedGate(s: Server): Promise<void> {
   G.close();
 }
 
+/**
+ * THE WORKERS ARE THERE. With every worker dead the server keeps serving in-process (`WorkerPool.create`),
+ * so nearly every check below passes with no worker at all: tsx 4.23.0 on Node 22 did exactly that.
+ */
+async function workersAlive(s: Server): Promise<void> {
+  const ws = (await perf(s)).workers ?? [];
+  check(`B[${s.label}]: ⚠️ both workers are alive`, ws.length === 2 && ws.every((w) => w.alive && w.ready), JSON.stringify(ws.map((w) => ({ alive: w.alive, ready: w.ready }))));
+}
+
 async function spread(s: Server): Promise<void> {
   const before = (await perf(s)).workers ?? [];
   const socks: Sock[] = [];
@@ -1249,6 +1258,12 @@ async function spread(s: Server): Promise<void> {
   // a new room goes to the worker holding the FEWEST, so four new rooms even out whatever was
   // already there (a match still inside its reconnect grace, say) rather than adding two each
   const counts = after.map((w) => w.rooms);
+  const total = (ws: { rooms: number }[]): number => ws.reduce((n, w) => n + w.rooms, 0);
+  check(
+    `B[${s.label}]: ⚠️ the new rooms are on the workers`,
+    total(after) > total(before) && counts.every((n) => n > 0),
+    `${JSON.stringify(before.map((w) => w.rooms))} → ${JSON.stringify(counts)}`,
+  );
   check(
     `B[${s.label}]: new rooms go to the least-loaded worker`,
     counts.length === 2 && Math.abs(counts[0] - counts[1]) <= 1,
@@ -1331,6 +1346,7 @@ async function partB(): Promise<void> {
   const base = 18_700 + Math.floor(Math.random() * 500);
   const servers = await Promise.all([boot('in-process', base, 0), boot('2 workers', base + 1, 2), boot('production gate, 2 workers', base + 2, 2, '')]);
   try {
+    for (const s of servers.slice(1)) await workersAlive(s);
     for (const s of servers.slice(0, 2)) {
       await scenarios(s);
       await seats(s);
