@@ -1,4 +1,4 @@
-<!-- governs: src/competition/**, server/competitions.ts, server/competitionRunner.ts, server/db/competitions.ts, server/db/migrations/0059_competitions.sql, server/db/migrations/0060_competition_rp.sql, src/net/competitions.ts, src/net/myCompetitions.ts, src/ui/Comp*.tsx, src/ui/Competitions.tsx, src/ui/compBits.tsx, src/ui/AdminCompetitions.tsx, src/ui/competitions.css, scripts/compsmoke.ts, scripts/compe2e.ts -->
+<!-- governs: src/competition/**, server/competitions.ts, server/competitionRunner.ts, server/db/competitions.ts, server/db/migrations/0059_competitions.sql, server/db/migrations/0060_competition_rp.sql, src/net/competitions.ts, src/net/myCompetitions.ts, src/ui/Comp*.tsx, src/ui/Competitions.tsx, src/ui/compBits.tsx, src/ui/AdminCompetitions.tsx, src/ui/competitions.css, scripts/compsmoke.ts, scripts/compe2e.ts, scripts/compfuzz.ts -->
 # Competitions — FTC-style events: registration, qualifications, rankings, alliance selection, playoffs
 
 Migration 0059, built 2026-10-04. Staff run them today; the permission model is already the
@@ -52,13 +52,17 @@ swiss need one entry per alliance; alliance selection exists only for 2v2 solo e
 `draft → published → qualification → selection → playoffs → completed`, any of them `→ cancelled`.
 **Every move is an organizer's action, never a timer** (a clock that started qualifications while
 the organizer fixed the entrant list would be a bug with no undo). Times on the row (registration
-window, check-in, start) GATE player actions and are displayed; they move nothing by themselves.
+window, check-in, start) GATE player actions and are displayed; they move nothing by themselves
+(an edit before the start refuses a check-in that opens after it, and dates outside 2020 to 2100).
 `quals.kind: 'none'` goes `published → selection` directly.
 
 What locks when (the server refuses, the editor greys): game/format/team mode once anyone has
 entered; capacity, the qualification settings and the ranking-point scheme (`settings.rp`) at
 `qualification`; a custom scheme's points and tiebreakers at `selection`; the playoff settings at
 `playoffs`. The editor merges `rp` one level deep, so a partial edit keeps the stored scheme.
+⚠️ **A CHANGE TO `settings.quals` DELETES THE DRAWN SCHEDULE**, in the edit's own transaction: the start
+checks who is in the schedule, not what it was drawn from, so it played the old format. A draw checks
+the row under the same lock, so it cannot land on an event that has just started.
 
 ⚠️ **A SCHEDULE THE COMPETITION CANNOT HOLD IS REFUSED, NOT CUT** (2026-11-18). Every read of a
 competition's matches is capped (`MATCH_READ_MAX`, 2,000), and it used to stop there without
@@ -86,7 +90,11 @@ a friend request does not say which it was.
 
 **Starting qualifications needs a schedule drawn for exactly the entries that will play**
 (registered, and checked in when check-in is required); an entry list that changed after the draw
-is refused with "draw it again". Entries left out at the start become `withdrawn`.
+is refused with "draw it again". Entries left out at the start become `withdrawn`. Until the start
+`matchRoute` takes nothing but a note: a redraw deletes every qualification match, results included.
+
+**`region`** is one of `HOST_REGIONS` (`server/regions.ts`, every region with a machine; not
+`DEPLOY_REGIONS`, which leaves out `gru` and `jnb`). An unknown one already stored is hosted in the main region.
 
 ## A called match is a staged room
 
@@ -140,12 +148,36 @@ is refused with "draw it again". Entries left out at the start become `withdrawn
   culprit, carrying the tag, and `persistDodges` routes it to `competitionCallFailed` and returns
   no verdict. `noShow: 'forfeit'` with the fault on one alliance forfeits it, and disqualifies the
   entries that never connected or left (G208/G203: a no-show is DQ'd from the match; a driver who
-  connected and did not ready up is G301, so not); anything else puts the match back on the
-  schedule with a `call_note` for the referee.
+  connected and did not ready up is G301, so not), and on both alliances is settled as below;
+  anything else puts the match back on the schedule with a `call_note` for the referee.
 - `LiveRoom.competition` makes the room public in Watch Live and labels it; the competition page
   joins the live list by room code to show a called match as live.
 - **Wire, all additive:** `strategyStart.competition` and `LiveRoom.competition`. An older client
   shows the ranked window with "Unranked" chips; an older server never sends them.
+
+## An event always finishes
+
+`scripts/compfuzz.ts` plays random events whose players leave at every stage; every one has to end.
+The rules it holds (2026-12-30):
+
+- **Gone.** A match with nobody left on either side is decided, not called or drawn again
+  (`settleEmpty`): void in qualifications, and in the playoffs to the better seed. `afterResult` runs
+  next, so the round or the series moves on.
+- **Absent.** A failed call never blocks auto-calling. Under "The referee decides" the match waits (its
+  `call_note` is the mark, and the run panel lists it) until a referee acts or an alliance leaves. Under
+  "Their alliance forfeits", neither alliance ready is `settleEmpty` at once, as one absent alliance
+  forfeits at once; a call lost with nobody at fault (the room closed) goes behind the other matches
+  and is settled after `CALL_TRIES` of them, counted off the log so a referee's own cancel is not one.
+- **Left during selection.** `selectionLog` adds a `leave` (or, reinstated, a `return`) line to the pick
+  log for whoever left since the last pick; the next pick stores it. An alliance left empty dissolves
+  and the next seed is a captain, one left with a partner has that partner as captain, picking again.
+  With nobody left to pick the playoffs start with the alliances there are, and byes.
+- **Too few to pair.** Swiss with fewer than two entries draws no round, and ending qualifications does
+  not ask for the missing ones.
+- **Nobody who left is written as champion.** A final both sides left completes with none.
+
+The organizer still ends qualifications and starts the playoffs: these rules make the buttons work,
+they do not press them. The runner also draws a Swiss round a restart left undrawn.
 
 ## The runner
 
@@ -173,7 +205,8 @@ competition's row lock (`lockCompetition`) so the runner, a room's result and a 
 insert the same next match twice. **A playoff result may not change once a later match was
 played on it** (`playoffGuard`, refused with a sentence); an UNPLAYED later match whose sides no
 longer agree with its series is deleted and re-created. When the final is decided the competition
-completes itself: placements from the bracket, everyone else after them in seed order.
+completes itself: placements from the bracket, everyone else after them in seed order. Cancelling reads
+no matches, so it works on a competition whose matches cannot be read.
 
 ## Ranking points — the Competition Manual
 
@@ -229,7 +262,8 @@ were written once from them. ⚠️ **THE STAFF ENTRY ACTIONS FOLLOW STATE TOO**
 `disqualify`, `remove` or `reinstate` (409, "its entries are final": a removal there would also notify
 a player about an event that is over), and `reinstate` works only on a `disqualified` or `withdrawn`
 entry (on a registered one it only wrote a log line, and on a waitlisted or pending one it let an entry
-past the capacity, or a duo past its partner's acceptance, with no check). Note, seed, rename, check-in,
+past the capacity, or a duo past its partner's acceptance, with no check). It also refuses an entry one
+of whose players is in another one, a duo without both players, and one past the capacity before the start. Note, seed, rename, check-in,
 `promote` and `demote` are corrections a referee may need at any time and are not restricted here
 (`promote` and `demote` check their own state). A qualification draw's seed (the competition's plus
 `Date.now()`) is NOT stored, so a re-draw differs and a draw cannot be reproduced: the matches rows are
@@ -306,7 +340,8 @@ the freeze, the new actions); `npm test` (the three games' `rankFacts`, a compet
 captured facts and cards, the new notices). Both are kept out
 of `npm test` for the matchmaker's reason. **`npx tsx scripts/compe2e.ts`** (about five minutes)
 runs the real server on PGlite with two socket clients: a called match played out at real time, a
-leave-and-rejoin while it waits, a no-show, a forfeit, completion. `npm run adminharness` seeds a
+leave-and-rejoin while it waits, a no-show, a forfeit, completion. **`npx tsx scripts/compfuzz.ts 300`**
+(about three minutes) after changing how a match is called or settled; `dbtest` plays 30. `npm run adminharness` seeds a
 competition in every state for clicking through.
 
 ## Opening creation to the public — what is left

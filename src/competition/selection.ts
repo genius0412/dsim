@@ -54,6 +54,23 @@ export function selectionState(order: number[], allianceCount: number, actions: 
  * `state`.
  */
 export function applySelection(state: Selection, action: SelectionAction): Selection | { error: string } {
+  if (action.kind === 'leave') {
+    // off its alliance too: one left with nobody dissolves, one left with its partner has the
+    // partner as captain, picking again
+    const order = state.order.filter((x) => x !== action.entry);
+    const alliances = state.alliances
+      .map((a) => ({ seed: a.seed, entries: a.entries.filter((x) => x !== action.entry) }))
+      .filter((a) => a.entries.length);
+    promote(order, state.allianceCount, alliances);
+    return finish(order, state.allianceCount, alliances, state.declined.slice());
+  }
+  if (action.kind === 'return') {
+    // back at the end of the order: its old place may have been given away
+    const order = [...state.order.filter((x) => x !== action.entry), action.entry];
+    const alliances = state.alliances.map(copy);
+    promote(order, state.allianceCount, alliances);
+    return finish(order, state.allianceCount, alliances, state.declined.slice());
+  }
   if (state.complete || state.turn == null) return { error: 'Alliance selection is already complete.' };
   const t = state.turn;
   const e = action.entry;
@@ -76,12 +93,17 @@ export function applySelection(state: Selection, action: SelectionAction): Selec
     // the picked captain's alliance dissolves; the ones below move up; the next free entry in the
     // seeding order (declined or not) becomes the last captain
     alliances.splice(at, 1);
-    const onOne = new Set(alliances.flatMap((a) => a.entries));
-    const next = state.order.find((x) => !onOne.has(x));
-    if (next != null) alliances.push({ seed: 0, entries: [next] });
-    alliances.forEach((a, i) => (a.seed = i + 1));
+    promote(state.order, state.allianceCount, alliances);
   }
   return finish(state.order, state.allianceCount, alliances, state.declined.slice());
+}
+
+/** give a dissolved alliance's place to the next free entry in the seeding order, and re-seed */
+function promote(order: number[], allianceCount: number, alliances: PlayoffAlliance[]): void {
+  const onOne = new Set(alliances.flatMap((a) => a.entries));
+  const next = order.find((x) => !onOne.has(x));
+  if (next != null && alliances.length < allianceCount) alliances.push({ seed: 0, entries: [next] });
+  alliances.forEach((a, i) => (a.seed = i + 1));
 }
 
 const copy = (a: PlayoffAlliance): PlayoffAlliance => ({ seed: a.seed, entries: a.entries.slice() });

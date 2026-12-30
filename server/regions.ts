@@ -62,6 +62,9 @@ const RTT: Record<string, Record<string, number>> = {
   jnb: { jnb: 0, iad: 228, ord: 245, sjc: 285, lhr: 155, syd: 395, nrt: 355, gru: 340 },
 };
 
+/** every region that can host a room its own players or an organizer pick (gru and jnb included) */
+export const HOST_REGIONS: readonly string[] = Object.keys(RTT);
+
 /**
  * ⚠️ THE `ord` / `gru` / `jnb` ROWS ARE ESTIMATED, NOT MEASURED — unlike the five
  * regions above them, which were taken machine-to-machine over Fly's 6PN mesh on the

@@ -816,14 +816,14 @@ export async function setSlot(matchId: number, alliance: 'red' | 'blue', slot: n
  * CALL A MATCH: a new attempt with a new room. Conditional on the match still being callable,
  * so a double-click or two referees cannot call it twice into two rooms.
  */
-export async function callMatchRow(id: number, code: string, fromStatus: CompMatchStatus[]): Promise<number | null> {
+export async function callMatchRow(id: number, code: string, fromStatus: CompMatchStatus[], attempt: number): Promise<number | null> {
   const rows = await q<{ attempt: number }>(
     `update competition_matches
         set status = 'called', attempt = attempt + 1, room_code = $2, called_at = now(),
             claimed_at = null, call_note = null
-      where id = $1 and status = any($3::text[])
+      where id = $1 and status = any($3::text[]) and attempt = $4
       returning attempt`,
-    [id, code, fromStatus],
+    [id, code, fromStatus, attempt],
   );
   return rows[0]?.attempt ?? null;
 }
@@ -837,6 +837,11 @@ export async function uncallMatch(id: number, attempt: number | null, note: stri
     [id, attempt, note],
   );
   return rows.length > 0;
+}
+
+/** take back every call of a competition, without reading its matches */
+export async function uncallAll(competitionId: string, note: string): Promise<void> {
+  await q(`update competition_matches set status = 'scheduled', claimed_at = null, call_note = $2 where competition_id = $1 and status = 'called'`, [competitionId, note]);
 }
 
 /**
@@ -956,10 +961,13 @@ export async function clearResult(id: number, note: string | null): Promise<bool
 
 /** void a match: a new attempt, for the reason `clearResult` takes one (a result typed after the
  *  void must not take a ruling made before it) */
-export async function voidMatch(id: number, note: string | null): Promise<boolean> {
+/** `attempt`: only while it is still that undecided attempt (the server's own voids; a referee's is not conditional) */
+export async function voidMatch(id: number, note: string | null, attempt: number | null = null): Promise<boolean> {
   const rows = await q<{ id: string }>(
-    `update competition_matches set status = 'void', attempt = attempt + 1, note = $2, call_note = null where id = $1 returning id`,
-    [id, note],
+    `update competition_matches set status = 'void', attempt = attempt + 1, note = $2, call_note = null
+      where id = $1 and ($3::int is null or (attempt = $3 and status in ('scheduled', 'called')))
+      returning id`,
+    [id, note, attempt],
   );
   return rows.length > 0;
 }
@@ -1113,6 +1121,18 @@ export async function addLog(
     `insert into competition_log (competition_id, actor, kind, data, public) values ($1,$2,$3,$4::jsonb,$5)`,
     [competitionId, actor, kind, JSON.stringify(data), isPublic],
   );
+}
+
+/** how many of a match's calls failed on their own (a referee's cancel is not one) since it was last reset */
+export async function failedCalls(competitionId: string, matchId: number): Promise<number> {
+  const rows = await q<{ n: string }>(
+    `select count(*) as n from competition_log
+      where competition_id = $1 and data->>'match' = $2 and kind = 'match.uncalled' and actor = 'system'
+        and id > coalesce((select max(id) from competition_log
+                            where competition_id = $1 and data->>'match' = $2 and kind = 'match.reset'), 0)`,
+    [competitionId, String(matchId)],
+  );
+  return Number(rows[0]?.n ?? 0);
 }
 
 /** how many log lines of `kind` this actor wrote in a competition in the last `minutes` */

@@ -464,7 +464,9 @@ export interface Placement {
 /** one recorded alliance-selection action, replayed in order to derive the alliances */
 export type SelectionAction =
   | { kind: 'pick'; entry: number }
-  | { kind: 'decline'; entry: number };
+  | { kind: 'decline'; entry: number }
+  /** written by the server, never sent: an entry left the competition mid-selection, or came back */
+  | { kind: 'leave' | 'return'; entry: number };
 
 export interface SelectionState {
   alliances: PlayoffAlliance[];
