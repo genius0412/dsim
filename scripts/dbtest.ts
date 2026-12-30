@@ -47,11 +47,21 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
  */
 process.env.MODERATION_API_KEY = 'dbtest';
 process.env.MODERATION_API_URL = 'http://moderation.invalid/v1/moderations';
+// no cap: this suite names more accounts a minute than any server does
+process.env.MODERATION_MAX_PER_MINUTE = '0';
 // the local list too, in a made-up vocabulary (never a real word: server/blocklist.ts)
 process.env.MODERATION_BLOCKLIST = '*quaffle, -quafflebury';
 // ...and accounts that can sign in: the last block signs its own tokens, and plays the provider a link goes to
 process.env.NEON_AUTH_JWKS_URL = 'http://auth.invalid/jwks.json';
 const answers = new Map<string, unknown>();
+/** one key for the whole run: `server/auth.ts` keeps the first set it reads */
+let signer: Promise<CryptoKey> | undefined;
+const signKey = () => (signer ??= (async () => {
+  const { exportJWK, generateKeyPair } = await import('jose');
+  const { publicKey, privateKey } = await generateKeyPair('RS256');
+  answers.set('http://auth.invalid/jwks.json', { keys: [{ ...(await exportJWK(publicKey)), alg: 'RS256', use: 'sig', kid: 'k' }] });
+  return privateKey;
+})());
 globalThis.fetch = (async (url: unknown, init: { body: string }) => answers.has(String(url)) ? { ok: true, status: 200, json: async () => answers.get(String(url)) } : ({
   ok: true,
   json: async () => ({
@@ -8882,15 +8892,14 @@ async function main(): Promise<void> {
     {
       // `request`, not `fetch`: earlier sections leave their own stub there
       const { createServer, request } = await import('node:http');
-      const { generateKeyPair, exportJWK, SignJWT } = await import('jose');
-      const { publicKey, privateKey } = await generateKeyPair('RS256');
-      const jwk = { ...(await exportJWK(publicKey)), alg: 'RS256', kid: 'dbtest' };
+      const { SignJWT } = await import('jose');
+      const privateKey = await signKey();
       const realFetch = globalThis.fetch;
-      globalThis.fetch = (async () => new Response(JSON.stringify({ keys: [jwk] }), { headers: { 'content-type': 'application/json' } })) as typeof fetch;
+      globalThis.fetch = (async () => new Response(JSON.stringify(answers.get('http://auth.invalid/jwks.json')), { headers: { 'content-type': 'application/json' } })) as typeof fetch;
       const { handleApi } = await import('../server/api');
       const http = createServer((rq, rs) => void handleApi(rq, rs, new URL(rq.url ?? '/', 'http://x')));
       await new Promise<void>((r) => http.listen(0, '127.0.0.1', r));
-      const token = await new SignJWT({ name: 'dk-a' }).setProtectedHeader({ alg: 'RS256', kid: 'dbtest' }).setSubject('dk-a').setExpirationTime('5m').sign(privateKey);
+      const token = await new SignJWT({ name: 'dk-a' }).setProtectedHeader({ alg: 'RS256', kid: 'k' }).setSubject('dk-a').setExpirationTime('5m').sign(privateKey);
       const claim = (transactionId: string) => new Promise<string>((ok) => {
         const to = { port: (http.address() as { port: number }).port, host: '127.0.0.1', method: 'POST', path: '/api/user/claim-kofi', headers: { authorization: `Bearer ${token}` } };
         request(to, (rs) => {
@@ -9069,13 +9078,12 @@ async function main(): Promise<void> {
 
   // ---------------------------------------------------------------- the real server's doors, on this database
   {
-    const { exportJWK, generateKeyPair, SignJWT } = await import('jose');
+    const { SignJWT } = await import('jose');
     const { createServer, request } = await import('node:http');
     const { WebSocket } = await import('ws');
     const { CLIENT_CAPS } = await import('../src/net/protocol');
     const { BB_DEFAULT_SPEC } = await import('../src/games/biobuzz/robotConfig');
-    const { publicKey, privateKey } = await generateKeyPair('RS256');
-    answers.set('http://auth.invalid/jwks.json', { keys: [{ ...(await exportJWK(publicKey)), alg: 'RS256', use: 'sig', kid: 'k' }] });
+    const privateKey = await signKey();
     const token = (sub: string) => new SignJWT({ name: sub, email_verified: true }).setProtectedHeader({ alg: 'RS256', kid: 'k' }).setSubject(sub).setIssuedAt().setExpirationTime('1h').sign(privateKey);
     const probe = createServer().listen(0);
     const port = (probe.address() as { port: number }).port;
