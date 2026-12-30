@@ -28261,7 +28261,8 @@ const dumperSetup = (): RobotSetup => {
     check('penalty line: ...and emoji, Arabic, Hebrew, Japanese and accents are left alone', fine.every((name) => cardSubject({ name }, 0) === name), fine.map((name) => cardSubject({ name }, 0)).join(' '));
     check('penalty line: ...and a name with nothing else in it is the seat', cardSubject({ name: '\n\u202e' }, 3) === 'robot 3');
     const carded = (patch: number): string => {
-      const w = createWorld('match', 3, [setup(0, 'red', { name: 'Bad\nBot', teamNumber: 0 }, 0)]);
+      const w = createWorld('match', 3, [setup(0, 'red', { teamNumber: 0 }, 0)]);
+      w.robots[0].spec = { ...w.robots[0].spec, name: 'Bad\nBot' }; // as recorded: the doors may clean it
       w.simPatch = patch;
       awardCard(w, w.robots[0], 'G408 excessive control');
       return w.events[w.events.length - 1];
