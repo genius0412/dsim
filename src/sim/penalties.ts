@@ -254,11 +254,12 @@ export function updatePenalties(
     offender: Alliance,
     severity: 'minor' | 'major',
     rule: string,
+    by: RobotState,
   ): boolean => {
     const last = pen.episodes[key];
     let fired = false;
     if (last === undefined || world.time - last > C.PENALTY_CLEAR) {
-      awardFoul(world, offender, severity, rule);
+      awardFoul(world, offender, severity, rule, by);
       fired = true;
     }
     pen.episodes[key] = world.time;
@@ -284,7 +285,7 @@ export function updatePenalties(
       // shoved over by an opponent: only the one it rams is a foul (`SIM_PATCH` 30)
       const put = C.simPatchAtLeast(world, 30) && putThere(world, r, `G402:${r.id}`, g * r.pos.x < C.SHOVED_NEAR, across, { x: -g, y: 0 }, commands);
       if (across && touchingOpponent(world, r, (y) => !put || ramsAcross(world, r, y, { x: g, y: 0 }, commands))) {
-        fire(`G402:${r.id}`, r.alliance, 'major', 'G402 auto interference');
+        fire(`G402:${r.id}`, r.alliance, 'major', 'G402 auto interference', r);
       }
     }
   }
@@ -327,18 +328,18 @@ export function updatePenalties(
       const oppInGate = robotInZone(oppBot, gateZoneTape(O));
       if (oInGate || oppInGate) {
         const exception = oInGate && robotInZone(oBot, tunnelStrip(O));
-        if (!exception) fire(`G424:${pairKey}`, opp, 'minor', 'G424 contact in the gate zone');
+        if (!exception) fire(`G424:${pairKey}`, opp, 'minor', 'G424 contact in the gate zone', oppBot);
       }
 
       // G426 LOADING ZONE protection — owner's own loading zone.
       if (robotInZone(ra, loadZone(O)) || robotInZone(rb, loadZone(O))) {
-        fire(`G426:${pairKey}`, opp, 'minor', 'G426 contact in the loading zone');
+        fire(`G426:${pairKey}`, opp, 'minor', 'G426 contact in the loading zone', oppBot);
       }
 
       // G427 BASE ZONE protection (endgame) — + credit the owner a full return.
       if (endgame && (robotInZone(ra, baseZone(O)) || robotInZone(rb, baseZone(O)))) {
         oBot.baseAwarded = true;
-        fire(`G427:${pairKey}`, opp, 'major', 'G427 contact in the base zone');
+        fire(`G427:${pairKey}`, opp, 'major', 'G427 contact in the base zone', oppBot);
       }
 
       // G425 SECRET TUNNEL — tunnelStrip(O) sits under O's goal but is OWNED by
@@ -346,7 +347,7 @@ export function updatePenalties(
       // intruder itself is in the strip (an owner defending its own tunnel is not
       // a foul), which is also what makes G424/G425 mutually exclusive above.
       if (robotInZone(oBot, tunnelStrip(O))) {
-        fire(`G425:${pairKey}`, O, 'minor', 'G425 contact in the secret tunnel');
+        fire(`G425:${pairKey}`, O, 'minor', 'G425 contact in the secret tunnel', oBot);
       }
     }
   }
@@ -491,7 +492,7 @@ function updatePossession(
     if (over > 0 && (v30 || t >= C.POSSESSION_GRACE)) {
       // ONE episode, but N fouls — `fire` owns the edge-debounce (a held violation is one
       // episode, not a stream) and bills the first artifact over the limit.
-      if (fire(`G408:${r.id}`, r.alliance, 'minor', 'G408 over-possession')) {
+      if (fire(`G408:${r.id}`, r.alliance, 'minor', 'G408 over-possession', r)) {
         pen.possessionBilled[r.id] = 1;
       }
       // ...and the rest of the tariff TOPS UP as the pile grows. Billing only at the
@@ -500,7 +501,7 @@ function updatePossession(
       // one. It is a MINOR "per SCORING ELEMENT over the limit" — all of them.
       const billed = pen.possessionBilled[r.id] ?? 0;
       for (let i = billed; i < over; i++) {
-        awardFoul(world, r.alliance, 'minor', 'G408 over-possession');
+        awardFoul(world, r.alliance, 'minor', 'G408 over-possession', r);
       }
       if (over > billed) pen.possessionBilled[r.id] = over;
 
@@ -529,7 +530,7 @@ function updatePossession(
         pen.possessionRebill[r.id] = t;
         {
           for (let i = 0; i < over; i++) {
-            awardFoul(world, r.alliance, 'minor', 'G408 over-possession (continuing)');
+            awardFoul(world, r.alliance, 'minor', 'G408 over-possession (continuing)', r);
           }
         }
       }
@@ -1217,7 +1218,7 @@ export function overGrace(
   return t >= 1 ? n : Math.min(n, rule.limit);
 }
 
-type FireFn = (key: string, offender: Alliance, severity: 'minor' | 'major', rule: string) => boolean;
+type FireFn = (key: string, offender: Alliance, severity: 'minor' | 'major', rule: string, by: RobotState) => boolean;
 
 /** G417 (TOUCHING an OPPOSING GATE — MAJOR) + G418.B (each classified ARTIFACT that
  * leaves an opponent's RAMP because their gate was opened — MAJOR per artifact).
@@ -1274,7 +1275,7 @@ function updateGateFouls(
       // awaiting the owner's OK: delete this line and touching it is a foul however the robot got there.
       if (v30 && putThere(world, r, `G417:${a}:${r.id}`, d < C.SHOVED_NEAR, at, at ? { x: g, y: 0 } : { x: to.x / d, y: to.y / d }, commands)) continue;
       if (!at) continue;
-      fire(`G417:${a}:${r.id}`, r.alliance, 'major', 'G417 opponent gate');
+      fire(`G417:${a}:${r.id}`, r.alliance, 'major', 'G417 touching an opponent gate', r);
       if (pushingGate(r, commands.get(r.id) ?? ZERO_CMD, a)) opener = r.alliance;
     }
 
@@ -1609,7 +1610,7 @@ function updatePins(world: World, dt: number, commands: Map<number, RobotCommand
        */
       while (st.seconds >= C.PIN_SECONDS * (st.billed + 1)) {
         st.billed += 1;
-        awardFoul(world, pinner.alliance, 'minor', 'G422 pinning');
+        awardFoul(world, pinner.alliance, 'minor', 'G422 pinning', pinner);
         pen.pinFouls[pinner.id] = (pen.pinFouls[pinner.id] ?? 0) + 1;
       }
     }

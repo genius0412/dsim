@@ -42,13 +42,13 @@ export function updateChainPenalties(world: World, commands: Map<number, RobotCo
     if (v30) {
       const again = drivesAt(by, victim, commands) && world.time - (eps[`${key}:billed`] ?? -Infinity) >= CHAIN_FOUL_REPEAT_S;
       if (!inContact(key) || again) {
-        awardFoul(world, by.alliance, 'major', text);
+        awardFoul(world, by.alliance, 'major', text, by);
         eps[`${key}:billed`] = world.time;
       }
       eps[key] = world.time;
       return;
     }
-    if (!chain.foulEdge[key]) awardFoul(world, by.alliance, 'major', text);
+    if (!chain.foulEdge[key]) awardFoul(world, by.alliance, 'major', text, by);
     seen[key] = true;
   };
 

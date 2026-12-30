@@ -1302,7 +1302,7 @@ same arguments are not had again:
 - **No padding**: simply / just / please note / be sure to / feel free to. **No helper text
   that restates its own label** — a hint under a button that already says what it does is
   the most common form of it here.
-- **Foul lines name the ACT, not the place** (`G424 contact in the gate zone`, not
+- **Foul lines name the ACT, not the place, and then the robot** (`G424 contact in the gate zone · #4239`, not
   `G424 gate zone`), because a driver reads them mid-match; CR's `G05`/`G06` used to be
   bare rule ids. ⚠️ Those strings live in `src/sim/` and `src/games/chain/`, so **changing
   them is a SERVER change and needs a deploy.**
@@ -1584,7 +1584,11 @@ phone: `docs/mobile-ui-guidelines.md`.
   The pictures are `public/setup/<game>-game.webp` and one for each camera (`-auto`, `-driver`, `-chase`), from
   real matches: retake them when a field changes.
 - **THE EVENT LOG SHOWS ONE FOUL LINE, on every device** (`src/toastFeed.ts`, owner 2026-12-26: "foul/penalty
-  notifications flood the screen"): your own side first, then the most serious, and a repeat counts up in place. Three
+  notifications flood the screen"): a foul or card before any plain warning, and in each of those your own side
+  first, then the most serious (narrowed 2026-12-30 from "your own side first": a warning of yours worth nothing hid
+  the opponent's +20. ⚠️ Awaiting the owner's OK). It says the act, not only the code, and names the robot unless it is
+  yours: `YOUR MAJOR G421 PINNING · +20 BLUE`, `BLUE #4239 MAJOR G421 PINNING · +20 YOU`. A repeat by the same robot
+  counts up in place. Three
   lines in all, two on a phone, pinned ones included and never cut. A screen reader hears it once. The foul chip, the
   results and the replay log still hold every foul.
 - **The access banner** (you are in because you test or run the site) is on Home only (`BannerStack.tsx`).

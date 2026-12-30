@@ -3,7 +3,7 @@ import { dcos, dsin, hyp } from '../../math';
 import { PIN_END_S, PIN_ESCAPE_DIST, PIN_SECONDS, PIN_STUCK_SPEED, POSSESSION_CONFIRM, POSSESSION_CONTROL_MARGIN, POSSESSION_LEAK, POSSESSION_MOVE_MIN, SHOVED_NEAR, simPatchAtLeast } from '../../config';
 import { closestPointOnRobot, driveIntent, robotCorners, robotExtents, robotHullWorld, robotPointVelocity } from '../../sim/physics';
 import { polyFeature, polyGap, polySatGap } from '../../sim/imported';
-import { foulEventText, warningEventText } from '../../sim/penaltyLog';
+import { cardSubject, foulEventText, warningEventText } from '../../sim/penaltyLog';
 import { robotsEnabled } from '../../sim/match';
 import { awardCard } from '../../sim/scoring';
 import { type ControlGeometry, controlKeyLive, controlledArtifacts, holdEpisodes, isPinning, type OverRule, overGrace, putThere, ramsAcross } from '../../sim/penalties';
@@ -113,11 +113,13 @@ export function bbAwardFoul(
   offender: Alliance,
   severity: 'minor' | 'major' | 'warning',
   rule: string,
+  by?: RobotState,
 ): void {
+  const who = by && cardSubject(by.spec, by.id);
   // A WARNING IS NOT A FOUL. No points, no tally — it leaves the score exactly where it was,
   // which is the whole difference between the owner's G407 ruling and the cap it replaced.
   if (severity === 'warning') {
-    world.events.push(warningEventText(offender, rule));
+    world.events.push(warningEventText(offender, rule, who));
     return;
   }
   const victim: Alliance = offender === 'red' ? 'blue' : 'red';
@@ -126,7 +128,7 @@ export function bbAwardFoul(
   const tally = world.match.fouls[offender];
   if (severity === 'major') tally.major += 1;
   else tally.minor += 1;
-  world.events.push(foulEventText(severity, victim, pts, rule));
+  world.events.push(foulEventText(severity, victim, pts, rule, who));
 }
 
 /**
@@ -153,7 +155,7 @@ export function bbAwardFoul(
 export function bbBillG409(world: World, spilledBy: Alliance, robotId: number): void {
   const robot = world.robots.find((r) => r.id === robotId);
   if (!robot) return;
-  bbAwardFoul(world, robot.alliance, 'warning', `G409 caught ${spilledBy.toUpperCase()}'s spilling SCORING ELEMENT`);
+  bbAwardFoul(world, robot.alliance, 'warning', `G409 caught ${spilledBy.toUpperCase()}'s spilling SCORING ELEMENT`, robot);
 }
 
 /** HOW LONG AFTER THE FIRST TOUCH A ROBOT KEEPING A SPILLED ELEMENT HAS CAUGHT IT (s). `APPROX`: ours */
@@ -694,7 +696,7 @@ function bbSweepPlow(world: World): void {
 function bbG408Open(world: World, r: RobotState): void {
   const bb = world.biobuzz!;
   const n = ((bb.g408 ??= {})[r.id] = (bb.g408[r.id] ?? 0) + 1);
-  bbAwardFoul(world, r.alliance, 'warning', `G408 CONTROL of the opponent’s NECTAR`);
+  bbAwardFoul(world, r.alliance, 'warning', `G408 CONTROL of the opponent’s NECTAR`, r);
   if (n >= 2) bbG408Card(world, r, 'G408 REPEATED CONTROL of the opponent’s NECTAR');
 }
 
@@ -825,7 +827,7 @@ function bbG407Strategic(world: World, r: RobotState, v13: boolean, rule: string
   // HUD markers, not gates: `hud.ts` counts `g407` for `controlMajor`, and a client from before it reads the flag.
   latch.g407billed = true;
   if (simPatchAtLeast(world, 30)) (bb.g407 ??= {})[r.id] = (bb.g407[r.id] ?? 0) + 1;
-  bbAwardFoul(world, r.alliance, 'major', rule);
+  bbAwardFoul(world, r.alliance, 'major', rule, r);
   if (!v13 || latch.g407card) return;
   latch.g407card = true;
   awardCard(world, r, rule);
@@ -1067,7 +1069,7 @@ export function updateBiobuzzPenalties(
       const key = `g408-${holder.id}-${b.id}`;
       if (!bb.foulEdge[key]) {
         const n = ((bb.g408 ??= {})[holder.id] = (bb.g408[holder.id] ?? 0) + 1);
-        bbAwardFoul(world, holder.alliance, 'warning', `G408 CONTROL of the opponent’s NECTAR`);
+        bbAwardFoul(world, holder.alliance, 'warning', `G408 CONTROL of the opponent’s NECTAR`, holder);
         const latch = (bb.held[holder.id] ??= {});
         if (n >= 2 && !latch.g408card) {
           latch.g408card = true;
@@ -1198,7 +1200,7 @@ export function updateBiobuzzPenalties(
       const key = `g407-${r.id}`;
       if (!bb.foulEdge[key]) {
         pen.controlInstances[r.id] = (pen.controlInstances[r.id] ?? 0) + 1;
-        bbAwardFoul(world, r.alliance, 'warning', `G407 CONTROL of ${BB_CONTROL_LIMIT + 1}+ elements`);
+        bbAwardFoul(world, r.alliance, 'warning', `G407 CONTROL of ${BB_CONTROL_LIMIT + 1}+ elements`, r);
       }
       seen[key] = true;
       continue;
@@ -1211,7 +1213,7 @@ export function updateBiobuzzPenalties(
     if (last !== undefined && world.time - last <= BB_CONTROL_REARM_S && !again) continue;
     if (bb.held[r.id]) delete bb.held[r.id].g407long;
     const n = (pen.controlInstances[r.id] = (pen.controlInstances[r.id] ?? 0) + 1);
-    bbAwardFoul(world, r.alliance, 'warning', `G407 CONTROL of ${BB_CONTROL_LIMIT + 1}+ elements`);
+    bbAwardFoul(world, r.alliance, 'warning', `G407 CONTROL of ${BB_CONTROL_LIMIT + 1}+ elements`, r);
     if (n >= BB_G407_REPEAT_N) {
       (bb.held[r.id] ??= {}).g407rep = true;
       bbG407Strategic(world, r, v13, `G407 REPEATED CONTROL of ${BB_CONTROL_LIMIT + 1}+ elements`);
@@ -1331,7 +1333,7 @@ export function updateBiobuzzPenalties(
         const paid = v30 ? pen.episodes[`g402-${x.id}`] : undefined;
         if ((last === undefined || world.time - last > BB_G402_REARM_S) && (paid === undefined || world.time - paid > BB_G402_REARM_S)) {
           if (v30) pen.episodes[`g402-${x.id}`] = world.time;
-          bbAwardFoul(world, x.alliance, 'major', 'G402 crossing into the opponent’s half in AUTO');
+          bbAwardFoul(world, x.alliance, 'major', 'G402 crossing into the opponent’s half in AUTO', x);
         }
         pen.episodes[key] = world.time;
       }
@@ -1544,7 +1546,7 @@ function bbUpdatePins(world: World, dt: number, commands: Map<number, RobotComma
       // tick, and a pin is not cheaper for having been stepped at 10 Hz.
       while (st.seconds >= PIN_SECONDS * (st.billed + 1)) {
         st.billed += 1;
-        bbAwardFoul(world, pinner.alliance, 'major', 'G421 PINNING an opponent for more than 3 s');
+        bbAwardFoul(world, pinner.alliance, 'major', 'G421 PINNING an opponent for more than 3 s', pinner);
         pen.pinFouls[pinner.id] = (pen.pinFouls[pinner.id] ?? 0) + 1;
       }
     }

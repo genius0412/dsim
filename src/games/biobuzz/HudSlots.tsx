@@ -9,7 +9,7 @@ import { PaceTag } from '../../ui/pace/PaceTag';
 import { BiobuzzBuilder } from './Builder';
 import { BbPassPicker } from './PassPicker';
 import { BB_NECTAR_COUNT, BB_PTS } from './config';
-import { heldBump, type BbCellHud, type BbPinHud, type BiobuzzFieldHud, type HeldBump } from './hud';
+import { heldBump, type BbCellHud, type BiobuzzFieldHud, type HeldBump } from './hud';
 import type { BiobuzzHud } from './hudRobot';
 import type { BbAllianceScore } from './score';
 
@@ -109,31 +109,28 @@ const cellLine = (c: BbCellHud | undefined): string =>
 const BB_WARN_HOLD_S = 3;
 
 /**
- * THE PIN THAT BILLS SOONEST, or null when nobody is pinning.
+ * THE PIN LINE, or null: `LET GO · 20 AGAINST YOU IN 1.4 S` to the pinner, `PINNED · +20 IN 1.4 S` to the one held,
+ * and each one's partner is told it is the partner. A driver's own pin comes first, then the soonest to cost. Paused
+ * pins are not shown (`BbPinHud.counting`).
  *
- * `pins` is usually empty and holds more than one entry only in a genuine multi-robot tangle.
- * The chip shows ONE, and it is the one with the least time left on its tariff: every entry
- * carries the same 20-point-per-3-second clock, so the soonest is the only one whose number
- * changes what either driver does in the next second. PAUSED pins are skipped — their clock
- * is not moving, and a frozen countdown is not a warning.
+ * ONE DECIMAL, and that is the point of the line: `nextIn` runs 3 → 0, and the tenths are what make it read as a
+ * countdown rather than as a label. What the pin has already cost is the foul line's (`×2 · +40 BLUE`).
  */
-const soonestPin = (pins: readonly BbPinHud[] | undefined): BbPinHud | null => {
-  const live = pins?.filter((p) => p.counting) ?? [];
-  return live.length === 0 ? null : live.reduce((a, b) => (b.nextIn < a.nextIn ? b : a));
-};
-
-/**
- * THE PIN LINE. `PIN · 20 IN 1.4 S` — the ACT, the tariff, and the seconds until it lands.
- *
- * ONE DECIMAL, and that is the point of the line. `nextIn` runs 3 → 0 and a whole-second
- * readout would spend a third of every tariff cycle showing the same digit while 20 points
- * moved; the tenths are what make it read as a countdown rather than as a label. `billed` is
- * appended only once it is non-zero, because a PIN that has not yet cost anything is a warning
- * and a PIN that has is a running bill, and the driver reaction to the two is different.
- */
-const pinLine = (p: BbPinHud): string =>
-  `PIN · ${BB_PTS.foulMajor} IN ${p.nextIn.toFixed(1)} S` +
-  (p.billed > 0 ? ` · ${p.billed * BB_PTS.foulMajor} BILLED` : '');
+function pinLine(hud: HudSnapshot): string | null {
+  const slice = sliceOf(hud);
+  const me = hud.spectator ? undefined : slice?.robot?.id;
+  const live = slice?.field.pins?.filter((p) => p.counting) ?? [];
+  const mine = live.filter((p) => p.pinner === me || p.pinned === me);
+  const from = mine.length ? mine : live;
+  if (from.length === 0) return null;
+  const p = from.reduce((a, b) => (b.nextIn < a.nextIn ? b : a));
+  const when = `IN ${p.nextIn.toFixed(1)} S`;
+  const cost = BB_PTS.foulMajor;
+  if (hud.spectator) return `${p.pinnerAlliance.toUpperCase()} PINNING · +${cost} ${p.pinnerAlliance === 'red' ? 'BLUE' : 'RED'} ${when}`;
+  if (p.pinner === me) return `LET GO · ${cost} AGAINST YOU ${when}`;
+  if (p.pinnerAlliance === hud.alliance) return `PARTNER PINNING · ${cost} ${when}`;
+  return `${p.pinned === me ? 'PINNED' : 'PARTNER PINNED'} · +${cost} ${when}`;
+}
 
 // 8 NECTAR/alliance = 3 staged in the HIVE at kickoff + 5 stock (spawn.ts's NECTAR_PER_CELL /
 // NECTAR_STOCK — Lane A constants, not exported, so this total is kept in sync by comment
@@ -319,18 +316,11 @@ export function BiobuzzHudChips({ hud }: GameHudProps) {
  * through the `pinnedNotice` slot (`GameModule`), and the component renders nothing when
  * neither is active.
  *
- * PIN'S NEUTRAL COLOUR IS DELIBERATE, AND IT IS A GAP: the line cannot yet say whether THIS
- * alliance is the one pinning or the one being held. `BbPinHud` carries robot IDs, and nothing
- * that reaches a HUD component maps an ID to an alliance — `HudSnapshot` has no roster and no
- * local robot ID, and the slice's robot half (Lane B's `hudRobot.ts`) has no ID either. A PIN
- * is always cross-alliance, so the line is always relevant to whoever is reading it and the
- * COUNTDOWN is the same number for both sides (let go / keep trying); only the colour split is
- * blocked. Requested of the master: one `pinnerAlliance: Alliance` on `BbPinHud` and this
- * becomes two differently-coloured lines.
+ * The PIN line says whose it is in words (`pinLine`), in the same colour for both sides.
  */
 export function BiobuzzPinnedNotice({ hud }: GameHudProps) {
   const f = sliceOf(hud)?.field;
-  const pin = soonestPin(f?.pins);
+  const pin = pinLine(hud);
   // G407. The hook runs on every sample, including the ones where an absent slice reads 0, so
   // the hold is measured against the same clock the rest of the HUD is drawn from.
   const time = f?.time ?? 0;
@@ -363,7 +353,7 @@ export function BiobuzzPinnedNotice({ hud }: GameHudProps) {
       {robbed && <div className="eventlog-line eventlog-pinned">G408 OPPONENT NECTAR</div>}
       {/* G421 — a PIN, counting. 20 points every three seconds, and the clock runs in a
           referee's head, so `nextIn` is the only warning either driver gets. */}
-      {pin && <div className="eventlog-line eventlog-pinned">{pinLine(pin)}</div>}
+      {pin && <div className="eventlog-line eventlog-pinned">{pin}</div>}
     </>
   );
 }
@@ -389,7 +379,7 @@ export function BiobuzzPinnedNotice({ hud }: GameHudProps) {
  */
 export function BiobuzzScoreBar({ hud }: GameHudProps) {
   const f = sliceOf(hud)?.field;
-  const pin = soonestPin(f?.pins);
+  const pin = pinLine(hud);
   // the VIEWER's alliance: PENDING is a driver's own readout, and two of them on one chip row
   // would be a scoreboard the row is not.
   const pending = pendingLine(f, hud.alliance);
@@ -465,7 +455,7 @@ export function BiobuzzScoreBar({ hud }: GameHudProps) {
           <span>NECTAR LOCKED{f.nectarIn === null ? '' : ` ${fmtTime(f.nectarIn)}`}</span>
         )}
         {pending && <span>{pending}</span>}
-        {pin && <span className="warn">{pinLine(pin)}</span>}
+        {pin && <span className="warn">{pin}</span>}
         {/* the shared running foul tally — the same chip, in the same row, as DECODE's and
             Chain Reaction's (design review 22-02). CONTROL 5+ and PIN stay this game's own. */}
         <FoulChip hud={hud} />

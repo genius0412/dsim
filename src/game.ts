@@ -425,6 +425,8 @@ export interface HudSnapshot {
    * draws. A card is issued to a TEAM (a robot here) and a RED voids its ALLIANCE's match points,
    * so a partner's card is this driver's business too. It replaced `card`, the local robot's only. */
   cards: HudCard[];
+  /** cards shown to each alliance's robots, for the results */
+  cardCounts?: World['match']['cards'];
   /** ...and whether the local alliance's score has been VOIDED by a red card, which is
    * what the score bar and the results screen have to say rather than a number. */
   voided: boolean;
@@ -2060,7 +2062,14 @@ export class GameController {
     // SOLO drains world.events directly; MULTIPLAYER drains netEvents (the de-duped
     // authoritative tail collected at reconcile), ignoring prediction/replay events.
     const drain = this.session ? this.netEvents : this.world.events;
-    for (const e of drain) this.toasts.push(e, this.penaltyViewer(), performance.now());
+    if (drain.length) {
+      // two robots one name fits: neither reads as YOU
+      const names = this.world.robots.filter((r) => r.alliance === this.penaltyViewer()).map((r) => cardSubject(r.spec, r.id));
+      const me = this.world.robots.find((r) => r.id === this.localRobotId);
+      const name = me && cardSubject(me.spec, me.id);
+      const self = names.filter((n) => n === name).length === 1 ? name : '';
+      for (const e of drain) this.toasts.push(e, this.penaltyViewer(), performance.now(), self);
+    }
     drain.length = 0;
   }
 
@@ -3901,6 +3910,7 @@ export class GameController {
       provisionalPattern: w.match.provisionalPattern[a],
       fouls: { red: { ...w.match.fouls.red }, blue: { ...w.match.fouls.blue } },
       cards: this.hudCards(w, a),
+      cardCounts: w.match.cards && structuredClone(w.match.cards),
       voided: w.match.scores[a].voided ?? false,
       fieldCentric: r.fieldCentric,
       aimAssist: r.aimAssist,

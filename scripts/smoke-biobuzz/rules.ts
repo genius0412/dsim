@@ -1587,7 +1587,7 @@ function g407DrivenChecks(check: Check): void {
       check(`G407 DRIVEN (${physics}): shoving six across the floor WARNS`,
         warn.length === 1, `${warn.length} :: ${s.lines().join(' | ')}`);
       check(`G407 DRIVEN (${physics}): ...and the line names the rule and the count`,
-        warn[0] === `WARNING - BLUE (G407 CONTROL of ${BB_CONTROL_LIMIT + 1}+ elements)`, warn[0] ?? '(none)');
+        warn[0] === `WARNING - BLUE (G407 CONTROL of ${BB_CONTROL_LIMIT + 1}+ elements · Pollinator)`, warn[0] ?? '(none)');
       /**
        * ...AND IT ESCALATES. Six sustained past `BB_MOMENTARY_S` is Table 10-4's clause (A)
        * outright — "picks up and CONTROLS 6 or more SCORING ELEMENTS, moving them to a scoring
@@ -1904,7 +1904,7 @@ function penaltyChecks(check: Check): void {
     check('G402: the victim is billed nothing', held.major.blue === 0);
     check(`G402: blue is +${BB_PTS.foulMajor}`, held.pts.blue === BB_PTS.foulMajor, String(held.pts.blue));
     check('G402: the line names the ACT, not the rule label',
-      w.events.some((e) => e === `MAJOR FOUL - BLUE +${BB_PTS.foulMajor} (G402 crossing into the opponent\u2019s half in AUTO)`),
+      w.events.some((e) => e === `MAJOR FOUL - BLUE +${BB_PTS.foulMajor} (G402 crossing into the opponent\u2019s half in AUTO · Pollinator)`),
       w.events.filter((e) => e.includes('G402')).join(' | '));
 
     // separate and come STRAIGHT back, inside the window: one hit, still one MAJOR. This is
@@ -2074,7 +2074,7 @@ function penaltyChecks(check: Check): void {
     const over = bill(w, 30);
     check('G407: CONTROL of 5 warns ONCE, not once per tick', warnings() === 1, String(warnings()));
     check('G407: the warning names the rule and the count',
-      w.events.some((e) => e === 'WARNING - RED (G407 CONTROL of 5+ elements)'),
+      w.events.some((e) => e === 'WARNING - RED (G407 CONTROL of 5+ elements · Pollinator)'),
       w.events.filter((e) => e.includes('G407')).join(' | '));
 
     // ...and it is a WARNING: no points, no MAJOR, no MINOR, either way
@@ -2336,7 +2336,7 @@ function penaltyChecks(check: Check): void {
     check('HUD: ...and still told once it is called, because holding on is charged again', line(0) === 'HOLDING 5 · LET ONE GO', String(line(0)));
     check('G407: a HERDED pile of five warns — and the hopper is EMPTY', warnings() === 1, String(warnings()));
     check('G407: ...and the line names the COUNT, which is now hopper + herded',
-      w.events.some((e) => e === 'WARNING - BLUE (G407 CONTROL of 5+ elements)'),
+      w.events.some((e) => e === 'WARNING - BLUE (G407 CONTROL of 5+ elements · Pollinator)'),
       w.events.filter((e) => e.includes('G407')).join(' | '));
     check('G407: ...ONCE for one continuous shove, not once per tick', warnings() === 1, String(warnings()));
     check('G407: ...and it is still only a WARNING — no points, no tally',

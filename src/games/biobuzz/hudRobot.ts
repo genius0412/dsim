@@ -25,6 +25,7 @@ import { biobuzzFieldHud, type BiobuzzFieldHud } from './hud';
  *    buttons will do something. Proximity is hard to judge top-down, so the HUD says it.
  */
 export interface BiobuzzRobotHud {
+  id: number;
   /** how many elements are held — `held.length`, kept for readers that want only the count. */
   hopper: number;
   /** the held elements' colours in HOPPER ORDER: index 0 is the first captured (the bottom),
@@ -58,6 +59,7 @@ export function biobuzzHud(world: World, robotId: number): BiobuzzHud {
   return {
     field: biobuzzFieldHud(world),
     robot: {
+      id: r.id,
       hopper: r.hopper.length,
       held: [...r.hopper],
       cap: bbHopperCap(r.spec),

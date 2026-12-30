@@ -82,6 +82,7 @@ export interface BbCellHud {
 export interface BbPinHud {
   /** the PINNING robot's id — the one whose alliance pays */
   pinner: number;
+  pinnerAlliance: Alliance;
   /** the robot being held */
   pinned: number;
   /** seconds this PIN has counted. Pauses, never resets, until criterion A or B ends it. */
@@ -299,9 +300,11 @@ function livePins(world: World): BbPinHud[] {
     const [a, b] = key.split('-');
     const pinner = Number(a);
     const pinned = Number(b);
-    if (!Number.isFinite(pinner) || !Number.isFinite(pinned)) continue;
+    const by = world.robots.find((r) => r.id === pinner);
+    if (!by || !Number.isFinite(pinned)) continue;
     out.push({
       pinner,
+      pinnerAlliance: by.alliance,
       pinned,
       seconds: st.seconds,
       billed: st.billed,

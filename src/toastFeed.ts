@@ -25,35 +25,50 @@ export interface Toast {
   foul?: { key: string; rank: number; count: number; points: number; said: string };
 }
 
-/** own side over anyone's, then card over major over minor over warning */
+/** what moves points or gives a card over any plain warning; in each of the two own side first, then the most serious */
 function rankOf(line: PenaltyLine, mine: boolean): number {
   const weight =
     line.kind === 'card' ? (line.colour === 'red' ? 5 : 4) : line.kind === 'warning' ? 1 : line.severity === 'major' ? 3 : 2;
-  return (mine ? 10 : 0) + weight;
+  return (line.kind === 'warning' ? 0 : 20) + (mine ? 10 : 0) + weight;
 }
 
-/** `viewer` null is a spectator: no "you", both sides named */
-function describe(line: PenaltyLine, viewer: Alliance | null, count: number, points: number): { text: string; said: string } {
+/** the rules too long to read at a glance, cut to the act. Any other is shown whole, and the replay's list always is */
+const SHORT: Record<string, string> = {
+  'G421 PINNING an opponent for more than 3 s': 'G421 PINNING',
+  'G402 crossing into the opponent’s half in AUTO': 'G402 crossing in AUTO',
+  'G402 taking a SCORING ELEMENT from the opponent’s half in AUTO': 'G402 taking from the other half',
+  'G408 over-possession (continuing)': 'G408 over-possession',
+};
+
+/**
+ * `viewer` null is a spectator: no "you", both sides named. `self` is the viewer's own robot as a line names it
+ * (`cardSubject`): it reads YOU, and a partner reads its name.
+ */
+function describe(line: PenaltyLine, viewer: Alliance | null, self: string | undefined, count: number, points: number): { text: string; said: string } {
   const offender = line.kind === 'foul' ? line.offender : line.alliance;
   const mine = offender === viewer;
-  const who = mine ? 'YOUR' : offender.toUpperCase();
-  const code = ruleCode(line.rule);
+  const partner = mine && self !== undefined && line.who !== undefined && line.who !== self;
+  const side = [offender, line.who].filter(Boolean).join(' ');
+  const by = partner ? line.who! : mine ? 'your' : side;
+  const who = partner ? by : mine ? 'YOUR' : [offender.toUpperCase(), line.who].filter(Boolean).join(' ');
+  const rule = SHORT[line.rule] ?? line.rule;
+  const act = rule.toUpperCase();
   const times = count > 1 ? ` ×${count}` : '';
   if (line.kind === 'card') {
     const name = `${line.colour.toUpperCase()} CARD`;
     return {
-      text: `${name} · ${mine ? 'YOU' : who} · ${code}${times}`,
-      said: `${name.toLowerCase()} for ${mine ? 'you' : offender}, ${code}`,
+      text: `${name} · ${mine && !partner ? 'YOU' : who} · ${act}${times}`,
+      said: `${name.toLowerCase()} for ${mine && !partner ? 'you' : by}, ${rule}`,
     };
   }
   if (line.kind === 'warning') {
-    return { text: `${who} WARNING ${code}${times}`, said: `${mine ? 'your' : offender} warning, ${code}` };
+    return { text: `${who} WARNING ${act}${times}`, said: `${by} warning, ${rule}` };
   }
   const to = line.awardedTo === viewer ? 'you' : line.awardedTo;
   const major = line.severity === 'major';
   return {
-    text: `${who} ${major ? 'MAJOR' : 'FOUL'} ${code}${times} · +${points} ${to.toUpperCase()}`,
-    said: `${mine ? 'your' : offender} ${line.severity} foul, ${code}, ${line.points} points to ${to}`,
+    text: `${who} ${major ? 'MAJOR' : 'FOUL'} ${act}${times} · +${points} ${to.toUpperCase()}`,
+    said: `${by} ${line.severity} foul, ${rule}, ${line.points} points to ${to}`,
   };
 }
 
@@ -61,7 +76,7 @@ export class ToastFeed {
   private list: Toast[] = [];
   private nextId = 0;
 
-  push(text: string, viewer: Alliance | null, now: number): void {
+  push(text: string, viewer: Alliance | null, now: number, self?: string): void {
     this.prune(now);
     const line = parsePenaltyEvent(text);
     if (!line) {
@@ -69,12 +84,12 @@ export class ToastFeed {
       return;
     }
     const offender = line.kind === 'foul' ? line.offender : line.alliance;
-    const grade = line.kind === 'foul' ? line.severity : line.kind === 'card' ? `${line.colour} ${line.who}` : '';
-    const key = `${line.kind} ${grade} ${offender} ${ruleCode(line.rule)}`;
+    const grade = line.kind === 'foul' ? line.severity : line.kind === 'card' ? line.colour : '';
+    const key = `${line.kind} ${grade} ${offender} ${line.who ?? ''} ${ruleCode(line.rule)}`;
     const prev = this.list.find((t) => t.foul?.key === key);
     const count = (prev?.foul?.count ?? 0) + 1;
     const points = (prev?.foul?.points ?? 0) + (line.kind === 'foul' ? line.points : 0);
-    const said = describe(line, viewer, count, points);
+    const said = describe(line, viewer, self, count, points);
     const foul = { key, rank: rankOf(line, offender === viewer), count, points, said: said.said };
     if (prev) Object.assign(prev, { text: said.text, at: now, foul });
     else this.list.push({ id: ++this.nextId, text: said.text, at: now, foul });

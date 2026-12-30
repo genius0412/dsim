@@ -21,7 +21,7 @@ import { Marquee } from './Marquee';
 import { useDialog } from './useDialog';
 import { ReportDialog } from './ReportDialog';
 import { ScoreReportDialog } from './ScoreReportDialog';
-import { runningTotals, sheetGroups, sheetHeight, type Section, type SheetGroup } from './revealPlan';
+import { cardsLine, runningTotals, sheetGroups, sheetHeight, type Section, type SheetGroup } from './revealPlan';
 import { playReveal, type RevealHandle } from './revealPlay';
 import type { Alliance, ScoreBreakdown } from '../types';
 
@@ -556,6 +556,7 @@ export function Results({
     const had = columns.map((_, i) => sections.reduce((n, [, rows]) => n + rows.reduce((m, [, v]) => m + v[i], 0), 0));
     sections.push(['RED CARD', [['Forfeits the match', carded.map((x, i) => (x ? 0 - had[i] : 0))]]]);
   }
+  const cards = columns.map((a, i) => cardsLine(carded[i], hud.cardCounts?.[a].yellow));
   const groups = sheetGroups(sections);
   const totals = runningTotals(groups, finals);
 
@@ -720,7 +721,7 @@ export function Results({
         <div className="rv-word">{words}</div>
         <Total value={shown[i]} />
       </div>
-      {carded[i] && <p className="rv-card">Red card</p>}
+      {cards[i] && <p className="rv-card">{cards[i]}</p>}
       <Seats roster={rosters[a]} ranked={ranked} show={open} still={!play} note={eloNote} />
       {isRecord && <RecordStanding info={recordResult} signedIn={signedIn} onSignIn={onSignIn} />}
       {beaten && penaltyPts === 0 && (

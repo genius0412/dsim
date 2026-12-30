@@ -105,8 +105,10 @@
   left: 50%;
   transform: translateX(-50%);
   align-items: center;
+  text-align: center;
   width: max-content;
-  max-width: 100%;
+  /* between the sponsor's button and the chips on the right */
+  max-width: min(320px, 38vw);
 }
 /* the log is already top centre here */
 .ph-match .eventlog-over {

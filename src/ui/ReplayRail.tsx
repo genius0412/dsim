@@ -6,6 +6,8 @@ import type { PenaltyLine } from '../sim/penaltyLog';
 import type { MatchPhase } from '../types';
 import { ENDGAME_START } from '../config';
 
+const byAndRule = (line: PenaltyLine): string => (line.who ? `${line.who} · ${line.rule}` : line.rule);
+
 /**
  * THE REPLAY RAIL — what is beside the field rather than on it.
  *
@@ -103,7 +105,7 @@ export function PenaltyLog({
                     <span className={`rr-sev ${e.line.severity}`}>
                       {e.line.severity === 'major' ? 'MAJOR' : 'MINOR'}
                     </span>
-                    <span className="rr-rule">{e.line.rule}</span>
+                    <span className="rr-rule">{byAndRule(e.line)}</span>
                     <span className="rr-pts">
                       {solo
                         ? `\u2212${e.line.points}`
@@ -118,9 +120,7 @@ export function PenaltyLog({
                     <span className={`rr-sev card-${e.line.colour}`}>
                       {e.line.colour === 'red' ? 'RED CARD' : 'YELLOW CARD'}
                     </span>
-                    <span className="rr-rule">
-                      {e.line.who} · {e.line.rule}
-                    </span>
+                    <span className="rr-rule">{byAndRule(e.line)}</span>
                     <span className="rr-pts" />
                   </>
                 ) : (
@@ -129,7 +129,7 @@ export function PenaltyLog({
                       {e.line.alliance === 'red' ? 'RED' : 'BLUE'}
                     </span>
                     <span className="rr-sev warning">WARNING</span>
-                    <span className="rr-rule">{e.line.rule}</span>
+                    <span className="rr-rule">{byAndRule(e.line)}</span>
                     <span className="rr-pts" />
                   </>
                 )}
@@ -167,7 +167,7 @@ export function PhoneFouls({ entries, done, solo, onSeek }: Parameters<typeof Pe
                   <span className="ph-foul-what">
                     <b>{what}</b>
                     <small>{whenLabel(e).toLowerCase()}</small>
-                    <span>{line.kind === 'card' ? `${line.who} · ${line.rule}` : line.rule}</span>
+                    <span>{byAndRule(line)}</span>
                   </span>
                   {line.kind === 'foul' && (
                     <span className="ds-num">{solo ? `\u2212${line.points}` : `+${line.points} ${line.awardedTo}`}</span>
