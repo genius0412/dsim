@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { ReactNode, RefObject } from 'react';
+import type { KeyboardEvent as ReactKeyboardEvent, ReactNode, RefObject } from 'react';
 import { screenFadeMs } from './screenFade';
 import { useDialog } from './useDialog';
 import {
@@ -17,6 +17,7 @@ import { effectiveBindings, keyLabel, livePadBinds, padBindLabel } from '../inpu
 import { keysOfStroke } from '../input/keyboard';
 import { ControlsTable, controlRows, type ControlRow } from './ControlsTable';
 import { CONTROL_HINT_KEY } from '../storageKeys';
+import { menuKeyDoes, pressIsRobots, runToLose } from '../matchMenu';
 import { POWER_DRAW_MAX } from '../config';
 import { MobileControls, useViewport } from './MobileControls';
 import { useTurn } from './PhoneScreens';
@@ -48,7 +49,7 @@ import { coerceAssists, PLAYER_ASSISTS } from '../sim/spawn';
 import { initPhysics3d, physics3dReady } from '../games/biobuzz/sim3d/engine';
 import { getCameraPref, getViewPref, subscribeCameraPref, subscribeViewPref, type CameraPref } from '../games/biobuzz/graphics/store';
 import { requestFreeCamReset } from '../games/biobuzz/graphics/freeCam';
-import { resumePadNav, suspendPadNav } from '../input/padNav';
+import { resumePadNav, setPadMatchMenu, suspendPadNav } from '../input/padNav';
 import { setPadMenuHandler } from './PadNavLayer';
 import { PaceContext, PaceTag } from './pace/PaceTag';
 import { usePace, useRecordedRunCurve } from './pace/usePace';
@@ -868,11 +869,29 @@ export function GameView({
   const stage = coarsePointer ? touchStage(vp) : null;
   const pad = usePad();
   const lostLink = !!hud?.net && (hud.net.failed || hud.net.waitingFor === 'server');
-  const clockRuns = hud?.phase === 'auto' || hud?.phase === 'transition' || hud?.phase === 'teleop';
+  /** the results are on screen: the field has settled, or the score is not coming */
+  const over = hud?.phase === 'post' && (hud.resultFinal || hud.resultLost);
+  const toLose = !!hud && runToLose(hud.phase, over);
   /** A RUN THIS PLAYER IS DRIVING. Esc, MENU and the pad's menu button open the match menu in one, and leave at
-   *  once from everything else: loading, the start card, the countdown, the results, a lost link, watching. */
-  const running = !!hud && (clockRuns || hud.phase === 'freeplay') && !loading && !lostLink && !session?.spectator;
-  menuKey.current = () => (menuOpen ? setMenuOpen(false) : running && !covered ? openMenu() : onExit());
+   *  once from everything else: loading, the start card, the countdown, the results, a dead link, watching. */
+  const running = !!hud && (toLose || hud.phase === 'freeplay') && !loading && !lostLink && !session?.spectator;
+  /** when the menu last closed itself */
+  const closedAt = useRef(-Infinity);
+  const layoutDone = (): void => (onLayoutDone ? onLayoutDone() : setEditingLayout(false));
+  menuKey.current = () => {
+    const does = menuKeyDoes({
+      open: menuOpen,
+      running,
+      turned,
+      editing: editingLayout,
+      reconnecting: lostLink && !hud?.net?.failed,
+      sinceClosed: performance.now() - closedAt.current,
+    });
+    if (does === 'close') setMenuOpen(false);
+    else if (does === 'open') openMenu();
+    else if (does === 'done') layoutDone();
+    else if (does === 'leave') onExit();
+  };
   const keyFor = (e: KeyboardEvent, list: readonly string[]): boolean => keysOfStroke(e.key, e.code).some((k) => list.includes(k));
   /** `?` opens it too, unless the player gave that key to the robot */
   helpKey.current = (e) => {
@@ -923,9 +942,13 @@ export function GameView({
     const input = controllerRef.current?.getInputManager();
     if (b && input && !menuOpen) pressFromMenu(input, b);
   }, [menuOpen]);
+  // IT CLOSES ITSELF for the results, a dropped link and a rematch's countdown. Only on the change: a phone's
+  // MENU opens it on the start card too.
   useEffect(() => {
-    if (hud?.phase === 'post' || lostLink) setMenuOpen(false);
-  }, [hud?.phase, lostLink]);
+    if (!menuOpen || !(over || lostLink || hud?.phase === 'pre')) return;
+    closedAt.current = performance.now();
+    setMenuOpen(false);
+  }, [hud?.phase, over, lostLink]);
   const runKind = session?.spectator
     ? 'You are watching'
     : session
@@ -970,21 +993,35 @@ export function GameView({
   // A RESTART THROWS THE RUN AWAY, SO THE MENU ASKS: its key again runs the button it is on. Pressed in a
   // menu opened by Esc, it only moves to that button. The controller reads no keys while the menu is up.
   const restartBtn = useRef<HTMLButtonElement>(null);
+  const again = (): void => (menuRestart ? restartBtn.current?.click() : setMenuRestart(true));
   const restartKey = useRef((_e: KeyboardEvent): void => {});
   restartKey.current = (e) => {
-    if (e.repeat || !restartBtn.current || !keyFor(e, effBindings.keys.restart)) return;
-    if (menuRestart) restartBtn.current.click();
-    else setMenuRestart(true);
+    if (!e.repeat && restartBtn.current && keyFor(e, effBindings.keys.restart)) again();
+  };
+  /** the pad's restart button, the same (a combo is not read here: A on Start over confirms) */
+  const restartPad = useRef((_button: number): boolean => false);
+  restartPad.current = (button) => {
+    if (!restartBtn.current || !livePadBinds(effBindings.pad, 'restart').some((c) => c.length === 1 && c[0] === button)) return false;
+    again();
+    return true;
   };
   useEffect(() => {
     if (!menuOpen) return;
     const on = (e: KeyboardEvent): void => restartKey.current(e);
     window.addEventListener('keydown', on);
-    return () => window.removeEventListener('keydown', on);
+    setPadMatchMenu((button) => restartPad.current(button));
+    return () => {
+      window.removeEventListener('keydown', on);
+      setPadMatchMenu(null);
+    };
   }, [menuOpen]);
+  /** Space still fires in the driver's head: a key the robot uses does not press Start over */
+  const notRobotKey = (e: ReactKeyboardEvent): void => {
+    if (pressIsRobots(keysOfStroke(e.key, e.code), effBindings.keys)) e.preventDefault();
+  };
   const leaveCost =
     !session || session.spectator
-      ? !session && clockRuns
+      ? !session && toLose
         ? 'Leaving ends this run.'
         : ''
       : recordMode === 'solo'
@@ -1099,7 +1136,7 @@ export function GameView({
           spec={settings.spec}
           layout={settings.mobileLayout}
           onChange={(mobileLayout) => onSettingsChange?.({ ...settings, mobileLayout })}
-          onDone={() => (onLayoutDone ? onLayoutDone() : setEditingLayout(false))}
+          onDone={layoutDone}
         />
       )}
       {hud?.net && lostLink && (
@@ -1152,7 +1189,7 @@ export function GameView({
           visual reads it. See `GameController.refreshHudInsets` for what is NOT marked and why. */}
       <div className="game-buttons" data-hud-band>
         {stage === 'phone' ? (
-          <button className="game-btn ph-menu" onClick={() => hud?.phase !== 'post' && openMenu()} aria-label="Menu" aria-haspopup="dialog">
+          <button className="game-btn ph-menu" onClick={() => !over && openMenu()} aria-label="Menu" aria-haspopup="dialog">
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
               <path d="M4 7h16M4 12h16M4 17h16" />
             </svg>
@@ -1167,9 +1204,9 @@ export function GameView({
               // `asksRestart`; a vote can be taken back). A touch screen's MENU always does: its hidden
               // buttons are in there. EDITOR says where it goes, so it goes.
               onClick={
-                i === 0 && hud && hud.phase !== 'post' && (coarsePointer || (running && !driveSpec))
+                i === 0 && hud && !over && (coarsePointer || (running && !driveSpec))
                   ? () => openMenu()
-                  : a.restart && !hud?.rematch?.need && clockRuns
+                  : a.restart && !hud?.rematch?.need && toLose
                     ? () => openMenu(true)
                     : a.run
               }
@@ -1194,7 +1231,7 @@ export function GameView({
       {/* THE MATCH MENU (owner, approved from pictures for touch 2026-12-26; every device since 2026-12-30): the
           corner's buttons, so a stray press never ends or restarts a run, this robot's controls, and on a touch
           screen every button the player hid, so hiding one never takes the ability away. */}
-      {menuOpen && hud?.phase !== 'post' && !lostLink && (
+      {menuOpen && !over && !lostLink && (
         <MatchOverlay titleId="gv-menu-title" scrim="overlay ph-menu-scrim" card="overlay-panel ph-match-menu" onClose={() => setMenuOpen(false)} focusOn={menuRestart ? restartBtn : undefined}>
           <header>
             <h2 className="ds-dialog-title" id="gv-menu-title">Match menu</h2>
@@ -1244,6 +1281,8 @@ export function GameView({
                 key={a.label}
                 className={`ds-btn${a === actions[0] ? ' danger' : ''}`}
                 ref={a.restart ? restartBtn : undefined}
+                onKeyDown={a.restart ? notRobotKey : undefined}
+                onKeyUp={a.restart ? notRobotKey : undefined}
                 aria-pressed={a.on}
                 aria-describedby={a === actions[0] && leaveCost ? 'gv-menu-cost' : undefined}
                 onClick={() => {

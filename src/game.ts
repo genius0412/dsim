@@ -80,6 +80,7 @@ import { beamRide } from './games/chain/beams';
 import { robotsEnabled } from './sim/match';
 import { ReplayRecorder, worldResult, type Replay, type ReplayResult } from './sim/replay';
 import { netScore, PaceCurveRecorder, type PaceCurve } from './ui/pace/curve';
+import { runToLose } from './matchMenu';
 import { MATCH_SETTLE_MAX_S, newSettleClock, settleStep } from './sim/settle';
 import { practiceSaveDecision } from './replaySavePolicy';
 import { readRenderStats } from './perfStats';
@@ -1212,13 +1213,22 @@ export class GameController {
   setRestartAsk(cb: (() => void) | null): void {
     this.restartAsk = cb;
   }
-  /** true when it was asked instead: only while the clock runs. The start card and free drive have
-   *  nothing to lose. */
+  /** true when it was asked instead: only while there is a run to lose (`runToLose`) */
   private asksRestart(): boolean {
-    const { phase } = this.world.match;
-    if (!this.restartAsk || !(phase === 'auto' || phase === 'transition' || phase === 'teleop')) return false;
+    if (!this.restartAsk || !runToLose(this.world.match.phase, this.settleDone || this.resultLost())) return false;
     this.restartAsk();
     return true;
+  }
+
+  /** an online match that is over and whose score is not coming (`HudSnapshot.resultLost`) */
+  private resultLost(): boolean {
+    return (
+      this.world.match.phase === 'post' &&
+      !this.settleDone &&
+      !!this.session &&
+      (this.session.status().failed ||
+        (this.matchOverAt !== null && performance.now() - this.matchOverAt > RESULT_LOST_AFTER_S * 1000))
+    );
   }
 
   /** expose input manager for mobile controls */
@@ -3973,13 +3983,7 @@ export class GameController {
       overflowCount: goal.overflowCount,
       countdown: this.hudCountdown,
       resultFinal: w.match.phase === 'post' && this.settleDone,
-      resultLost:
-        w.match.phase === 'post' &&
-        !this.settleDone &&
-        !!this.session &&
-        (this.session.status().failed ||
-          (this.matchOverAt !== null &&
-            performance.now() - this.matchOverAt > RESULT_LOST_AFTER_S * 1000)),
+      resultLost: this.resultLost(),
       toasts: this.toasts.shown(performance.now()),
       overLine: heldLine(this.overHeld, this.spectator ? null : overLine(w, this.localRobotId, mod.controlLimit), performance.now()),
       net: this.session ? this.session.status() : null,

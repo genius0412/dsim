@@ -33,6 +33,8 @@ interface EntryState {
   id: string;
   /** the offset the page had when it was left by a push or unloaded: a Back into a reloaded document */
   y?: number;
+  /** the address this entry was pushed from, so what is one step back */
+  from?: string;
 }
 
 const hasWindow = typeof window !== 'undefined';
@@ -46,7 +48,7 @@ const saved = new Map<string, number>();
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
 function entryOf(state: unknown): EntryState | null {
   const e = isObj(state) ? state[STATE_KEY] : null;
-  return isObj(e) && typeof e.id === 'string' ? { id: e.id, y: typeof e.y === 'number' ? e.y : undefined } : null;
+  return isObj(e) && typeof e.id === 'string' ? { id: e.id, y: typeof e.y === 'number' ? e.y : undefined, from: typeof e.from === 'string' ? e.from : undefined } : null;
 }
 function writeEntry(e: EntryState): void {
   const st = window.history.state;
@@ -113,7 +115,7 @@ export function pushRoute(url: string): void {
     saved.set(cur.id, app.scrollTop);
     writeEntry({ ...cur, y: app.scrollTop });
   }
-  const next = { id: newId() };
+  const next = { id: newId(), from: window.location.pathname + window.location.search };
   window.history.pushState({ [STATE_KEY]: next }, '', url);
   shownId = next.id;
 }
@@ -124,6 +126,11 @@ export function replaceRoute(url: string): void {
   const st = window.history.state;
   window.history.replaceState(isObj(st) ? st : null, '', url);
   shownId = currentEntry().id;
+}
+
+/** the address one step back, when this entry was pushed from it */
+export function cameFrom(): string | undefined {
+  return webHistory ? currentEntry().from : undefined;
 }
 
 /** declare how the NEXT page lands: at `anchor`, or at the top when the address did not change */

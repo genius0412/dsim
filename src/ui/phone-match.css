@@ -184,6 +184,11 @@
   }
 }
 
+/* the pad's button legend sat on a row of the menu's controls */
+body:has(.ph-match .ph-match-menu) .ds-padhint {
+  display: none;
+}
+
 /* ---- THE BUTTON EDITOR (`MobileLayoutEditor.tsx`, which places the panel) ---- */
 .ph-edit {
   box-sizing: border-box;

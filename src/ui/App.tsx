@@ -114,7 +114,7 @@ import { recordsViewOf } from './recordsPages';
 import { DEFAULT_BOARD_QUERY, boardQueryString, canonicalBoardQuery, parseBoardQuery, type BoardKey, type BoardQuery } from './recordsQuery';
 import { rememberBoard, rememberedBoard } from './boardMemory';
 import { crumbsFor } from './crumbs';
-import { arrive, pushRoute, replaceRoute } from './pageScroll';
+import { arrive, cameFrom, pushRoute, replaceRoute } from './pageScroll';
 import { RecordRun } from './RecordRun';
 import { Matchmaking } from './Matchmaking';
 import { QueueBar, useParkedQueue } from './QueueBar';
@@ -866,9 +866,11 @@ export function App() {
     if (isWebHistory) {
       const url = urlFor(next, a, game) + (anchor ? `#${anchor}` : '');
       if (window.location.pathname + window.location.search + (anchor ? window.location.hash : '') !== url) {
-        // a match that was left cannot be gone back to, so the page after it takes its place
-        if (screen === 'game') replaceRoute(url);
-        else pushRoute(url);
+        // a match that was left cannot be gone back to, so the page after it takes its place. Where that page is
+        // the one it was started from, stepping back is the same without listing it twice
+        if (screen !== 'game') pushRoute(url);
+        else if (cameFrom() === url) window.history.back();
+        else replaceRoute(url);
       }
     }
     arrive(anchor, again);

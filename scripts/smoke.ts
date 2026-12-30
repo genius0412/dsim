@@ -60761,13 +60761,57 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
       ctl.includes('if (this.input.restartPressed && !this.asksRestart()) this.restart();') && ctl.includes('} else if (restart && this.restartRequestCb && !this.asksRestart()) {') &&
         /if \(restart && this\.rematchTally\(\)\) \{\n\s+this\.toggleRematch\(\);/.test(ctl) && gv.includes('controller.setRestartAsk(() => openMenu(true));'));
     check('⚠️ match menu: Esc and the pad’s menu button open it in a run and leave at once everywhere else',
-      gv.includes('menuKey.current = () => (menuOpen ? setMenuOpen(false) : running && !covered ? openMenu() : onExit());') &&
-        gv.includes("if (e.key === 'Escape') menuKey.current();") && gv.includes('if (!revealing.current) menuKey.current();') &&
-        gv.includes("if (hud?.phase === 'post' || lostLink) setMenuOpen(false);"));
+      gv.includes("if (e.key === 'Escape') menuKey.current();") && gv.includes('if (!revealing.current) menuKey.current();') &&
+        /const does = menuKeyDoes\(\{/.test(gv) && gv.includes("if (!menuOpen || !(over || lostLink || hud?.phase === 'pre')) return;"));
+    {
+      const { MENU_GRACE_MS, menuKeyDoes, pressIsRobots, runToLose } = await import('../src/matchMenu');
+      const calm = { open: false, running: true, turned: false, editing: false, reconnecting: false, sinceClosed: Infinity };
+      const does = (s: Partial<typeof calm>) => menuKeyDoes({ ...calm, ...s });
+      check('match menu: Esc opens it in a run, closes it again, and leaves where there is no run',
+        does({}) === 'open' && does({ open: true }) === 'close' && does({ running: false }) === 'leave');
+      check('⚠️ match menu: Esc never leaves while the link is coming back, nor just after the menu closed itself',
+        does({ running: false, reconnecting: true }) === 'wait' && does({ running: false, sinceClosed: 0 }) === 'wait' &&
+          does({ running: false, sinceClosed: MENU_GRACE_MS }) === 'leave' && does({ sinceClosed: 0 }) === 'open');
+      check('⚠️ match menu: a run under the turn screen is not left by Esc, and in the button editor it is Done',
+        does({ turned: true }) === 'wait' && does({ turned: true, editing: true }) === 'wait' && does({ editing: true }) === 'done' &&
+          does({ running: false, turned: true }) === 'leave');
+      check('⚠️ match menu: a restart is asked until the results are on screen, so while the field settles too',
+        (['auto', 'transition', 'teleop', 'post'] as const).every((p) => runToLose(p, false)) && !runToLose('post', true) && !runToLose('pre', false) && !runToLose('freeplay', false));
+      const keysNow = DEFAULT_BINDINGS.keys;
+      check('⚠️ match menu: the fire key does not press Start over; Enter and R do, unless the player drives with Enter',
+        pressIsRobots([' '], keysNow) && !pressIsRobots(['enter'], keysNow) && !pressIsRobots(['r'], keysNow) && !pressIsRobots(['tab'], { ...keysNow, fire: ['tab'] }) &&
+          pressIsRobots(['enter'], { ...keysNow, fire: ['enter'] }) && !pressIsRobots([' '], { ...keysNow, fire: ['j'] }));
+      const { heldKeyGuard } = await import('../src/ui/useDialog');
+      const guard = heldKeyGuard();
+      const passes = (type: string, key: string, repeat = false) => {
+        let ok = true;
+        guard({ type, key, repeat, preventDefault: () => (ok = false) });
+        return ok;
+      };
+      const heldOver = [passes('keydown', ' ', true), passes('keyup', ' '), passes('keydown', 'Enter', true), passes('keyup', 'Enter')];
+      const pressed = [passes('keydown', ' '), passes('keyup', ' '), passes('keydown', 'Enter'), passes('keyup', 'Enter')];
+      check('⚠️ dialogs: Space or Enter held from before one opened presses nothing in it, on repeat or release; a new press does',
+        heldOver.every((x) => !x) && pressed.every(Boolean) && !passes('keyup', ' '));
+      check('⚠️ dialogs: a held Escape is one press, so its repeat does not close the menu it opened', passes('keydown', 'Escape') && !passes('keydown', 'Escape', true) && passes('keydown', 'Tab', true));
+      const nav = await import('../src/input/padNav');
+      const was = nav.padNavPrefs();
+      nav.resetPadNavSuspend();
+      nav.setPadNavPrefs({ ...was, navEnabled: false });
+      const off = nav.padNavActive();
+      nav.setPadMatchMenu((b) => b === 8);
+      const up = nav.padNavActive() && nav.padMatchMenuTook(8) && !nav.padMatchMenuTook(1);
+      nav.suspendPadNav('match');
+      const driving = nav.padNavActive();
+      nav.resumePadNav('match');
+      nav.setPadMatchMenu(null);
+      const gone = nav.padNavActive() || nav.padMatchMenuTook(8);
+      nav.setPadNavPrefs(was);
+      check('⚠️ match menu: the pad works in it with "Controller menu navigation" off, its restart button included, and nowhere else', !off && up && !driving && !gone);
+    }
     check('⚠️ match menu: the pad moves through it, and is the robot’s again when it closes',
       /if \(menuOpen\) return;\n\s+suspendPadNav\('match'\);\n\s+return \(\) => resumePadNav\('match'\);/.test(gv));
     check('⚠️ history: the page after a match takes its place, so Back never lands on a dead /play',
-      /if \(screen === 'game'\) replaceRoute\(url\);\n\s+else pushRoute\(url\);/.test(text('src/ui/App.tsx')));
+      /if \(screen !== 'game'\) pushRoute\(url\);\n\s+else if \(cameFrom\(\) === url\) window\.history\.back\(\);\n\s+else replaceRoute\(url\);/.test(text('src/ui/App.tsx')));
     const { controlRows } = await import('../src/ui/ControlsTable');
     const table = (g: GameId, tank: 'normal' | 'traditional' = 'normal', drivetrain?: 'tank') => {
       const bd = build(g);

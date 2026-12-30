@@ -1,4 +1,4 @@
-<!-- governs: src/ui/**, src/input/**, src/render/**, src/tutorial/**, src/settings.ts, src/theme.ts, src/winter.ts, src/audio.ts, src/penaltyFeed.ts, src/toastFeed.ts, src/main.tsx, src/optionalChunks.ts, src/seo.ts, src/download.ts, src/contributors.ts, src/desktop.ts, src/perfStats.ts -->
+<!-- governs: src/ui/**, src/input/**, src/render/**, src/tutorial/**, src/settings.ts, src/theme.ts, src/winter.ts, src/audio.ts, src/penaltyFeed.ts, src/toastFeed.ts, src/matchMenu.ts, src/main.tsx, src/optionalChunks.ts, src/seo.ts, src/download.ts, src/contributors.ts, src/desktop.ts, src/perfStats.ts -->
 # UI — controls, settings, audio, HUD, and the copy rules
 
 Rebindable controls, assists, persisted settings, HUD product rules, and the UI COPY house rules — which were settled by a measured audit, so read them before writing any user-visible string. `docs/ui-standard.md` is the CSS half.
@@ -468,16 +468,19 @@ Controls screen stands the layer down the same way while a rebind is armed
   trusting the comment, because a future default taking it would make the button that leaves a
   match also drive the robot.
 - **THE MATCH MENU IS ON EVERY DEVICE** (2026-12-30; ⚠️ Esc opening it awaits the owner's OK). While a run is
-  going (AUTO, transition, driver-controlled, Free Drive), Esc, MENU, `?` and the pad's menu button open the
-  menu a phone already had, and Esc resumes. Everywhere else Esc still leaves at once: loading, the start card, the
-  countdown, the results, a lost link, watching (`menuKey`, `running`).
-  - **R / pad Back, RESET and NEW RUN open it on Start over while the clock runs** (`GameController.asksRestart`);
-    R again, Enter or pad A confirms. R in a menu opened by Esc only moves there. The start card, Free Drive and a
-    co-op vote stay instant.
+  going (AUTO, transition, driver-controlled, the field settling, Free Drive), Esc, MENU, `?` and the pad's menu
+  button open the menu a phone already had, and Esc resumes. Everywhere else Esc still leaves at once: loading, the
+  start card, the countdown, the results, a dead link, watching. The rules are `src/matchMenu.ts`.
+  - ⚠️ **Esc never costs a run.** It does nothing while the link reconnects, under the turn screen, and for
+    `MENU_GRACE_MS` after the menu closed itself; in the button editor it is Done.
+  - **R / pad Back, RESET and NEW RUN open it on Start over from AUTO until the results are up** (`runToLose`);
+    R or pad Back again, Enter or pad A confirms. Space or Enter does not when it drives the robot (`pressIsRobots`). R
+    in a menu opened by Esc only moves there. The start card, Free Drive and a co-op vote stay instant.
+  - The pad works this menu even with "Controller menu navigation" off (`padNavActive`).
   - Solo pauses. Online the match goes on and the robot gets no commands: `InputManager.setCovered` stands the
     keyboard and pad down (so Enter and Space work the menu's buttons), and a press or a held key from before or
-    under the menu counts only once pressed again.
-  - It closes itself when the match ends or the link drops. Losing the window leaves it open.
+    under the menu counts only once pressed again. In the menu too: `heldKeyGuard`, in every `useDialog`.
+  - It closes itself for the results, a dropped link and a rematch's countdown. Losing the window leaves it open.
   - `ControlsTable` (first-time setup's) lists the live binds, wherever there is a keyboard or a pad.
   - **THE CONTROLS LINE** (`ControlHint`): the first 10 s of a device's first three runs, on the device in use, never
     in the tutorial. It is in the event log's column under the pinned notices, so it covers none of them.
@@ -1149,7 +1152,8 @@ names a setpoint wheel's speed (and preset) and READY / SPIN UP.
   the card (`queueShrink.ts`, owner: obvious that you are in the queue): a copy of the panel travels to
   the bar's box over `--ds-dur-shrink` as the bar fades in. Only a bar mounting right after a popup
   unmounted plays it; not the overlay chip, not a reload, not under `prefers-reduced-motion`.
-- **Leaving a match replaces its `/play` history entry** (`navigate`), so Back never lands on a match that is gone.
+- **Leaving a match replaces its `/play` history entry**, or steps back when the page before it is the one it goes to
+  (`cameFrom`), so Back never lands on a match that is gone.
 - Visible MENU/RESET buttons on the game screen (don't rely on Esc/R knowledge); "MATCH
   BEGINS IN" text lead-in before the 3-2-1 digits.
 - END GAME at 20 s left (`ENDGAME_START` / `CHAIN_ENDGAME_S`): warning cue + HUD label/tint.
