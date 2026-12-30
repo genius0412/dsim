@@ -2090,8 +2090,9 @@ export interface ClaimResult {
  * payer's email so every future payment from it renews automatically.
  *
  * One transaction throughout. The claiming UPDATE matches only
- * `claimed_by is null`, so two accounts racing the same transaction id cannot
- * both win — the loser updates zero rows and gets 'already-claimed'.
+ * `claimed_by is null and claimed_at is null`, so two accounts racing the same
+ * transaction id cannot both win — the loser updates zero rows and gets
+ * 'already-claimed'. `claimed_at` is never cleared.
  *
  * The email link is the part that needs care: it is UNIQUE across profiles, so a
  * second account claiming a payment from an address already linked elsewhere is
@@ -2107,6 +2108,7 @@ export async function claimKofiPayment(
     const found = await query<{
       message_id: string;
       claimed_by: string | null;
+      claimed_at: string | null;
       email: string | null;
       months: number;
       kind: string;
@@ -2116,7 +2118,7 @@ export async function claimKofiPayment(
       tier_name: string | null;
       refunded_at: string | null;
     }>(
-      `select message_id, claimed_by, email, months, kind, amount, currency,
+      `select message_id, claimed_by, claimed_at, email, months, kind, amount, currency,
               is_subscription, tier_name, refunded_at
          from kofi_payments where transaction_id = $1`,
       [transactionId],
@@ -2132,7 +2134,7 @@ export async function claimKofiPayment(
       tierName: row.tier_name,
     };
     if (row.refunded_at) return { outcome: 'refunded' as const, payment };
-    if (row.claimed_by) return { outcome: 'already-claimed' as const, payment };
+    if (row.claimed_by || row.claimed_at) return { outcome: 'already-claimed' as const, payment };
     // Recorded, but it bought nothing. Deliberately NOT claimed — leaving it open
     // means an admin can still comp it, and the buyer can top up to the tier and
     // claim the larger payment instead.
@@ -2165,7 +2167,7 @@ export async function claimKofiPayment(
     // same whether it matched or not.
     const claimed = await query<{ message_id: string }>(
       `update kofi_payments set claimed_by = $1, claimed_at = now()
-        where transaction_id = $2 and claimed_by is null
+        where transaction_id = $2 and claimed_by is null and claimed_at is null
         returning message_id`,
       [userId, transactionId],
     );

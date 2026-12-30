@@ -1461,7 +1461,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse): Prom
         );
       }
       if (r.outcome === 'already-claimed') {
-        return json(409, { error: 'That payment has already been claimed.' }), true;
+        return json(409, { error: 'That payment has already been claimed. Email us if this is wrong.' }), true;
       }
       // Below the tier: say exactly WHY, with the real numbers. A bare "no" on a
       // payment someone genuinely made is the worst possible support experience,
