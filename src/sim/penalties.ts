@@ -25,6 +25,7 @@ import { polyFeature } from './imported';
 import { pushingGate, ZERO_CMD } from './goal';
 import { awardCard, awardFoul } from './scoring';
 import { autoIntakeOn } from './assists';
+import { mouthRegion } from './robot';
 import { clamp, hyp, rot } from '../math';
 
 /**
@@ -46,7 +47,8 @@ import { clamp, hyp, rot } from '../math';
  *   G408  over-possession               (MINOR per artifact over the limit, + a
  *                                       YELLOW CARD if excessive) — CONTROLLING more
  *                                       than POSSESSION_LIMIT artifacts (hopper +
- *                                       herded loose balls) past a short grace
+ *                                       herded loose balls) past the time a driver has to
+ *                                       let one go (`overGrace`)
  *   G422  pinning ≥3 s                 (MINOR, and another every 3 s it is not corrected)
  *   G417  operating an OPPONENT's GATE  (MAJOR) — contacting/working their gate
  *   G418  artifact off an opponent RAMP (MAJOR per artifact) — each classified
@@ -148,7 +150,8 @@ export function updatePenalties(
      * measured, a 0.52 s clock and four ball holds survived the whole gap untouched.
      */
     pen.possession = {};
-    pen.possessionBilled = {};
+    // (from `SIM_PATCH` 30 what was billed is remembered with its episode: `holdEpisodes`)
+    if (!C.simPatchAtLeast(world, 30) || phase !== 'transition') pen.possessionBilled = {};
     pen.possessionRebill = {};
     pen.controlHeld = {};
     pen.ballHold = {};
@@ -278,6 +281,17 @@ export function updatePenalties(
   updatePins(world, dt, commands);
 }
 
+/** G408 as `overGrace` reads it: three, the one intake (which does not lift) out to where an artifact rests on it, and
+ *  what a robot can be pinned against */
+const DECODE_OVER: OverRule = {
+  limit: C.POSSESSION_LIMIT,
+  mouths: (r) => {
+    const m = mouthRegion(r.spec);
+    return m ? [{ x0: m.x0, x1: m.x1 + C.POSSESSION_CONTROL_MARGIN, y0: m.yc - m.half, y1: m.yc + m.half }] : [];
+  },
+  solid: decodeSolid,
+};
+
 /**
  * G408 — "No more than 3 at a time. A ROBOT may not simultaneously CONTROL more than 3
  * ARTIFACTS." Violation: MINOR FOUL **per ARTIFACT over the limit**.
@@ -298,7 +312,7 @@ export function updatePenalties(
  * from ANOTHER rule would escalate it to a red — that is `awardCard`'s job, not this one's.)
  *
  * `controlledArtifacts` decides the count; POSSESSION_GRACE is how much control has to
- * ACCUMULATE on the leaky clock below.
+ * ACCUMULATE on the leaky clock below (`overGrace` decides both from `SIM_PATCH` 30).
  */
 function updatePossession(
   world: World,
@@ -307,6 +321,7 @@ function updatePossession(
   fire: FireFn,
 ): void {
   const pen = world.penalties;
+  const v30 = C.simPatchAtLeast(world, 30);
   /**
    * SWEEP THE PER-(ROBOT,ARTIFACT) CLOCKS FIRST.
    *
@@ -341,7 +356,12 @@ function updatePossession(
     // turned the exemption off for everyone who used it: the assist made the rule HARSHER for
     // its users than for a driver holding the button, which is the opposite of an assist.
     const intaking = (commands.get(r.id)?.intake ?? false) || autoIntakeOn(world, r);
-    const controlled = controlledArtifacts(world, r, dt, intaking);
+    // From `SIM_PATCH` 30 the count is `overGrace`'s: over the limit only once the driver has had the time to let one
+    // go. `open` is this robot's violation having been called and not ended, which takes PENALTY_CLEAR within the limit.
+    const ids = v30 ? new Set<number>() : undefined;
+    const open = v30 && world.time - (pen.episodes[`G408:${r.id}`] ?? -Infinity) <= C.PENALTY_CLEAR;
+    let controlled = controlledArtifacts(world, r, dt, intaking, undefined, ids);
+    if (ids) controlled = overGrace(world, r, dt, commands.get(r.id), ids, open, DECODE_OVER);
     const over = controlled - C.POSSESSION_LIMIT;
 
     // CLAUSE B's clock: one continuous stretch of controlling 4+. The INSTANCE is counted
@@ -354,6 +374,8 @@ function updatePossession(
       if (prev < C.MOMENTARY_S && now >= C.MOMENTARY_S) {
         pen.controlInstances[r.id] = (pen.controlInstances[r.id] ?? 0) + 1;
       }
+    } else if (v30) {
+      if (!open) pen.controlHeld[r.id] = 0; // one violation is one instance: a dip inside it only stops this clock
     } else {
       // ...and it DRAINS rather than snapping to zero, for the same reason the clock below
       // does. A pile shuffling against a bumper dips under four for a tick or two constantly,
@@ -370,12 +392,13 @@ function updatePossession(
     // for zero fouls, where the shove drew three and a card. A penalty the evasive version
     // of the same act dodges is worse than no penalty — it does not deter the behaviour, it
     // just selects for the technique.
-    let t = pen.possession[r.id] ?? 0;
+    // (from `SIM_PATCH` 30 `overGrace` has that clock, and this one times the continuing charge inside one violation)
+    let t = v30 && !open ? 0 : pen.possession[r.id] ?? 0;
     if (over > 0) {
       t += dt;
     } else {
       t = Math.max(0, t - dt * C.POSSESSION_LEAK);
-      if (t === 0) {
+      if (v30 ? !open : t === 0) {
         pen.possessionBilled[r.id] = 0; // fully drained — the next episode bills fresh
         pen.possessionRebill[r.id] = 0;
       }
@@ -385,7 +408,7 @@ function updatePossession(
     // The foul only OPENS on a tick that is actually over the limit, so the first MINOR
     // always corresponds to a real overage; the clock decides WHEN a violation stops being
     // incidental, not what it is billed for.
-    if (over > 0 && t >= C.POSSESSION_GRACE) {
+    if (over > 0 && (v30 || t >= C.POSSESSION_GRACE)) {
       // ONE episode, but N fouls — `fire` owns the edge-debounce (a held violation is one
       // episode, not a stream) and bills the first artifact over the limit.
       if (fire(`G408:${r.id}`, r.alliance, 'minor', 'G408 over-possession')) {
@@ -1241,7 +1264,11 @@ function pinnedAgainstWall(pinner: RobotState, pinned: RobotState, solid?: PinSo
     x: pinned.pos.x + e.x * (reach + C.PIN_WALL_SLOP),
     y: pinned.pos.y + e.y * (reach + C.PIN_WALL_SLOP),
   };
-  if (solid) return solid(p);
+  return (solid ?? decodeSolid)(p);
+}
+
+/** DECODE's own `PinSolid`: the perimeter, the goals and the classifier channels (ramp and gate) */
+function decodeSolid(p: Vec2): boolean {
   if (Math.abs(p.x) >= C.FIELD_HALF || Math.abs(p.y) >= C.FIELD_HALF) return true; // perimeter
   for (const a of ['red', 'blue'] as Alliance[]) {
     // goalLineValue > 0 is BEHIND the goal face — inside the wedge. The probe point

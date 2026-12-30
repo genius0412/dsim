@@ -658,6 +658,31 @@ export function chassisInertia(m: number, spec: RobotSpec): number {
  * This function is called for all robots regardless of movement type.
  */
 /**
+ * WHERE AN INTAKE HAS HOLD OF AN ARTIFACT, in the robot's own frame: x0 to x1 ahead, `half` either side of `yc`.
+ * Null for a robot with nothing to hold one with (loaded by hand). `intakeClaims` and G408 (`overGrace`) read it.
+ */
+export function mouthRegion(spec: RobotSpec): { x0: number; x1: number; yc: number; half: number } | null {
+  if (C.noIntake(spec)) return null;
+  // an IMPORT's mouth: ITS face, roller line, width and lateral centre (`decodeImportMouth`)
+  const imp = spec.imported ? decodeImportMouth(spec) : null;
+  const m = imp ? imp.mouth : C.intakeMouth(spec);
+  if (m.drawIn <= 0) return null;
+  const hl = imp ? imp.face : spec.length / 2;
+  const tip = imp ? imp.tip : hl + C.INTAKE_PRESETS[spec.intake].reach;
+  // The WHOLE mouth opening, not just the wheel span: on a wedge preset the wheels only
+  // span the narrow throat, but the wedge funnels artifacts in from the full width of the
+  // opening (product decision #10), and it is those outermost ones the chassis was
+  // fighting hardest — sloped at 7in off-centre took 1.45s against main's 0.33s.
+  //
+  // ...to the same edge the suction's own `onRoller` band uses. It was a bare `mouthHalf`
+  // (via a `Math.max` that resolved to it on every preset), so an artifact at exactly 7.0in
+  // off a mouthHalf-7 sloped was being sucked while the chassis was still allowed to fight
+  // it — `intakeClaims`' invariant was false by a quarter radius.
+  const half = m.mouthHalf + C.BALL_RADIUS * 0.25;
+  return { x0: hl - C.BALL_RADIUS, x1: tip + C.BALL_RADIUS, yc: imp?.yc ?? 0, half };
+}
+
+/**
  * ARTIFACTS THE INTAKE HAS ENGAGED — the ones its funnel is actively drawing in.
  *
  * The intake pulls an artifact toward the throat at `local.x = hl`, which IS the chassis
@@ -690,33 +715,13 @@ export function intakeClaims(world: World, commands: Map<number, RobotCommand>):
   for (const r of world.robots) {
     const running = (commands.get(r.id)?.intake ?? false) || autoIntakeOn(world, r);
     if (!running || r.hopper.length >= C.HOPPER_CAPACITY) continue;
-    if (C.noIntake(r.spec)) continue; // nothing to hold an artifact with: loaded by hand
-    const preset = C.INTAKE_PRESETS[r.spec.intake];
-    // an IMPORT's mouth: ITS face, roller line, width and lateral centre (`decodeImportMouth`)
-    const imp = r.spec.imported ? decodeImportMouth(r.spec) : null;
-    const m = imp ? imp.mouth : C.intakeMouth(r.spec);
-    if (m.drawIn <= 0) continue;
-    const hl = imp ? imp.face : r.spec.length / 2;
-    const tip = imp ? imp.tip : hl + preset.reach;
-    // The WHOLE mouth opening, not just the wheel span: on a wedge preset the wheels only
-    // span the narrow throat, but the wedge funnels artifacts in from the full width of the
-    // opening (product decision #10), and it is those outermost ones the chassis was
-    // fighting hardest — sloped at 7in off-centre took 1.45s against main's 0.33s.
-    //
-    // ...to the same edge the suction's own `onRoller` band uses. It was a bare `mouthHalf`
-    // (via a `Math.max` that resolved to it on every preset), so an artifact at exactly 7.0in
-    // off a mouthHalf-7 sloped was being sucked while the chassis was still allowed to fight
-    // it — the invariant above was false by a quarter radius.
-    const own = m.mouthHalf + C.BALL_RADIUS * 0.25;
+    const m = mouthRegion(r.spec);
+    if (!m) continue;
     for (const b of world.balls) {
       if (b.state.kind !== 'ground' || b.z > 6) continue;
       const local = rot({ x: b.pos.x - r.pos.x, y: b.pos.y - r.pos.y }, -r.heading);
-      if (imp) local.y -= imp.yc;
-      if (
-        local.x > hl - C.BALL_RADIUS &&
-        local.x < tip + C.BALL_RADIUS &&
-        Math.abs(local.y) < own
-      ) {
+      if (m.yc !== 0) local.y -= m.yc;
+      if (local.x > m.x0 && local.x < m.x1 && Math.abs(local.y) < m.half) {
         claimed.add(b.id);
       }
     }

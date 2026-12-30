@@ -465,15 +465,14 @@ total. An older note here claimed the manual said 10/30; that was a PREVIOUS sea
     the BULLDOZING and DEFLECTING carve-outs: something clipped in passing never lasts, and
     something that bounces off leaves at once.
   - **CONTROL LATCHES WHILE THE ARTIFACT IS STILL GOING SOMEWHERE, AND AN ARRIVAL IS NOT A
-    JOURNEY.** The per-artifact hold advances only while the artifact is still being taken
+    JOURNEY**, on a flat side. In the intake, held on a wall with the stick in, it is control after 2 s from
+    `SIM_PATCH` 30 (the ruling below). The per-artifact hold advances only while the artifact is still being taken
     somewhere (`POSSESSION_MOVE_MIN`) and DRAINS when it is merely being leaned on, even in
     full contact. Without that drain control latched on the way in and never released, so
     shoving artifacts against a wall billed once for the push — fair, you did herd them there —
     and then again every `POSSESSION_REBILL_S` for as long as you stayed, while nothing moved.
     Reported as "I still get penalties when I'm pushing forward against two balls against the
-    wall... it counts as me moving them even tho its basically staying in place."  This replaced the invented TRAPPING branch and
-    lands in the same place from the real text — a robot that drove a pile into the perimeter
-    and sits on it is controlling the pile. A robot that never pushed anything never latches,
+    wall... it counts as me moving them even tho its basically staying in place." A robot that never pushed anything never latches,
     which is how "I'm getting spammed with over-possession penalties just by standing still"
     stays fixed without a velocity threshold.
   - **"MOVING" IS A DISTANCE, NOT A SPEED** (`POSSESSION_CARRY_DIST`, 5in = one artifact
@@ -481,7 +480,7 @@ total. An older note here claimed the manual said 10/30; that was a PREVIOUS sea
     accumulated **along the direction the robot is taking it** — and that projection is the
     whole trick. A row already resting on the perimeter squirts SIDEWAYS out of the squeeze,
     quickly, while covering no ground in the push direction; a herded pile covers it steadily.
-    So running into things is free and taking them somewhere is not, which is the two reported
+    So on a flat side running into things is free and taking them somewhere is not, which is the two reported
     false positives ("a penalty if you go in too far" intaking, and "driving into five balls
     that are ALREADY at the wall") fixed without making a wall pin free.
     An instantaneous SPEED floor cannot do this and was tried first: artifacts do not RIDE a
@@ -490,28 +489,43 @@ total. An older note here claimed the manual said 10/30; that was a PREVIOUS sea
     a wall row. Net directional distance is immune; jitter cancels.
     The two ABSOLUTE-speed gates this replaced (`POSSESSION_MOVE_SPEED`, `POSSESSION_TURN_RATE`,
     both from the FRC definition) leaked the other way too: a pile CREPT below 1.5 in/s drew
-    nothing over twelve seconds. `POSSESSION_PUSH_MIN` is all that is left of them and sits low
+    nothing over twelve seconds. (`POSSESSION_HERD_SPEED` lets a slow push off again on a flat side; from `SIM_PATCH` 30 not in
+    the intake, where 24 in at any speed counts.) `POSSESSION_PUSH_MIN` is all that is left of them and sits low
     on purpose — it only keeps numerical noise in a resting contact from reading as a push.
-  - **TOTAL TIME-TO-FOUL IS THE THING PLAYERS FEEL.** It is `POSSESSION_CARRY_DIST` (however
-    long 5in takes to cover) + `POSSESSION_CONFIRM` + `POSSESSION_GRACE`, and it must be short
-    enough to survive ordinary driving. Reported as "I still almost never get penalties" while
-    pushing ~10 artifacts: that push DID foul, but only after **1.43s of UNINTERRUPTED
-    herding**, and real driving (nudge, turn, adjust) rarely sustains that. Now **1.05s**
-    (CONFIRM 0.65 → 0.45, GRACE 0.4 → 0.2) with every false-positive case still clean.
-    **0.2 is the floor for GRACE** — at 0.1 the bulldozing carve-out breaks and clipping an
-    artifact in passing starts to foul.
+  - ⚠️ **A BUMP IS NOT CONTROL, TAKING ONE WITH YOU IS** (`SIM_PATCH` 30). **Baron's ruling of 2026-12-30, awaiting the
+    owner's OK.** It replaces two of the owner's rulings: 1.05 s to a foul, and nothing for artifacts held on a wall.
+    `controlledArtifacts` still says WHICH artifacts are herded; `overGrace` (shared with BIOBUZZ's G407, see
+    `docs/area/biobuzz.md`) says whether that is a violation yet. The driver's own HUD shows the count from the moment it
+    is four or more, and that is when the time starts:
+
+    | the extra is | called after |
+    |---|---|
+    | in the intake and going with the robot: herded, or brought 24 in at any speed | `POSSESSION_TAKE_S`, 1.5 s |
+    | in the intake, trapped on the perimeter, a goal or a ramp, with the stick pushing into it | `POSSESSION_WALL_S`, 2 s |
+    | pushed on any other face, or behind another artifact | `POSSESSION_SHOVE_S`, 3 s, or `POSSESSION_SHOVE_DIST`, 96 in |
+
+    - The intake is `mouthRegion`, the one `intakeClaims` reads, out to where an artifact rests on the front of a full
+      robot. DECODE's do not lift. The solids are the ones a robot can be PINNED against (`decodeSolid`).
+    - Letting go stops the clock at once: a robot that has stopped, or is backing off, controls nothing loose. It drains at
+      `POSSESSION_LEAK`, so flicking a pile along still adds up.
+    - **THE PRICE IS UNCHANGED**: a MINOR per artifact over, topped up as the pile grows, and again every
+      `POSSESSION_REBILL_S`. A count that flickers inside one violation bills nothing twice and is one clause-B instance. A
+      full second within the limit (`PENALTY_CLEAR`) ends it, and the next has its own time.
+    - From first contact a full robot taking one along is called at about 2.2 s: 0.75 s until it is herding, then the 1.5.
+    - **Known limit**: the 96 in start when the artifact counts, about 25 in after contact. One straight push on a flat side
+      from wall to wall at 0.35 throttle or more therefore ends with the clock at 0.85 to 0.98 and is free, once.
   - **`POSSESSION_CONFIRM` IS THE OTHER LENIENCY KNOB** (0.35 → 0.45s). Contact plus a fifth of
     a second cannot tell "taking these somewhere" from "arriving among them", which is what
     fouled a robot for nosing deep into a clump. Swept against the full case matrix, 0.65s with
     a 5in carry is the window where every case lands.
-  - **AN ESTABLISHED HOLD KEEPS COUNTING WHILE IT DRAINS**, not only on the ticks the artifact
+  - **AN ESTABLISHED HOLD KEEPS COUNTING THROUGH A BOUNCE**, not only on the ticks the artifact
     is touching — and this is what makes the rule reachable at all. Artifacts do not RIDE a
     bumper here, they bounce off and are re-struck, so a herded pile is in contact only
     intermittently. Counting solely on touching ticks meant that the moment a driver STEERED,
     a robot pushing a six-clump controlled exactly THREE (its own hopper) for 97% of ticks and
     the rule never fired — reported as "when I just push a clump in open space it doesn't give
     me [the penalty]". `POSSESSION_BRIDGE_S` bounds it (`SIM_PATCH` 30): an artifact stops
-    counting 0.5 s after the robot has left it. The drain never did, it kept one counted for up to
+    counting 0.5 s after contact ends, and at once if the robot has stopped or is backing off. The drain never did, it kept one counted for up to
     9 s after the robot drove off; it is only how fast the clock forgets. The carry distance is likewise STICKY across re-stations and across the hold dying,
     because ground already covered does not un-happen.
   - **CARVE-OUT C is the LOADING ZONE, scoped to the ROBOT being in it** — "inadvertent contact
@@ -558,12 +572,9 @@ total. An older note here claimed the manual said 10/30; that was a PREVIOUS sea
     and G434's is the exact per-artifact shape. It is kept because billed once, the whole tariff
     for hoarding six artifacts was three MINORs and then free for the match ("the over-possession
     penalty is way too lenient"). Set it to `Infinity` for the rule as written.
-  - **Deliberately still a foul**: RAMMING a wall row at full throttle and scattering it 40in
-    along the wall. It covers the carry distance in the push direction, because it really did
-    move those artifacts. NOSING into the same row at half throttle displaces the outer ones
-    just as far and draws nothing, because they squirt SIDEWAYS out of the squeeze rather than
-    covering ground where the robot is driving them — that projection is the whole distinction,
-    and both sides of it are pinned in smoke.
+  - **A ROW ALREADY ON THE WALL** is still free to run into with a flat side for as long as you like: the outer ones squirt
+    SIDEWAYS and cover no ground where the robot is driving them. Pushing the same row up the floor into it is not. Both
+    sides are pinned in smoke.
   - **Known limit**: a robot WEAVING hard while pushing (±0.3 rad at 2 Hz) bats the clump apart
     and then genuinely controls only its own three, so it draws nothing. That is the count
     being honest, not the rule failing — but it does mean a flailing robot is cheaper than a

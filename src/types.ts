@@ -1016,7 +1016,8 @@ export interface PenaltyState {
    * drains at POSSESSION_LEAK while under, so a violation broken into repeated flicks still
    * reaches POSSESSION_GRACE. It is NOT reset when the foul fires — the continuing tariff is
    * measured against this same reading, so it has to keep running for as long as the
-   * violation does. Cleared outside auto/teleop. */
+   * violation does. Cleared outside auto/teleop. From `SIM_PATCH` 30 `over` decides when, and this only
+   * times the continuing tariff inside one violation. */
   possession: Record<number, number>;
   /** how many artifacts OVER the limit have already been billed in the current G408
    * episode, so a pile that grows while the violation is held tops the tariff up rather
@@ -1029,7 +1030,8 @@ export interface PenaltyState {
   possessionRebill: Record<number, number>;
   /** G408 clause-B bookkeeping: seconds a robot has continuously controlled
    * CARD_CONTROL_FREQUENT or more artifacts. Drains rather than resetting, so a pile that
-   * dips under four for a tick does not wipe a nearly-complete instance. */
+   * dips under four for a tick does not wipe a nearly-complete instance. (From `SIM_PATCH` 30 it stops for
+   * a dip and starts over with the next violation, so one violation is one instance.) */
   controlHeld: Record<number, number>;
   /** PER-ARTIFACT hold: `"<robotId>:<ballId>"` -> seconds this robot has been HERDING this
    * artifact (touching a non-corner face and moving it, per CONTROL clause B), draining at

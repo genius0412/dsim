@@ -182,8 +182,14 @@ import {
   POSSESSION_PUSH_MIN,
   POSSESSION_BRIDGE_S,
   POSSESSION_CONFIRM,
+  POSSESSION_LIMIT,
+  PENALTY_CLEAR,
   POSSESSION_GRACE,
   POSSESSION_REBILL_S,
+  POSSESSION_SHOVE_DIST,
+  POSSESSION_SHOVE_S,
+  POSSESSION_TAKE_S,
+  POSSESSION_WALL_S,
   POSSESSION_CARRY_DIST,
   PTS_FOUL_MAJOR,
   MAX_SAVED_STARTS,
@@ -741,12 +747,15 @@ const GOLDEN: Record<number, Record<string, string[]>> = {
     'chain 2v2': ['d2cde2f99ed4705e', 'b99cb7d8dbe6bb93', '1c35d03be5729213', '8b62e7b72a8758aa', 'a87422c57eb9ed68', '14894c2c59b82e12'],
   },
   7: {
-    'decode solo': ['2d126b8eff58a52e', '69880a216f5edbfc', '43fec73b03b36692', 'be59a3d52ce6c79c', 'a366239b68377195', '523dd1a09e25d9a6'],
-    // `SIM_PATCH` 30 (2026-12-30): an artifact the robot has left stops counting, and a pin starts over in TELEOP. Only penalty
-    // state moves (`L2_MECH_PINS` pins the physics apart from it). Stamped 29, the scene still lands on the row it had.
-    'decode 2v2': ['d3022bac45c08d85', '27a27dbacf93a19e', '30957503e8bb1ace', '0a9156d4ac7e7195', '0cba969d031dd99f', '50b3b844bfe4a063'],
+    // `SIM_PATCH` 30 (2026-12-30), all three: G408 gives a driver time to let one go, an artifact the robot has left stops
+    // counting, and a pin starts over in TELEOP. Only penalty state and the points it gives move. Stamped 29, each scene
+    // still lands on the row it had.
+    'decode solo': ['2d126b8eff58a52e', '69880a216f5edbfc', '43fec73b03b36692', 'be59a3d52ce6c79c', 'c70c1ba6c1062f1f', '523dd1a09e25d9a6'],
+    'decode solo @ patch 29': ['2d126b8eff58a52e', '69880a216f5edbfc', '43fec73b03b36692', 'be59a3d52ce6c79c', 'a366239b68377195', '523dd1a09e25d9a6'],
+    'decode 2v2': ['d3022bac45c08d85', '27a27dbacf93a19e', '30957503e8bb1ace', '0a9156d4ac7e7195', '16dd166f13dfa0f4', 'd62a16eb2bafa8b8'],
     'decode 2v2 @ patch 29': ['d3022bac45c08d85', '27a27dbacf93a19e', '30957503e8bb1ace', '0a9156d4ac7e7195', 'f239c0530136017d', 'deab4f9a69fa97a2'],
-    'decode endgame': ['3b9d810c02bd3914', '1c20b9abda179361', '36656dec80993361', '0e6f99892e5fa0bb'],
+    'decode endgame': ['de0863e8fe2c5598', 'f48283325370278f', '99ba8335a8135ad4', '402e405d559507cd'],
+    'decode endgame @ patch 29': ['3b9d810c02bd3914', '1c20b9abda179361', '36656dec80993361', '0e6f99892e5fa0bb'],
     'chain 2v2': ['cf5f39a500d7f3d5', 'e092c89d2d413cfa', 'fbd9baa5385dd445', '12ded1338c9f7637', 'a6749d8218e78654', 'e7af9771737af2ff'],
   },
 };
@@ -775,14 +784,16 @@ const goldenScore = (w: World): number => w.match.scores.red.total + w.match.sco
   // one driven robot through the countdown, AUTO, the transition and into DRIVER-CONTROLLED with
   // the human player restocking: the ground-artifact solve, intake, shooter, basin, rail, gate
   // and scoring all run
-  const w = goldenCheck({
+  const scene: GoldenScene = {
     name: 'decode solo',
     game: 'decode',
     build: () => goldenArmed(createWorld('match', 20260927, [goldenSetup(0, 'blue', 0, {})])),
     step,
     ticks: 2700,
     every: 450,
-  });
+  };
+  const w = goldenCheck(scene);
+  goldenCheck({ ...scene, name: 'decode solo @ patch 29', patch: 29 });
   check('golden: decode solo is not vacuous (it reached DRIVER-CONTROLLED and scored)', w.match.phase === 'teleop' && goldenScore(w) > 0, `${w.match.phase} · ${goldenScore(w)} pts`);
 }
 
@@ -812,7 +823,7 @@ const goldenScore = (w: World): number => w.match.scores.red.total + w.match.sco
 
 {
   // the end of a match: ENDGAME, the buzzer, and the post-match settle scoring
-  const w = goldenCheck({
+  const scene: GoldenScene = {
     name: 'decode endgame',
     game: 'decode',
     build: () => {
@@ -824,7 +835,9 @@ const goldenScore = (w: World): number => w.match.scores.red.total + w.match.sco
     step,
     ticks: 1800,
     every: 450,
-  });
+  };
+  const w = goldenCheck(scene);
+  goldenCheck({ ...scene, name: 'decode endgame @ patch 29', patch: 29 });
   check('golden: decode endgame is not vacuous (it reached the post-match settle)', w.match.phase === 'post', w.match.phase);
 }
 
@@ -12403,16 +12416,16 @@ function inGate(w: World, robotIdx: number, gate: 'red' | 'blue'): void {
  * How long a HAND-DRIVEN G408 scene has to run for one artifact to clear every acquisition
  * gate, given the speed the scene is carrying it at: the artifact must first be carried
  * POSSESSION_CARRY_DIST in the push direction, then held for POSSESSION_CONFIRM, and only then
- * does the per-robot POSSESSION_GRACE start. Derived rather than hard-coded so that tuning any
- * of the three does not silently turn these checks into assertions about the clock.
+ * does the driver's time to let one go start: POSSESSION_SHOVE_S, the longest there is. Derived
+ * rather than hard-coded so that tuning any of the three does not silently turn these checks into assertions about the clock.
  */
 const acquireSecs = (speed: number): number =>
-  POSSESSION_CARRY_DIST / speed + POSSESSION_CONFIRM + POSSESSION_GRACE;
+  POSSESSION_CARRY_DIST / speed + POSSESSION_CONFIRM + POSSESSION_SHOVE_S;
 const acquireTicks = (speed: number): number => Math.round(acquireSecs(speed) / (1 / 60)) + 4;
 
 // ---- G408 over-possession / plowing (MINOR) --------------------------------
 // A robot CONTROLLING more than POSSESSION_LIMIT artifacts (hopper + herded
-// loose balls) past POSSESSION_GRACE draws a MINOR foul on its own alliance.
+// loose balls) past the time it has to let one go draws a MINOR foul on its own alliance.
 {
   const w = foulWorld();
   const r = w.robots[0]; // blue
@@ -12519,7 +12532,7 @@ const acquireTicks = (speed: number): number => Math.round(acquireSecs(speed) / 
 
 // ---- a pushed artifact stops counting once the robot has left it (`POSSESSION_BRIDGE_S`, `SIM_PATCH` 30) ----
 {
-  /** three aboard, one pushed up the floor for 1.4 s, then `after`: how long it still counted, and what it cost */
+  /** three aboard, one pushed up the floor until it is called, then left: how long it still counted, and what it cost */
   const left = (patch?: number): { counted: number; pts: number } => {
     const w = foulWorld();
     if (patch !== undefined) stampReplayRules(w, [], patch);
@@ -12537,9 +12550,8 @@ const acquireTicks = (speed: number): number => Math.round(acquireSecs(speed) / 
       w.time = t;
       updatePenalties(w, 1 / 60, new Map());
     };
-    for (let i = 0; i < 84; i++) tick();
-    r.pos = { x: -50, y: -40 }; // the robot is gone, and stays gone
-    r.vel = { x: 0, y: 0 };
+    for (let i = 0; i < acquireTicks(v); i++) tick();
+    r.pos = { x: -50, y: -40 }; // the robot is gone, and stays gone, though still driving this way
     let counted = 0;
     let before = w.penalties.possession[0] ?? 0;
     for (let i = 0; i < 600; i++) {
@@ -12554,6 +12566,206 @@ const acquireTicks = (speed: number): number => Math.round(acquireSecs(speed) / 
   const old = left(29);
   check('an artifact the robot has driven away from stops counting within POSSESSION_BRIDGE_S', now.pts === 5 && now.counted > 0 && now.counted <= POSSESSION_BRIDGE_S + 0.02, `${now.counted.toFixed(2)} s, ${now.pts} points`);
   check('replay: ...where a world stamped SIM_PATCH 29 counts it for seconds more and bills it again', old.counted > 3 && old.pts > 5, `${old.counted.toFixed(2)} s, ${old.pts} points`);
+}
+
+// ---- G408 gives a driver time to let one go (`overGrace`, `SIM_PATCH` 30; Baron's ruling, 2026-12-30) ----
+{
+  type Side = 'front' | 'rear';
+  interface Scene { hopper?: number; n?: number; side?: Side; x?: number; patch?: number; assists?: Partial<AssistConfig> }
+  /** one blue robot at `x` driving +x with `side` first, `hopper` aboard and `n` artifacts in a row on that side */
+  const scene = ({ hopper = 3, n = 1, side = 'front', x = -58, patch, assists = {} }: Scene): World => {
+    const w = createWorld('match', 7, [{ id: 0, alliance: 'blue', spec: { ...DEFAULT_SPEC }, assists: { ...DEFAULT_ASSISTS, ...assists }, startIndex: 0 }]);
+    if (patch !== undefined) stampReplayRules(w, [], patch);
+    w.match.phase = 'teleop';
+    w.match.phaseTimeLeft = 110;
+    for (const a of ['red', 'blue'] as const) w.humanPlayers[a].box = [];
+    const r = w.robots[0];
+    r.fieldCentric = false;
+    r.pos = { x, y: -30 };
+    r.heading = side === 'front' ? 0 : Math.PI;
+    r.hopper = Array.from({ length: hopper }, () => 'green' as const);
+    const e = footprintExtents(r.spec);
+    w.balls = [];
+    for (let i = 0; i < n; i++) lay(w, x + (side === 'front' ? e.front : e.rear) + BALL_RADIUS + 0.5, -30 + (i - (n - 1) / 2) * 5.2);
+    return w;
+  };
+  const lay = (w: World, x: number, y: number): void => {
+    w.balls.push({ id: 900 + w.balls.length, color: 'purple', state: { kind: 'ground' }, pos: { x, y }, vel: { x: 0, y: 0 }, z: BALL_RADIUS, vz: 0 });
+  };
+  /** drive +x at `stick` (robot-centric, whichever way it faces) until `done`, or `max` seconds; how long it took */
+  const go = (w: World, stick: number, max: number, done: () => boolean = () => false): number => {
+    const fwd = Math.abs(w.robots[0].heading) < 1 ? stick : -stick;
+    let t = 0;
+    for (; t < max - 1e-9 && !done(); t += SIM_DT) step(w, SIM_DT, new Map([[0, cmd({ driveY: fwd })]]));
+    return t;
+  };
+  const minors = (w: World): number => w.match.fouls.blue.minor;
+  const over = (w: World): boolean => (w.penalties.over?.[0]?.n ?? 0) > POSSESSION_LIMIT;
+  const near = (a: number, b: number): boolean => Math.abs(a - b) < 0.15;
+
+  for (const n of [1, 2]) {
+    const w = scene({ n });
+    const start = go(w, 0.4, 3, () => over(w));
+    const t = go(w, 0.4, 3, () => minors(w) > 0);
+    check(`G408 grace: a full robot taking ${n} along in its intake is called POSSESSION_TAKE_S after it is over, a MINOR each`, near(t, POSSESSION_TAKE_S) && minors(w) === n, `over at ${start.toFixed(2)} s, called ${t.toFixed(2)} s later, ${minors(w)} MINOR`);
+  }
+  {
+    const old = scene({ patch: 29 });
+    const t = go(old, 0.4, 3, () => minors(old) > 0);
+    check('replay: ...where a world stamped SIM_PATCH 29 calls it inside 1.1 s, bump or not', t < 1.1 && old.penalties.over === undefined, `${t.toFixed(2)} s`);
+  }
+  for (const speed of [12, 20]) {
+    // the stick creeps up to whatever holds the speed
+    const creep = (patch?: number): World => {
+      const w = scene({ patch });
+      let u = 0;
+      while (w.robots[0].pos.x < 2 && w.time < 9) go(w, (u = clamp(u + (speed - w.robots[0].vel.x) * 0.002, 0, 1)), SIM_DT);
+      return w;
+    };
+    const now = creep();
+    const old = creep(29);
+    check(`G408 creeping: one taken 60 in at ${speed} in/s in a full robot's intake is called`, minors(now) === 1, `${minors(now)} MINOR`);
+    check(`replay: ...which a world stamped SIM_PATCH 29 never calls`, minors(old) === 0, `${minors(old)} MINOR`);
+  }
+  {
+    // already on the wall when the robot arrives
+    const e = footprintExtents(DEFAULT_SPEC);
+    const wall = (side: Side): World => {
+      const w = scene({ side, n: 0, x: FIELD_HALF - 2 * BALL_RADIUS - (side === 'front' ? e.front : e.rear) - 0.5 });
+      lay(w, FIELD_HALF - BALL_RADIUS, -30);
+      return w;
+    };
+    const held = wall('front');
+    const t = go(held, 0.5, 4, () => minors(held) > 0);
+    check('G408 wall: one held on the wall in the intake with the stick in is called after POSSESSION_WALL_S', near(t, POSSESSION_WALL_S), `${t.toFixed(2)} s`);
+    const off = wall('front');
+    go(off, 0.5, 0.6);
+    go(off, 0, 15);
+    const flat = wall('rear');
+    go(flat, 0.5, 15);
+    check('G408 wall: ...but not with hands off, nor on a flat side', minors(off) === 0 && minors(flat) === 0, `${minors(off)} hands off, ${minors(flat)} flat side`);
+  }
+  {
+    const bump = (patch?: number): World => {
+      const w = scene({ side: 'rear', patch });
+      go(w, 1, 1.2);
+      go(w, -1, 1);
+      go(w, 0, 10);
+      return w;
+    };
+    const [now, old] = [bump(), bump(29)];
+    check('G408 flat side: one pushed for 1.2 s and left draws nothing', minors(now) === 0, `${minors(now)} MINOR`);
+    check('replay: ...where a world stamped SIM_PATCH 29 bills it, and again with nothing near the robot', minors(old) === 2, `${minors(old)} MINOR`);
+    const w = scene({ side: 'rear' });
+    // (slower than POSSESSION_SHOVE_DIST in POSSESSION_SHOVE_S, so it is the time that runs out)
+    go(w, 0.33, 3, () => over(w));
+    const t = go(w, 0.33, 4, () => minors(w) > 0);
+    check('G408 flat side: ...and pushed on, it is called at POSSESSION_SHOVE_S', near(t, POSSESSION_SHOVE_S), `${t.toFixed(2)} s`);
+  }
+  {
+    const third = (patch?: number): World => {
+      const w = scene({ hopper: 2, patch });
+      go(w, 1, 1.2);
+      go(w, -1, 1);
+      w.robots[0].hopper.push('green');
+      go(w, 0, 10);
+      return w;
+    };
+    const [now, old] = [third(), third(29)];
+    check('G408: holding two, pushing one, leaving it and taking a third is three, not four', minors(now) === 0 && minors(old) > 0, `${minors(now)} MINOR, ${minors(old)} under SIM_PATCH 29`);
+  }
+  for (const stick of [0.3, 1]) {
+    const w = scene({});
+    go(w, stick, 3, () => over(w));
+    const shown = over(w);
+    go(w, stick, 0.7);
+    go(w, -1, 1);
+    go(w, 0, 10);
+    check(`G408 grace: a driver at ${stick} throttle who lets go 0.7 s after going over is not called, then or later`, shown && minors(w) === 0, `${minors(w)} MINOR`);
+  }
+  {
+    const w = scene({ n: 0 });
+    for (let i = 0; i < 18; i++) lay(w, -40 + (i * 37) % 90, -52 + (i * 23) % 44);
+    const from = w.balls.map((b) => ({ ...b.pos }));
+    go(w, 1, 4, () => w.robots[0].pos.x > 46);
+    const hit = w.balls.filter((b, i) => hyp(b.pos.x - from[i].x, b.pos.y - from[i].y) > 6).length;
+    check('G408: a full robot crossing a littered field at full speed is not called', minors(w) === 0 && hit >= 3, `${minors(w)} MINOR, ${hit} knocked about`);
+  }
+  for (const stick of [0.3, 0.5, 1]) {
+    const w = scene({ hopper: 0, n: 0, assists: { autoIntake: true, autoFire: true, aimAssist: true } });
+    for (let i = 0; i < 9; i++) lay(w, -20 + Math.floor(i / 3) * 5.1, -35.1 + (i % 3) * 5.1);
+    go(w, stick, 5, () => w.robots[0].pos.x > -18);
+    go(w, 0, 4);
+    check(`G408: an auto-intake robot noses into a pile of nine at ${stick} throttle and eats, uncalled`, minors(w) === 0 && w.robots[0].hopper.length > 0, `${minors(w)} MINOR, hopper ${w.robots[0].hopper.length}`);
+  }
+  {
+    const w = scene({ n: 0 });
+    for (let i = 0; i < 9; i++) lay(w, -34 + Math.floor(i / 3) * 5.1, -35.1 + (i % 3) * 5.1);
+    go(w, 0.5, 6);
+    check('G408: herding nine across the field with a full robot still costs 25 points or more, and a card', minors(w) >= 5 && w.match.cards?.blue.yellow === 1, `${minors(w)} MINOR, ${JSON.stringify(w.match.cards?.blue)}`);
+  }
+
+  // by hand from here: one carried along on the flank at `v`, so the count is exactly known
+  const hand = (v: number): { w: World; tick: (s: number) => void } => {
+    const w = foulWorld();
+    const r = w.robots[0];
+    r.pos = { x: -60, y: -30 };
+    r.heading = 0;
+    r.vel = { x: v, y: 0 };
+    r.hopper = ['green', 'green', 'green'];
+    const b: Artifact = { id: 900, color: 'purple', state: { kind: 'ground' }, pos: { x: -58, y: -22 }, vel: { x: v, y: 0 }, z: 0, vz: 0 };
+    w.balls = [b];
+    return {
+      w,
+      tick: (s) => {
+        for (let i = 0; i < Math.round(s * 60); i++) {
+          w.time += 1 / 60;
+          r.pos.x += v / 60;
+          b.pos.x += v / 60;
+          updatePenalties(w, 1 / 60, new Map());
+        }
+      },
+    };
+  };
+  {
+    // POSSESSION_SHOVE_DIST, by hand: the field is too short to go over and then drive it in one straight line
+    const { w, tick } = hand(60);
+    while (!over(w) && w.time < 9) tick(1 / 60);
+    const from = w.robots[0].pos.x;
+    while (minors(w) === 0 && w.time < 9) tick(1 / 60);
+    const far = w.robots[0].pos.x - from;
+    check('G408 flat side: a fast shove is called on distance', Math.abs(far - POSSESSION_SHOVE_DIST) < 4, `${far.toFixed(0)} in`);
+  }
+  {
+    const { w, tick } = hand(30);
+    while (minors(w) === 0 && w.time < 9) tick(1 / 60);
+    // the count flickers for 2.5 s: half a second at three, half a second at four
+    for (let i = 0; i < 5; i++) {
+      w.robots[0].hopper = i % 2 ? ['green', 'green', 'green'] : ['green', 'green'];
+      tick(0.5);
+    }
+    check('G408: a count that flickers inside one violation is not billed again', minors(w) === 1 && w.penalties.possessionBilled[0] === 1, `${minors(w)} MINOR`);
+    w.robots[0].hopper = ['green', 'green', 'green'];
+    tick(3);
+    check('G408: ...it is still the same one, and goes on being charged', minors(w) === 2 && w.penalties.controlInstances[0] === 1, `${minors(w)} MINOR, ${w.penalties.controlInstances[0]} instance`);
+    w.robots[0].hopper = ['green', 'green'];
+    tick(PENALTY_CLEAR + 0.1);
+    w.robots[0].hopper = ['green', 'green', 'green'];
+    tick(1);
+    const fresh = minors(w);
+    tick(POSSESSION_SHOVE_S - 0.8);
+    check('G408: a full second within the limit ends it, and the next has its own time to let go', fresh === 2 && minors(w) === 3, `${fresh} then ${minors(w)} MINOR`);
+  }
+  {
+    // the break: what was billed stays billed though the herd is re-established inside the clear window
+    const { w, tick } = hand(60);
+    while (minors(w) === 0 && w.time < 9) tick(1 / 60);
+    w.match.phase = 'transition';
+    tick(1);
+    w.match.phase = 'teleop';
+    tick(1.5);
+    check('BREAK: an over-possession billed at the AUTO buzzer is not billed again when TELEOP starts', minors(w) === 1, `${minors(w)} MINOR`);
+  }
 }
 
 // ---- THE AUTO-TO-TELEOP BREAK: billed once, and a count starts over (`holdEpisodes`, `SIM_PATCH` 30) ----
@@ -13988,8 +14200,9 @@ function pinScene(
 //     in; counting it charges the same limit twice.
 // A velocity test was tried first and is WRONG — see the note in penalties.ts. Measured:
 // this scenario drew 5 MINORs before, 0 after.
-{
+for (const patch of [undefined, 29]) {
   const w = mkWorld('match', 'blue', 31);
+  if (patch !== undefined) stampReplayRules(w, [], patch);
   startMatch(w);
   w.balls.length = 0;
   const cy = FIELD_HALF - BALL_RADIUS; // clump jammed on the far wall
@@ -14030,7 +14243,9 @@ function pinScene(
   );
   check('...and it actually intaked (the test is not vacuous)', r.hopper.length > 0, `hopper=${r.hopper.length}`);
   /**
-   * ...AND STAYING THERE IS NOT A SECOND VIOLATION. AN ARRIVAL IS NOT A JOURNEY.
+   * ...AND STAYING THERE, FULL, WITH THE STICK IN, IS ONE from `SIM_PATCH` 30 (Baron's ruling, 2026-12-30): what is in
+   * the intake and held on the wall for POSSESSION_WALL_S is controlled. Before it, AN ARRIVAL WAS NOT A JOURNEY, and the
+   * replay half of this check still holds that:
    *
    * This check used to assert the opposite — that leaning on the pile "keeps costing" — which
    * came from the invented TRAPPING branch, and it is the behaviour that was reported as wrong:
@@ -14052,8 +14267,10 @@ function pinScene(
   run(w, cmd({ driveY: 1, intake: true }), 6.5);
   const holding = w.match.fouls.blue.minor - before - acquiring - arrival;
   check(
-    '...and leaning on it afterwards does NOT keep costing (an arrival is not a journey)',
-    holding === 0 && arrival <= 1,
+    patch === undefined
+      ? '...but a FULL robot holding the rest on the wall in its intake is called, and not before POSSESSION_WALL_S'
+      : '...and under SIM_PATCH 29 leaning on it afterwards does NOT keep costing (an arrival is not a journey)',
+    patch === undefined ? holding > 0 && arrival === 0 : holding === 0 && arrival <= 1,
     `${arrival} MINOR for the arrival's scatter, then ${holding} further over 6.5s of holding the same pile on the wall`,
   );
 }
@@ -14229,8 +14446,12 @@ function pinScene(
     /** how far OFF the wall the row starts, i.e. how much ground the robot can actually take it
      *  over before the perimeter stops it. 0 is the row already resting there. */
     gap = 0,
+    /** the robot meets the row with its flat back, not its intake */
+    rear = false,
+    patch?: number,
   ) => {
     const w = mkWorld('match', 'blue', 42);
+    if (patch !== undefined) stampReplayRules(w, [], patch);
     startMatch(w);
     w.match.phase = 'teleop';
     const r = w.robots[0];
@@ -14250,36 +14471,45 @@ function pinScene(
       k++;
     }
     r.pos = { x: 0, y: rowY - 16 };
-    r.heading = Math.PI / 2;
+    r.heading = rear ? -Math.PI / 2 : Math.PI / 2;
     r.fieldCentric = false;
     for (let i = 0; i < Math.round(secs / SIM_DT); i++) {
-      step(w, SIM_DT, new Map([[0, cmd({ driveY: gain, intake })]]));
+      step(w, SIM_DT, new Map([[0, cmd({ driveY: rear ? -gain : gain, intake })]]));
     }
     return w.match.fouls.blue.minor;
   };
+  /**
+   * From `SIM_PATCH` 30 that is still the whole of it for a flat side, and for an intake for the first POSSESSION_WALL_S.
+   * Staying longer, full, with the stick in and them in the intake, is holding them there (Baron's ruling, 2026-12-30).
+   */
+  const full: ArtifactColor[] = ['green', 'green', 'green'];
+  const five = [wallRow(5, full, false, 1.8), wallRow(5, full, false, 8), wallRow(5, full, false, 20, 1, 0, false, 29)];
   check(
-    'driving into FIVE artifacts already resting on the wall is not control (no G408)',
-    wallRow(5, ['green', 'green', 'green'], false, 8) === 0,
-    `blueMinor=${wallRow(5, ['green', 'green', 'green'], false, 8)}`,
+    'driving into FIVE artifacts already resting on the wall is not control (no G408), until they are held there in the intake',
+    five[0] === 0 && five[1] > 0,
+    `blueMinor=${five[0]} at 1.8 s, ${five[1]} at 8 s`,
   );
+  check('replay: ...and under SIM_PATCH 29 leaning on them for twenty seconds never is', five[2] === 0, `blueMinor=${five[2]}`);
+  const flat = wallRow(5, full, false, 20, 1, 0, true);
   check(
-    '...nor leaning on them for twenty seconds — the robot took them nowhere',
-    wallRow(5, ['green', 'green', 'green'], false, 20) === 0,
-    `blueMinor=${wallRow(5, ['green', 'green', 'green'], false, 20)}`,
+    '...nor leaning on them with a flat side for twenty seconds — the robot took them nowhere',
+    flat === 0,
+    `blueMinor=${flat}`,
   );
+  const deep = [wallRow(9, full, true, 2, 0.5), wallRow(9, full, true, 10, 0.5, 0, false, 29)];
   check(
     '...nor nosing DEEP into a nine-row at the wall with the intake held',
-    wallRow(9, ['green', 'green', 'green'], true, 10, 0.5) === 0,
-    `blueMinor=${wallRow(9, ['green', 'green', 'green'], true, 10, 0.5)}`,
+    deep[0] === 0 && deep[1] === 0,
+    `blueMinor=${deep[0]} in 2 s, ${deep[1]} in 10 s under SIM_PATCH 29`,
   );
   /**
-   * ...BUT THE LINE IS DISPLACEMENT, NOT INTENT, and this is the other side of it. The SAME ram,
-   * at the SAME full throttle, against the SAME nine-row: the only thing that differs is whether
-   * the row has anywhere to go. Flush on the wall it does not — the check above stands at full
-   * throttle too — and 48in out it does, so the ram drives it the whole way and costs 3 MINORs.
-   * (48, not 32: a rammed row now reads its HONEST velocity, zero once it reaches the wall, so
-   * the confirm window has to elapse on the way there — measured, 0 MINORs at 32in, 3 at 48,
-   * 6 at 64. The old 32 counted the artifacts' phantom jitter against the wall as carry.)
+   * ...BUT THE LINE IS DISPLACEMENT, NOT INTENT, and this is the other side of it. The SAME push,
+   * at the SAME throttle, against the SAME nine-row: the only thing that differs is whether
+   * the row has anywhere to go. Flush on the wall it does not, and 110in out it does, so the push
+   * drives it the whole way and costs 3 MINORs. Both are with the flat back, so that holding the row
+   * in an intake is not what is billed. (It was a full-throttle ram from 48in, until `SIM_PATCH` 30
+   * gave a push on a flat side POSSESSION_SHOVE_S or POSSESSION_SHOVE_DIST: from 110in, 3 MINORs at
+   * 0.25 throttle and none from 0.35 up, where the wall ends the push with the time not quite spent.)
    *
    * ⚠️ THE VARIABLE USED TO BE THE THROTTLE, and it cannot be any more. A row wedged between a
    * bumper and the perimeter is barely displaceable now: measured, a full-throttle ram moves it
@@ -14288,15 +14518,15 @@ function pinScene(
    * not the herd. Since the artifacts genuinely go nowhere, no foul is the rule working: G408's
    * own bulldozing carve-out, and the same verdict as the three checks above it.
    */
-  const ramAtWall = wallRow(9, ['green', 'green', 'green'], true, 10, 1);
-  const ramWithRoom = wallRow(9, ['green', 'green', 'green'], true, 10, 1, 48);
+  const ramAtWall = wallRow(9, full, false, 10, 0.25, 0, true);
+  const ramWithRoom = wallRow(9, full, false, 10, 0.25, 110, true);
   check(
-    '...but RAMMING a nine-row at full throttle, scattering it, does foul',
+    '...but pushing a nine-row up the floor into it does foul',
     ramWithRoom > 0,
-    `blueMinor=${ramWithRoom} for a row driven 32in into the wall`,
+    `blueMinor=${ramWithRoom} for a row driven 110in into the wall`,
   );
   check(
-    '...while the identical ram of a row ALREADY on the wall still does not — it goes nowhere',
+    '...while the identical push on a row ALREADY on the wall still does not — it goes nowhere',
     ramAtWall === 0,
     `blueMinor=${ramAtWall}`,
   );
@@ -14520,8 +14750,9 @@ function pinScene(
   };
   const push = () => cmd({ driveY: 1, intake: true });
   {
-    const lean = (n: number, secs: number) => {
+    const lean = (n: number, secs: number, rear = false, patch?: number) => {
       const w = mkWorld('match', 'blue', 42);
+      if (patch !== undefined) stampReplayRules(w, [], patch);
       startMatch(w);
       w.match.phase = 'teleop';
       const r = w.robots[0];
@@ -14536,22 +14767,28 @@ function pinScene(
       }
       // already flush against them, pushing into the wall — no approach, no journey
       r.pos = { x: 0, y: FIELD_HALF - BALL_RADIUS - 13 };
-      r.heading = Math.PI / 2;
+      r.heading = rear ? -Math.PI / 2 : Math.PI / 2;
       r.fieldCentric = false;
       const early = Math.round(2 / SIM_DT);
-      for (let i = 0; i < Math.round(secs / SIM_DT); i++) step(w, SIM_DT, new Map([[0, cmd({ driveY: 1 })]]));
+      for (let i = 0; i < Math.round(secs / SIM_DT); i++) step(w, SIM_DT, new Map([[0, cmd({ driveY: rear ? -1 : 1 })]]));
       void early;
       return w.match.fouls.blue.minor;
     };
     check(
-      'pushing forward against TWO artifacts on the wall with a full hopper draws nothing',
-      lean(2, 15) === 0,
-      `blueMinor=${lean(2, 15)} over 15s`,
+      'pushing forward against TWO artifacts on the wall with a full hopper draws nothing on a flat side',
+      lean(2, 30, true) === 0,
+      `blueMinor=${lean(2, 30, true)} over 30s`,
+    );
+    // Baron's ruling, 2026-12-30: in the intake it is holding them, once it has gone on for POSSESSION_WALL_S
+    check(
+      '...and in the intake it draws nothing until POSSESSION_WALL_S, then a MINOR for each',
+      lean(2, POSSESSION_WALL_S - 0.1) === 0 && lean(2, POSSESSION_WALL_S + 0.5) === 2,
+      `blueMinor=${lean(2, POSSESSION_WALL_S - 0.1)} then ${lean(2, POSSESSION_WALL_S + 0.5)}`,
     );
     check(
-      '...and it does not start costing if you simply stay longer',
-      lean(2, 30) === 0,
-      `blueMinor=${lean(2, 30)} over 30s`,
+      'replay: ...which a world stamped SIM_PATCH 29 never bills, however long it lasts',
+      lean(2, 30, false, 29) === 0,
+      `blueMinor=${lean(2, 30, false, 29)} over 30s`,
     );
   }
 
@@ -14599,14 +14836,14 @@ function pinScene(
         id: 900 + i,
         color: 'purple',
         state: { kind: 'ground' },
-        pos: { x: -6 + (i % 3) * 5.2, y: -10 + Math.floor(i / 3) * 5.0 }, // open floor
+        pos: { x: -6 + (i % 3) * 5.2, y: -40 + Math.floor(i / 3) * 5.0 }, // open floor, with POSSESSION_TAKE_S of room
         vel: { x: 0, y: 0 },
         z: 0,
         vz: 0,
       });
     }
     const r = w.robots[0];
-    r.pos = { x: 0, y: -22 };
+    r.pos = { x: 0, y: -52 };
     r.heading = Math.PI / 2; // facing the pile, driving into it
     r.fieldCentric = false;
     r.hopper = ['green', 'green', 'green']; // FULL — it cannot acquire anything
@@ -14778,10 +15015,10 @@ function pinScene(
         updatePenalties(w, 1 / 60, new Map());
       }
     };
-    run1(2, 0);
+    run1(4, 0);
     const atFour = w.match.fouls.blue.minor;
     for (let i = 1; i < 4; i++) add1(9950 + i, 2 + i * (BALL_RADIUS * 2)); // now 7: 4 over
-    run1(2, 2);
+    run1(2, 4);
     check(
       'growing the pile inside a held violation tops the tariff up (not billed once)',
       atFour >= 1 && w.match.fouls.blue.minor > atFour,
@@ -14794,8 +15031,9 @@ function pinScene(
   // absolute-velocity model, which is why they are pinned.
   {
     /** a robot over the limit, holding `n` artifacts in station relative to itself */
-    const hoard = (n: number, setup: (r: World['robots'][number]) => void, secs = 4): World => {
+    const hoard = (n: number, setup: (r: World['robots'][number]) => void, secs = 4, patch?: number): World => {
       const w = foulWorld();
+      if (patch !== undefined) stampReplayRules(w, [], patch);
       const r = w.robots[0];
       r.pos = { x: 0, y: -8 };
       r.heading = 0;
@@ -14883,20 +15121,23 @@ function pinScene(
      * TRAPPING rule that reached the same place by asking whether the FIELD was holding the
      * artifacts, which fouled a robot for merely standing near a wall.
      */
-    const heldOn = hoard(4, (r) => { r.vel = { x: POSSESSION_HERD_SPEED + 5, y: 0 }; });
-    const before = heldOn.match.fouls.blue.minor;
-    heldOn.robots[0].vel = { x: 0, y: 0 };
-    heldOn.robots[0].angVel = 0;
-    for (const b of heldOn.balls) if (b.state.kind === 'ground') b.vel = { x: 0, y: 0 };
-    for (let i = 0; i < Math.round(POSSESSION_REBILL_S * 2 * 60); i++) {
-      heldOn.time = 10 + i / 60;
-      updatePenalties(heldOn, 1 / 60, new Map());
+// From `SIM_PATCH` 30 a robot that has stopped has let go (Baron's ruling, 2026-12-30): the time counts only while it goes.
+    for (const patch of [undefined, 29]) {
+      const heldOn = hoard(4, (r) => { r.vel = { x: POSSESSION_HERD_SPEED + 5, y: 0 }; }, 4, patch);
+      const before = heldOn.match.fouls.blue.minor;
+      heldOn.robots[0].vel = { x: 0, y: 0 };
+      heldOn.robots[0].angVel = 0;
+      for (const b of heldOn.balls) if (b.state.kind === 'ground') b.vel = { x: 0, y: 0 };
+      for (let i = 0; i < Math.round(POSSESSION_REBILL_S * 2 * 60); i++) {
+        heldOn.time = 10 + i / 60;
+        updatePenalties(heldOn, 1 / 60, new Map());
+      }
+      check(
+        patch === undefined ? 'a pile HERDED and called is not billed again once the robot stops with it' : 'replay: ...where under SIM_PATCH 29 it stayed controlled while stationary (the latch)',
+        before > 0 && heldOn.match.fouls.blue.minor > before === (patch !== undefined),
+        `${before} MINORs while pushing -> ${heldOn.match.fouls.blue.minor} after holding still`,
+      );
     }
-    check(
-      'a pile HERDED and then held while stationary stays controlled (the latch)',
-      before > 0 && heldOn.match.fouls.blue.minor > before,
-      `${before} MINORs while pushing -> ${heldOn.match.fouls.blue.minor} after holding still`,
-    );
 
     /**
      * CLAUSE B NAMES THE GEOMETRY: herding is done "with a FLAT OR CONCAVE FACE of the ROBOT".
@@ -15027,7 +15268,7 @@ function pinScene(
       for (let i = 0; i < 5; i++) {
         w2.balls.push({ id: 9950 + i, color: 'purple', state: { kind: 'ground' }, pos: { x: 32.9 + i * 5.1, y: r2.pos.y }, vel: { x: 20, y: 0 }, z: 0, vz: 0 });
       }
-      for (let i = 0; i < 120; i++) { w2.time = i / 60; updatePenalties(w2, 1 / 60, new Map()); }
+      for (let i = 0; i < 180; i++) { w2.time = i / 60; updatePenalties(w2, 1 / 60, new Map()); }
       return w2.match.fouls.blue.minor;
     })();
     check(
@@ -38517,9 +38758,9 @@ function impPlayCheck(g: GameId): void {
 // `SIM_PATCH` 27, no gate: the scene's double turret does not fit 18 in turned, so it starts facing ahead. With that one
 // line taken out (`bbStartsAimed` in `spawn.ts`) every old pin comes back.
 const L2_MECH_PINS: Record<string, string> = {
-  // `decode` and `biobuzz` re-recorded 2026-12-30 for `SIM_PATCH` 30 (when an over-possession is one): the worldHash halves,
-  // the physics, are unchanged. The patch-29 runs must still be `L2_MECH_PINS_PATCH29`.
-  decode: 'held=3611 2049313317:1724586877 2788731338:281717523 1577943677:841646834',
+  // `decode` and `biobuzz` re-recorded 2026-12-30 for `SIM_PATCH` 30 (when an over-possession is one): the physics is
+  // unchanged. `biobuzz`'s worldHash halves show it; `decode`'s moved too, because they include the score. The patch-29 runs must still be `L2_MECH_PINS_PATCH29`.
+  decode: 'held=3611 2430428444:3801413521 4058774007:1473459109 2817596130:3896282361',
   chain: 'held=2913 280568408:432347152 3067491810:3978456955 2730570165:2501872899',
   // both re-recorded 2026-12-28 for `SIM_PATCH` 23, no gate: 2D starts folded, and the 3D scene's ramp tap in its first
   // four ticks is kept (with that tap taken out, the 3D run is bit-identical to the code before)
@@ -43022,9 +43263,13 @@ const IMP_REVIEW_HULLS: Record<string, ImportedRobot> = {
  * a fixed launcher, a fixed hood or a setpoint wheel runs exactly the code it always did; these are
  * the proof. Never re-record one to make a fixed-shooter change pass.
  */
-const FX_PINS: Record<'teleop' | 'auto', string> = {
-  teleop: 'fired=10 1820613857:1576364050 1451436679:823477921 1378729317:1398275420',
-  auto: 'fired=8 431843382:2910236645 1945519580:504647061 861924408:79712380',
+// Both re-recorded 2026-12-30 for `SIM_PATCH` 30 (when an over-possession is one, so the foul points in the worldHash
+// too). Stamped 29 each still lands on the pin it had.
+const FX_PINS: Record<'teleop' | 'teleop @ patch 29' | 'auto' | 'auto @ patch 29', string> = {
+  teleop: 'fired=10 1000575407:2047327238 973562454:1216983768 381087064:981874031',
+  'teleop @ patch 29': 'fired=10 1820613857:1576364050 1451436679:823477921 1378729317:1398275420',
+  auto: 'fired=8 3464808430:341258262 651313304:2742060852 2252794951:4061176389',
+  'auto @ patch 29': 'fired=8 431843382:2910236645 1945519580:504647061 861924408:79712380',
 };
 function fxPinCmd(w: World, i: number, tick: number): RobotCommand {
   const r = w.robots[i];
@@ -43054,7 +43299,7 @@ function fxPinCmd(w: World, i: number, tick: number): RobotCommand {
     fire: r.hopper.length > 0 && tick % 40 < 25,
   };
 }
-function fxPinRun(phase: 'auto' | 'teleop'): string {
+function fxPinRun(phase: 'auto' | 'teleop', patch?: number): string {
   const specs = [ROBOT_PRESETS[0], ROBOT_PRESETS[1], ROBOT_PRESETS[3], ROBOT_PRESETS[4]];
   const w = createWorld(
     'match',
@@ -43067,6 +43312,7 @@ function fxPinRun(phase: 'auto' | 'teleop'): string {
       startIndex: Math.floor(i / 2),
     })),
   );
+  if (patch !== undefined) stampReplayRules(w, [], patch);
   w.match.phase = phase;
   w.match.phaseTimeLeft = phase === 'auto' ? 30 : 90;
   const out: string[] = [];
@@ -43076,17 +43322,21 @@ function fxPinRun(phase: 'auto' | 'teleop'): string {
     for (let i = 0; i < w.robots.length; i++) cmds.set(w.robots[i].id, fxPinCmd(w, i, t));
     step(w, 1 / 60, cmds);
     for (const r of w.robots) if (r.lastFireAt === w.time) fired++;
-    if ((t + 1) % 300 === 0) out.push(`${worldHash(w)}:${impFnv(JSON.stringify(w))}`);
+    if ((t + 1) % 300 === 0) out.push(`${worldHash(w)}:${impFnv(JSON.stringify(patch === undefined ? w : unlabelled(w)))}`);
   }
   return `fired=${fired} ${out.join(' ')}`;
 }
 {
   const got = fxPinRun('teleop');
   check('fixed shooter: DECODE turret builds step byte-identically through intake / auto fire / fire — teleop (worldHash + whole-world JSON, 900 ticks)', got === FX_PINS.teleop, got);
+  const old29 = fxPinRun('teleop', 29);
+  check('fixed shooter: ...and under SIM_PATCH 29 (G408 a second in) it lands on the pin it had before patch 30', old29 === FX_PINS['teleop @ patch 29'], old29);
 }
 {
   const got = fxPinRun('auto');
   check('fixed shooter: …and through AUTO', got === FX_PINS.auto, got);
+  const old29 = fxPinRun('auto', 29);
+  check('fixed shooter: ...and under SIM_PATCH 29 the AUTO run lands on the pin it had before patch 30', old29 === FX_PINS['auto @ patch 29'], old29);
 }
 
 /** the DECODE kit robot on the kit's own hood and wheel: the numbers its card carried until 2026-12-25 */

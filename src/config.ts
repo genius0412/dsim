@@ -413,7 +413,8 @@ export const SIM_VERSION = 7;
  *  30  BIOBUZZ and DECODE fouls, one release in parts; what each part changes is listed here. 2026-12-30, `alpha`.
  *      · OVER-POSSESSION: a loose artifact stops counting `POSSESSION_BRIDGE_S` after the robot leaves it, both games.
  *        BIOBUZZ G407 gives a driver time to let one go (`overGrace`), one hold draws one MAJOR at most, and an
- *        unbroken hold is a new instance every `BB_CONTROL_AGAIN_S`.
+ *        unbroken hold is a new instance every `BB_CONTROL_AGAIN_S`. DECODE G408 gives the same time, at the same price
+ *        as before, and one violation lasts until the robot has been within the limit for `PENALTY_CLEAR`.
  *      · THE AUTO-TO-TELEOP BREAK, both games: a foul already billed at the buzzer is not billed again for the same
  *        contact, and a count still running at the buzzer starts over (`holdEpisodes`).
  *
@@ -712,7 +713,8 @@ export const POSSESSION_CARRY_DIST = 5; // in — one artifact diameter, carried
  * shuffle within the pile, not to travel across it.
  */
 export const POSSESSION_DRIFT = 8; // in, in the ROBOT frame, from where the hold began
-/** grace before over-possession is fouled — seconds of control that have to ACCUMULATE, on
+/** (BEFORE `SIM_PATCH` 30 ONLY: from there `overGrace` and the three times below decide.)
+ * grace before over-possession is fouled — seconds of control that have to ACCUMULATE, on
  * TOP of the per-artifact POSSESSION_CONFIRM.
  *
  * The rule is meant to catch a robot taking a load around the field, not the ordinary
@@ -818,8 +820,9 @@ export const POSSESSION_REBILL_S = 3;
  * clock is LEAKY rather than resetting, those repeated touches add up on the artifacts
  * themselves. Identity is the signal — which artifacts, not how many.
  *
- * TOTAL TIME-TO-FOUL IS WHAT MATTERS, and it is this plus POSSESSION_GRACE plus however long
- * POSSESSION_CARRY_DIST takes to cover. Reported as "I still almost never get penalties" while
+ * TOTAL TIME-TO-FOUL IS WHAT MATTERS, and it is this plus however long POSSESSION_CARRY_DIST takes to
+ * cover, plus the time a driver has to let one go (POSSESSION_TAKE_S and the others; POSSESSION_GRACE
+ * before `SIM_PATCH` 30, which is what the rest of this paragraph measured). Reported as "I still almost never get penalties" while
  * pushing about ten artifacts around — and measured, that push DID foul, but not until 1.43 s
  * of UNINTERRUPTED herding, which real driving (nudge, turn, adjust) rarely sustains. Trimmed
  * 0.65 -> 0.45 alongside GRACE 0.4 -> 0.2, taking the whole pipeline to 1.05 s with every
