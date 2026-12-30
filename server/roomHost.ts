@@ -89,7 +89,7 @@ export interface RoomHandle {
   hideSpectator(id: string): void;
   /** a watcher's token verified: its look-serve window moves to its account (`Room.rekeyWatcher`) */
   rekeyWatcher(id: string, key: number): void;
-  detach(id: string, conn?: number, clean?: boolean): void;
+  detach(id: string, conn?: number, clean?: boolean, dropped?: boolean): void;
   reattach(
     id: string,
     send: (m: ServerMsg) => void,
@@ -99,6 +99,8 @@ export interface RoomHandle {
     trusted?: boolean,
     /** the returning socket's capabilities, which replace the seat's (see `Room.reattach`) */
     caps?: string[],
+    /** the returning client is on the lobby screen (`rejoin.lobby`) */
+    lobby?: boolean,
   ): number | null | Promise<number | null>;
   /** `conn`: the socket this arrived on; a socket a reconnect has replaced no longer speaks for the seat */
   onMessage(id: string, msg: ClientMsg, conn?: number): void;
@@ -470,10 +472,10 @@ export class RemoteRoom implements RoomHandle {
     this.pool.post(this.slot, { k: 'rekey', rid: this.rid, id, key: key >>> 0 });
   }
 
-  detach(id: string, conn?: number, clean = false): void {
+  detach(id: string, conn?: number, clean = false, dropped = false): void {
     // `conn` is this socket's key once it attached here, 0 before
     const sock = conn ?? 0;
-    this.pool.post(this.slot, { k: 'detach', rid: this.rid, id, sock, clean });
+    this.pool.post(this.slot, { k: 'detach', rid: this.rid, id, sock, clean, dropped });
     if (sock && this.attached.delete(sock)) this.maybeDispose();
   }
 
@@ -485,13 +487,14 @@ export class RemoteRoom implements RoomHandle {
     token?: string,
     trusted = false,
     caps?: string[],
+    lobby?: boolean,
   ): Promise<number | null> {
     // the worker rebuilds all three senders around the socket key, so only `send` is needed
     // here, to find that key
     const sock = sockFor(send);
     // a returning build without the import capability counts as one until the worker has it
     const seq = this.populate('reattach', undefined, undefined, caps ? { nocap: !hasImportCap(caps), nosbx: !hasSandboxCap(caps) } : undefined);
-    return this.request<boolean>((call) => ({ k: 'reattach', rid: this.rid, seq, call, id, sock, token, trusted, caps })).then(
+    return this.request<boolean>((call) => ({ k: 'reattach', rid: this.rid, seq, call, id, sock, token, trusted, caps, lobby })).then(
       (ok) => {
         if (!ok) return null;
         this.attached.add(sock);

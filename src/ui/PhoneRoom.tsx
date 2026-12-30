@@ -3,7 +3,7 @@ import type { Alliance } from '../types';
 import { ROOM_REACTIONS, type LobbyPlayer, type RoomSettings } from '../net/protocol';
 import { isImportedSpec } from '../net/imported';
 import { BadgeMarks } from './BadgeMark';
-import { HostPanel, SetupDrawer, type RoomScreenProps } from './RoomScreen';
+import { BanDialog, HostPanel, SetupDrawer, type RoomScreenProps } from './RoomScreen';
 import { SupporterBadge } from './SupporterBadge';
 import { botLabel } from './SoloSetup';
 import { canTakeSeat, seatMap, watchBlocked } from './lobbyRules';
@@ -52,6 +52,8 @@ const roomShape = (s: RoomSettings | undefined, capacity: number): [string, stri
 export function PhoneRoom(props: RoomScreenProps) {
   const { players, settings, capacity, pending, myId, spectating, bar, bots } = props;
   /** what the open sheet is about: a seat's holder, an open side, or one of the panel's buttons */
+  /** the player a ban is being asked about */
+  const [banning, setBanning] = useState<LobbyPlayer | null>(null);
   const [sheet, setSheet] = useState<{ id: string } | { open: Alliance } | 'settings' | 'react' | 'watch' | null>(null);
   const close = (): void => setSheet(null);
   const act = (f: () => void) => (): void => {
@@ -88,6 +90,10 @@ export function PhoneRoom(props: RoomScreenProps) {
     } else if (props.isHost && props.canMove(p)) {
       add('move', `Move to ${to}`, () => props.onMove(p.clientId, to), isFull(to));
     }
+    if (props.onKick && !mine && !p.bot) {
+      add('kick', `Kick ${p.name}`, () => props.onKick?.(p.clientId, false));
+      add('ban', `Ban ${p.name}`, () => setBanning(p));
+    }
     if (p.bot && bots) {
       if (bots.onSetup) add('bot', 'Bot setup', () => bots.onSetup?.(p.clientId));
       else
@@ -118,7 +124,7 @@ export function PhoneRoom(props: RoomScreenProps) {
           <SupporterBadge supporter={p.supporter} role={p.role} />
           <BadgeMarks badges={p.badges} />
           {p.clientId === props.hostId && <span className="host">Host</span>}
-          <span className={p.ready ? 'st on' : 'st'}>{p.ready3d === false ? 'Loading' : p.ready ? 'Ready' : 'Not ready'}</span>
+          <span className={p.ready ? 'st on' : 'st'}>{p.away ? 'Reconnecting' : p.ready3d === false ? 'Loading' : p.ready ? 'Ready' : 'Not ready'}</span>
         </span>
         <span className="ph-seat-sub">
           <span>{[p.bot ? null : p.spec.name, props.startLabel(p)].filter(Boolean).join(' · ')}</span>
@@ -318,6 +324,7 @@ export function PhoneRoom(props: RoomScreenProps) {
           </ul>
         </PhoneSheet>
       )}
+      {banning && <BanDialog player={banning} onBan={() => props.onKick?.(banning.clientId, true)} onClose={() => setBanning(null)} />}
       {props.drawerOpen && (
         <SetupDrawer title={props.drawerTitle} onClose={props.onCloseDrawer}>
           {props.drawer}

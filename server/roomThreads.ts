@@ -45,9 +45,9 @@ export type Op =
   /** a watcher's token verified: its serve window is its account's (`Room.rekeyWatcher`) */
   | { k: 'rekey'; rid: number; id: string; key: number }
   /** `sock` 0 = this socket never attached (the socket thread's `conn` was still 0) */
-  | { k: 'detach'; rid: number; id: string; sock: number; clean: boolean }
+  | { k: 'detach'; rid: number; id: string; sock: number; clean: boolean; dropped: boolean }
   /** `caps`: the returning socket's, which replace the seat's (`Room.reattach`); absent keeps them */
-  | { k: 'reattach'; rid: number; seq: number; call: number; id: string; sock: number; token?: string; trusted: boolean; caps?: string[] }
+  | { k: 'reattach'; rid: number; seq: number; call: number; id: string; sock: number; token?: string; trusted: boolean; caps?: string[]; lobby?: boolean }
   /** `sock`: the socket key the message arrived on, so a REPLACED socket is dropped (`Room.onMessage`'s `conn`) */
   | { k: 'msg'; rid: number; id: string; msg: ClientMsg; sock?: number }
   | { k: 'closeIdle'; rid: number; message: string }

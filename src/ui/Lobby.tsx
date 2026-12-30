@@ -34,7 +34,7 @@ import { RoomScreen, type RoomBots, type RoomHostPanel } from './RoomScreen';
 import { PhoneRoom } from './PhoneRoom';
 import { useIsPhone } from './device';
 import { ConsoleHead } from './ConsoleHead';
-import { roomLinkUrl, roomScreenGone, showRoomAddress } from './roomLink';
+import { roomLinkUrl, roomScreenGone, showRoomAddress, dropRoomAddress } from './roomLink';
 import { madeByMyJoin } from './roomLinkRules';
 import { useEscape } from './useEscape';
 import { DISCORD_REGION } from '../net/discordActivity';
@@ -181,6 +181,9 @@ const IN_PROGRESS_RETRY_S = 10;
 /** debounce on writing the Discord identity back to `settings.spec` (see the effect) */
 const IDENTITY_SAVE_MS = 500;
 /** the one line every connecting screen says while the transport retries */
+/** the room bar while the connection is down. The server holds a lobby seat for 45 s. */
+const RECONNECTING =
+  'Connection lost. Reconnecting… Changes you make are kept. If this takes over a minute, join again with the code.';
 const STILL_CONNECTING = 'Still connecting to the game server. It keeps trying for about a minute.';
 /** how long a reaction bubble stays on its sender's card */
 const REACTION_MS = 3000;
@@ -316,6 +319,8 @@ export function Lobby({
   /** the connect is slow enough to need saying so: `SLOW_CONNECT_MS`, or the transport
    *  telling us it dropped and is retrying. */
   const [slowConnect, setSlowConnect] = useState(false);
+  /** this room's host may kick and ban (`roster.kick`) */
+  const [mayKick, setMayKick] = useState(false);
   /**
    * THE ROOM'S PHYSICS IS NOT A CHOICE ANY MORE (owner ruling, 2026-09-18).
    *
@@ -643,6 +648,24 @@ export function Lobby({
   // Escape before this one (`RoomScreen`'s `SetupDrawer`, `useEscape`'s stack).
   useEscape(building ? () => setBuilding(false) : onCancel);
 
+  // THE DEVICE LOST ITS NETWORK. The browser can leave the socket "open" for most of a minute after
+  // that, so the room would look normal; the empty patch asks for a roster, which clears the notice.
+  useEffect(() => {
+    if (phase !== 'room' || lanActive()) return;
+    const down = (): void => setSlowConnect(true);
+    const up = (): void => {
+      if (lobbyRef.current?.transport.isOpen === false) return; // it is redialling and says so itself
+      if (spectatingRef.current) setSlowConnect(false);
+      else lobbyRef.current?.update({});
+    };
+    window.addEventListener('offline', down);
+    window.addEventListener('online', up);
+    return () => {
+      window.removeEventListener('offline', down);
+      window.removeEventListener('online', up);
+    };
+  }, [phase]);
+
   // The other half of the connecting signal: the FIRST attempt neither drops nor opens for
   // a while (a cold Fly machine, a suspended iframe waking up), and `onDown` above fires
   // only once the attempt has actually failed.
@@ -715,7 +738,8 @@ export function Lobby({
    * landed when the roster shows it; an in-socket move that has not landed waits for its own answer
    * (its refusal is an `error`), and a side change by `update` is given until `sideTimerRef` fires.
    */
-  function applyRoster(list: LobbyPlayer[], host: string, set: RoomSettings | undefined, ws: RoomWatcher[] | undefined, myClientId: string): void {
+  function applyRoster(list: LobbyPlayer[], host: string, set: RoomSettings | undefined, ws: RoomWatcher[] | undefined, myClientId: string, kick = false): void {
+    setMayKick(kick);
     setRoomSet(set);
     setPlayers(list);
     setHostId(host);
@@ -1016,11 +1040,11 @@ export function Lobby({
       setErrorCode('no_room');
       setPhase('error');
     };
-    lobby.on('roster', (list, host, set, ws) => {
+    lobby.on('roster', (list, host, set, ws, kick) => {
       if (lobbyRef.current !== lobby) return;
       if (find && phaseRef.current === 'connecting' && madeByMyJoin(list, host, ws?.length ?? 0, lobby.clientId)) return nobodyThere();
       seatTryRef.current = false; // whatever was asked for has been answered
-      applyRoster(list, host, set, ws, lobby.clientId);
+      applyRoster(list, host, set, ws, lobby.clientId, kick);
       setSlowConnect(false); // whatever it was, we are talking to the room again
       setError(''); // an in-room refusal (see 'error') is answered by the room moving on
       setPhase((p) => (p === 'connecting' ? 'room' : p));
@@ -1061,6 +1085,24 @@ export function Lobby({
     });
     lobby.on('error', (msg, code) => {
       if (lobbyRef.current !== lobby) return; // the last word of a socket this screen already left
+      // THE HOST PUT US OUT. The socket goes too, so nothing reconnects by itself: coming back after a
+      // kick is the player's own press.
+      if (code === 'kicked' || code === 'banned') {
+        lobby.dispose();
+        dropRoomAddress(); // nor does a reload
+        movingRef.current = null;
+        seatTryRef.current = false;
+        spectatingRef.current = false;
+        setSpectating(false);
+        setPending(null);
+        setSetupOpen(false);
+        setSetupBot(null);
+        setSlowConnect(false);
+        setError(msg);
+        setErrorCode(code);
+        setPhase('error');
+        return;
+      }
       /*
        * AN IN-SOCKET SEAT MOVE (`'rooms3'`) THE ROOM REFUSED. The server asks the refusing door's
        * cap before giving up the old role, so usually nothing changed; when it had (somebody took
@@ -1261,7 +1303,7 @@ export function Lobby({
     setPhase('room');
     setMyId(resume.clientId);
     // the roster the room sent with the recycle landed on the match's session; draw it now
-    if (resume.roster) applyRoster(resume.roster.players, resume.roster.hostId, resume.roster.settings, resume.roster.watchers, resume.clientId);
+    if (resume.roster) applyRoster(resume.roster.players, resume.roster.hostId, resume.roster.settings, resume.roster.watchers, resume.clientId, resume.roster.kick);
     const lobby = wire(resume.transport, resume.code);
     if (resume.spectator) {
       // A WATCHER COMES BACK AS A WATCHER. It used to be handed the driver's resume: no side
@@ -1394,7 +1436,8 @@ export function Lobby({
     sideTimerRef.current = window.setTimeout(() => {
       if (pendingRef.current !== move) return;
       setPending(null);
-      setSeatNote({ to: alliance, text: 'That seat was taken.' });
+      // while the connection is down nobody has answered: the move is sent again when it is back
+      if (lobby.transport.isOpen !== false) setSeatNote({ to: alliance, text: 'That seat was taken.' });
     }, SIDE_ANSWER_MS);
   };
   const toggleReady = (): void => lobbyRef.current?.update({ ready: !me?.ready });
@@ -1784,7 +1827,8 @@ export function Lobby({
                       Change the season on the home page, then join this code again.
                     </p>
                   )}
-                  <div className="ds-actions">
+                  {/* a banned code and another season's room refuse the same press the same way */}
+                  {errorCode !== 'banned' && (errorCode !== 'game_mismatch' || joiningGroup) && <div className="ds-actions">
                     <button
                       className="ds-cta"
                       onClick={() => {
@@ -1793,9 +1837,9 @@ export function Lobby({
                         join(code, autoJoinRegion, { spectate: spectatingRef.current });
                       }}
                     >
-                      TRY AGAIN
+                      {errorCode === 'kicked' ? 'JOIN AGAIN' : 'TRY AGAIN'}
                     </button>
-                  </div>
+                  </div>}
                 </>
               ) : (
                 <>
@@ -2161,7 +2205,7 @@ export function Lobby({
 
   const regionLabel = multiServer() && !lanActive() ? gameServers().find((sv) => sv.region === region)?.label : undefined;
   const anyOpen = seatFree(players, roomSet, capacity, 'red') || seatFree(players, roomSet, capacity, 'blue');
-  const startWarn = !startLegal
+  const startWarn = slowConnect ? RECONNECTING : !startLegal
     ? 'Your start position isn’t legal for this chassis. Open Setup to fix it.'
     : isHost && restartPending
       ? 'Server is restarting shortly. Starting is paused for a moment.'
@@ -2221,6 +2265,7 @@ export function Lobby({
         }}
         canMove={(p) => hostMoveOffered(p, roomSet, { isHost, record: isRecord })}
         onMove={(id, a) => lobbyRef.current?.moveMember(id, a)}
+        onKick={mayKick && isHost && !spectating ? (id, ban) => lobbyRef.current?.removeMember(id, ban) : undefined}
         bots={bots}
         host={hostPanel}
         outline={
@@ -2237,11 +2282,11 @@ export function Lobby({
           error: error || robotRefused?.msg || null,
           ready:
             me && !spectating
-              ? { on: me.ready, disabled: !startLegal && !me.ready, onClick: toggleReady }
+              ? { on: me.ready, disabled: slowConnect || (!startLegal && !me.ready), onClick: toggleReady }
               : undefined,
           start:
             isHost && me && !spectating
-              ? { label: isRecord ? 'START RUN' : 'START MATCH', disabled: !canStart, onClick: () => lobbyRef.current?.start() }
+              ? { label: isRecord ? 'START RUN' : 'START MATCH', disabled: slowConnect || !canStart, onClick: () => lobbyRef.current?.start() }
               : undefined,
         }}
         drawerTitle={botOpen?.bot ? `${botLabel(botOpen.bot)} bot setup` : 'Your setup'}

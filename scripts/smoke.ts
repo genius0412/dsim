@@ -31622,7 +31622,7 @@ const dumperSetup = (): RobotSetup => {
   );
   check(
     'seat: both doors forward the frame’s token to the room',
-    /r\.reattach\(msg\.clientId, send, sendRaw, backlog, msg\.seatToken, false, coerceCaps\(msg\.caps\)\)/.test(idx) &&
+    /r\.reattach\(msg\.clientId, send, sendRaw, backlog, msg\.seatToken, false, coerceCaps\(msg\.caps\), msg\.lobby === true\)/.test(idx) &&
       /abandonSlot\(msg\.clientId, msg\.seatToken\)/.test(idx),
   );
   check(
@@ -31803,7 +31803,7 @@ check('server: a socket has a limit on what is queued for it',
   check(
     'lobby: an in-room refusal is shown in the room, and the next roster clears it',
     /error: error \|\| robotRefused\?\.msg \|\| null,/.test(lobby) && /\{props\.bar\.error \? `⚠ \$\{props\.bar\.error\}`/.test(readFileSync('src/ui/RoomScreen.tsx', 'utf8')) &&
-      /lobby\.on\('roster', \(list, host, set, ws\) => \{[\s\S]{0,500}?setError\(''\);/.test(lobby),
+      /lobby\.on\('roster', \(list, host, set, ws, kick\) => \{[\s\S]{0,500}?setError\(''\);/.test(lobby),
   );
   check(
     'lobby: the "Trying again" countdown is said only where it runs (the activity)',
@@ -32050,7 +32050,8 @@ check('server: a socket has a limit on what is queued for it',
   check('resume: the function is still found (the checks below are anchored on it)', !!resumeFn);
   check(
     '⚠️ resume: its reopen frame carries the group, like join()’s does',
-    !!resumeFn && /caps: CLIENT_CAPS, channel: appChannel\(\), group/.test(resumeFn[0]),
+    // `resume` keeps the group in `back`, and the one join frame a reconnect sends reads it from there
+    !!resumeFn && /this\.back = \{ room, player, config, group \}/.test(resumeFn[0]) && /private async sendJoin[\s\S]*?caps: CLIENT_CAPS, channel: appChannel\(\), group/.test(lc),
   );
   check(
     'resume: and the call site actually passes one',
@@ -59994,6 +59995,156 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
   check('room links: the code goes in the fragment only, and every in-app way out (a match start, Leave) drops it',
     /`\$\{origin\}\/\$\{game\}\/lobby\$\{roomHash\(code, region\)\}`/.test(readFileSync('src/ui/roomLink.ts', 'utf8')) &&
       /setRoomAsk\(null\);\n    dropRoomAddress\(\);[\s\S]{0,700}pushRoute\(url\)/.test(appSrc));
+}
+
+/**
+ * ROOMS: A BLIP, KICK AND BAN, WHO IS AWAY (NET-2, ONLINE-3, ONLINE-5, ONLINE-6, ONLINE-8). The rules over
+ * real sockets, addresses and accounts included, are `npm run test:workers` ("kick:").
+ */
+{
+  const { indexCategory } = await import('../src/net/startRoles');
+  // these two read `import.meta.env`, which only a bundler defines
+  const dir = mkdtempSync(joinPath(tmpdir(), 'dsim-lobby-'));
+  const { pathToFileURL } = await import('node:url');
+  const { build } = await import('esbuild');
+  await build({ entryPoints: ['src/net/lobbyClient.ts', 'src/net/serverSession.ts'], bundle: true, platform: 'node', format: 'esm', outdir: dir, outExtension: { '.js': '.mjs' }, define: { 'import.meta.env': '{}' }, loader: { '.wasm': 'binary' }, logLevel: 'silent' });
+  const { LobbyClient } = (await import(pathToFileURL(joinPath(dir, 'lobbyClient.mjs')).href)) as typeof import('../src/net/lobbyClient');
+  const { ServerSession } = (await import(pathToFileURL(joinPath(dir, 'serverSession.mjs')).href)) as typeof import('../src/net/serverSession');
+  rmSync(dir, { recursive: true, force: true });
+  type Frame = Record<string, any>;
+  class Tx {
+    isOpen = true;
+    sent: Frame[] = [];
+    msg: (d: string) => void = () => {};
+    reopen: () => void = () => {};
+    send(d: string): void { if (this.isOpen) this.sent.push(JSON.parse(d)); }
+    onMessage(cb: (d: string) => void): void { this.msg = cb; }
+    onOpen(cb: () => void): void { cb(); }
+    onReopen(cb: () => void): void { this.reopen = cb; }
+    onDown(): void {}
+    onFail(): void {}
+    close(): void { this.isOpen = false; }
+    say(m: Frame): void { this.msg(JSON.stringify(m)); }
+    last(t: string): Frame | undefined { return this.sent.filter((f) => f.t === t).at(-1); }
+  }
+  const tick = (): Promise<void> => new Promise((r) => setTimeout(r, 20));
+  const me = { name: 'Alice', teamName: '', teamNumber: 1, alliance: 'blue' as const, startIndex: 0, ready: false, spec: { ...DEFAULT_SPEC, name: 'Old' }, assists: DEFAULT_ASSISTS };
+  const asked = PROTO.coerceRoomSettings('versus', undefined, { preset: 'casual-2v2' });
+  const setup = async (kick: boolean): Promise<{ tx: Tx; lob: InstanceType<typeof LobbyClient> }> => {
+    const tx = new Tx();
+    const lob = new LobbyClient(tx as never);
+    lob.join('ABCDEF', me, { kind: 'versus', settings: asked }, undefined, true);
+    await tick();
+    tx.say({ t: 'welcome', clientId: 'a', seatToken: 'tok' });
+    lob.update({ spec: { ...DEFAULT_SPEC, name: 'New' }, ready: true });
+    tx.say({ t: 'roster', hostId: 'a', players: [{ ...me, clientId: 'a', alliance: 'red', startIndex: 1 }], settings: { ...asked, preset: 'custom', perAlliance: { red: 3, blue: 1 } }, ...(kick ? { kick: true } : {}) });
+    return { tx, lob };
+  };
+  {
+    const { tx, lob } = await setup(false);
+    tx.isOpen = false;
+    lob.update({ name: 'Al' }); // changed while offline
+    tx.isOpen = true;
+    tx.sent = [];
+    tx.reopen();
+    await tick();
+    const j = tx.last('join');
+    check('⚠️ room blip: a reconnect joins with the robot, side, start and name we have now, not the ones we joined with',
+      j?.player.spec.name === 'New' && j.player.alliance === 'red' && j.player.startIndex === 1 && j.player.name === 'Al' && j.player.ready === false && !j.anySide, JSON.stringify([j?.player.spec.name, j?.player.alliance, j?.player.startIndex]));
+    check('room blip: ...and with the room’s settings as they are now', j?.config.settings.perAlliance.red === 3);
+  }
+  {
+    const { tx, lob } = await setup(true);
+    tx.isOpen = false;
+    lob.update({ startIndex: 2 });
+    lob.roomSettings({ teamSwitch: false });
+    tx.isOpen = true;
+    tx.sent = [];
+    tx.reopen();
+    await tick();
+    const r = tx.last('rejoin');
+    check('⚠️ room blip: a room that holds the seat is asked for it back, not joined again', r?.clientId === 'a' && r.seatToken === 'tok' && !tx.last('join'));
+    tx.say({ t: 'rejoined', ok: true });
+    tx.say({ t: 'roster', hostId: 'a', players: [{ ...me, clientId: 'a' }], settings: asked, kick: true });
+    check('⚠️ room blip: what was changed while offline is sent: our own start, and the host’s settings', tx.last('update')?.patch.startIndex === 2 && tx.last('roomSettings')?.patch.teamSwitch === false);
+    tx.sent = [];
+    tx.say({ t: 'rejoined', ok: false });
+    await tick();
+    check('room blip: a seat that is gone is joined for again', tx.last('join')?.player.startIndex !== undefined);
+    tx.say({ t: 'error', code: 'kicked', message: 'x' });
+    tx.sent = [];
+    tx.reopen();
+    await tick();
+    check('⚠️ kick: a player who was put out does not join again by itself', tx.sent.length === 0, JSON.stringify(tx.sent.map((f) => f.t)));
+  }
+
+  // ---- the room ----
+  const rm = (lan = false): { room: Room; got: Record<string, Frame[]>; add: (id: string, key: number, start?: number) => void } => {
+    const got: Record<string, Frame[]> = {};
+    const room = new Room('kick', () => {}, { kind: 'versus', game: 'decode', settings: asked });
+    if (lan) room.reserveHost('h');
+    const add = (id: string, key: number, start = 0): void => {
+      got[id] = [];
+      room.add({ id, send: (m) => got[id].push(m as Frame), player: { ...me, name: id, clientId: id, alliance: 'red', startIndex: start }, connected: true, disconnectAt: 0, caps: CLIENT_CAPS, budgetKey: key });
+    };
+    return { room, got, add };
+  };
+  const roster = (f: Frame[]): Frame => f.filter((m) => m.t === 'roster').at(-1)!;
+  {
+    const { room, got, add } = rm();
+    add('h', 1); add('g', 2);
+    room.onMessage('g', { t: 'removeMember', id: 'h', ban: true });
+    room.onMessage('h', { t: 'removeMember', id: 'g', ban: true });
+    add('g2', 2);
+    check('⚠️ ban: the host’s ban puts a player out for as long as the room lasts, and nobody else’s does',
+      roster(got.h).players.length === 1 && got.g.at(-1)?.code === 'banned' && got.g2.map((m) => m.code).join() === 'banned');
+    const lan = rm(true);
+    lan.add('h', 1); lan.add('g', 2);
+    lan.room.onMessage('h', { t: 'removeMember', id: 'g', ban: true });
+    check('ban: a tab-hosted LAN room offers neither button and does neither', !roster(lan.got.h).kick && roster(lan.got.h).players.length === 2 && roster(got.h).kick === true);
+    room.detach('h', undefined, true); lan.room.detach('g'); lan.room.detach('h');
+  }
+  {
+    const { room, got, add } = rm();
+    add('h', 1); add('g', 2);
+    room.detach('g', undefined, false, true);
+    const row = roster(got.h).players.find((p: Frame) => p.clientId === 'g');
+    check('⚠️ away: a driver who dropped is on everybody else’s roster as away', row?.away === true && row.ready === false);
+    room.detach('h', undefined, true);
+    room.abandonSlot('g', got.g.find((m) => m.t === 'welcome')!.seatToken);
+  }
+  {
+    const tx = new Tx();
+    const s = new ServerSession(tx as never, false, { seed: 1, setups: [], yourRobotId: 0, drivers: [{ robotId: 1, name: 'Bob' }] } as never, 'a', 'ABCDEF');
+    const before = s.driverName(1);
+    tx.say({ t: 'roster', hostId: 'a', players: [], away: [1] });
+    const during = s.driverName(1);
+    tx.say({ t: 'roster', hostId: 'a', players: [], away: [] });
+    check('⚠️ away: the name over a dropped driver’s robot says so until they are back', before === 'Bob' && during === 'Bob (reconnecting)' && s.driverName(1) === 'Bob', String(during));
+  }
+  {
+    // two on one side share its two roles: a partner arriving changes the first one's
+    const { room, got, add } = rm();
+    const far = Array.from({ length: 6 }, (_, i) => i).filter((i) => indexCategory(i, 'decode') !== indexCategory(0, 'decode'))[0];
+    const cleared: boolean[] = [];
+    for (const start of [0, far]) {
+      const r = rm();
+      r.add('h', 1, start);
+      r.room.onMessage('h', { t: 'update', patch: { ready: true } });
+      const was = roster(r.got.h).players[0].ready;
+      r.add('g', 2, start);
+      cleared.push(was && !roster(r.got.h).players[0].ready);
+      r.room.detach('g', undefined, true); r.room.detach('h', undefined, true);
+    }
+    check('⚠️ ready: it is cleared for the player whose role a joining partner changed, and for no other', cleared.filter(Boolean).length === 1, JSON.stringify(cleared));
+    add('h', 1);
+    check('bots: a bot is "Medium bot" on the roster', /name: botName\(b\.tier\)/.test(readFileSync('server/room.ts', 'utf8')) && got.h.length > 0);
+    room.detach('h', undefined, true);
+  }
+  const lobbySrc = readFileSync('src/ui/Lobby.tsx', 'utf8');
+  check('⚠️ room blip: the bar says it is reconnecting, and READY and START wait',
+    /const startWarn = slowConnect \? RECONNECTING/.test(lobbySrc) && /disabled: slowConnect \|\| \(!startLegal/.test(lobbySrc) && /disabled: slowConnect \|\| !canStart/.test(lobbySrc));
+  check('results: an auto-only match drops the later periods’ empty rows', /if \(hud\.autoOnly\) sections = sections\.filter/.test(readFileSync('src/ui/Results.tsx', 'utf8')));
 }
 
 console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAILURES`);
