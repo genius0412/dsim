@@ -958,6 +958,8 @@ export type ClientMsg =
       seatToken?: string;
       /** the client is on the LOBBY screen: a match that began while it was gone is sent to it */
       lobby?: true;
+      /** sent with `lobby`: the socket counts as signed in again if this is the seat's own account */
+      authToken?: string;
     }
   /**
    * GIVE UP A HELD SLOT ON PURPOSE — the "Abandon" on the game-in-progress card.

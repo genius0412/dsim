@@ -201,9 +201,14 @@ export class LobbyClient {
 
   /** the connection came back. A room that holds the seat hands it over; any other is joined again. */
   private comeBack(): void {
-    const seat = this.heldSeat;
-    if (seat && this.back) this.transport.send(encodeMsg({ t: 'rejoin', room: this.back.room, ...seat, caps: CLIENT_CAPS, lobby: true }));
+    if (this.heldSeat && this.back) void this.sendRejoin();
     else void this.sendJoin();
+  }
+
+  private async sendRejoin(): Promise<void> {
+    const authToken = (await getAuthToken()) ?? undefined;
+    const seat = this.heldSeat;
+    if (seat && this.back) this.transport.send(encodeMsg({ t: 'rejoin', room: this.back.room, ...seat, authToken, caps: CLIENT_CAPS, lobby: true }));
   }
 
   /** the seat to ask for by its secret, in a room that holds one. ⚠️ The token is for the room mark and nowhere else */

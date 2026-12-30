@@ -20,7 +20,7 @@ import { isSandboxSpec, SANDBOX_REFUSED_RANKED } from '../src/net/sandbox';
 import { ROBOT_REFUSED_CODE, stripUnranked } from '../src/net/unranked';
 import { VisualGetGate, visualSourceKey } from './importVisuals';
 import { VISUAL_GETS_PER_SOURCE_MIN, VISUAL_ID_RX, VISUAL_REFUSAL_COPY, isVisualKind } from '../src/net/importVisuals';
-import { clientIp, clientNetwork } from './analytics';
+import { clientNetwork } from './analytics';
 import { coerceCaps, coerceRoomSettings, decodeClientMsg, encodeMsg, BB3D_REFUSAL, CUSTOM_ROOM_WATCHERS, DEFAULT_ROOM_CONFIG, physicsAllowed, runLengthAllowed, RATED_FORMATS, SERVER_CAPS, type ClientMsg, type LiveRoom, type LobbyPlayer, type RoomConfig, type ServerMsg, type SiteStatus } from '../src/net/protocol';
 import { coerceName, sanitizePlayer } from '../src/net/sanitize';
 import type { RobotSpec } from '../src/types';
@@ -834,7 +834,7 @@ const LOBBY_IDLE_MESSAGE = `This lobby was closed after ${Math.round(LOBBY_IDLE_
  */
 const NET_SALT = randomBytes(16).toString('hex');
 const netKeyOf = (req: IncomingMessage): string =>
-  createHash('sha256').update(NET_SALT).update(clientIp(req)).digest('hex').slice(0, 16);
+  createHash('sha256').update(NET_SALT).update(clientNetwork(req)).digest('hex').slice(0, 16);
 /** the network that CREATED each room (for `MAX_HOSTED_PER_IP`) */
 const roomNet = new WeakMap<RoomHandle, string>();
 /** attached spectators per network (for `MAX_SPECTATORS_PER_IP`) */
@@ -4569,6 +4569,7 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
         // the returning build's caps replace the seat's (`Room.reattach`)
         const res = r ? r.reattach(msg.clientId, send, sendRaw, backlog, msg.seatToken, false, coerceCaps(msg.caps), msg.lobby === true, visualSourceKey(`ip:${clientNetwork(req)}`)) : null;
         const clientId = msg.clientId;
+        const authToken = msg.authToken;
         const settle = (nc: number | null): void => {
           if (r && nc !== null) {
             if (closed || room) {
@@ -4581,6 +4582,15 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
             liveSockets.set(id, mySock);
             room = r;
             conn = nc; // this socket now owns the slot (supersedes the dropped one)
+            // a lobby return is signed in again, as `join` makes it, but only as the seat's own
+            // account; asked after the handover, so the seat is never held open on the token
+            if (authToken) {
+              void verifyAuthToken(authToken)
+                .catch(() => null)
+                .then((u) => {
+                  if (u && !closed && room === r && r.seatFor(u.userId) === clientId) markAuthed(u.userId);
+                });
+            }
           } else {
             send({ t: 'rejoined', ok: false });
           }
@@ -4973,7 +4983,7 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
         // (a malformed one is not counted: the room ignores it unanswered and it costs no egress)
         if (msg.t === 'visualGet' && isVisualKind(msg.kind)) {
           const uid = authedUserId ?? watcherUserId;
-          if (!visualGetGate.take(uid ? `u:${uid}` : `ip:${clientIp(req)}`, now)) {
+          if (!visualGetGate.take(uid ? `u:${uid}` : `ip:${clientNetwork(req)}`, now)) {
             const g = msg as unknown as Record<string, unknown>;
             send({
               t: 'visualRefused',

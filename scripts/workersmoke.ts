@@ -1515,7 +1515,12 @@ async function realLobbyClient(): Promise<typeof import('../src/net/lobbyClient'
   const { build } = await import('esbuild');
   const { mkdtempSync, rmSync } = await import('node:fs');
   const dir = mkdtempSync(`${(await import('node:os')).tmpdir()}/dsim-lobby-`);
-  await build({ entryPoints: ['src/net/lobbyClient.ts'], bundle: true, platform: 'node', format: 'esm', outfile: `${dir}/c.mjs`, define: { 'import.meta.env': '{}' }, loader: { '.wasm': 'binary' }, logLevel: 'silent' });
+  // the sign-in is the one thing stood in for: a check sets `globalThis.__token` to what the tab holds
+  const auth = { name: 'auth', setup: (b: import('esbuild').PluginBuild) => {
+    b.onResolve({ filter: /\/authClient$/ }, (a) => (a.namespace === 'auth' ? undefined : { path: 'auth', namespace: 'auth' }));
+    b.onLoad({ filter: /./, namespace: 'auth' }, () => ({ contents: "export * from './src/lib/authClient'; export const getAuthToken = async () => globalThis.__token ?? null;", resolveDir: '.' }));
+  } };
+  await build({ plugins: [auth], entryPoints: ['src/net/lobbyClient.ts'], bundle: true, platform: 'node', format: 'esm', outfile: `${dir}/c.mjs`, define: { 'import.meta.env': '{}' }, loader: { '.wasm': 'binary' }, logLevel: 'silent' });
   const { LobbyClient } = (await import(`file://${dir}/c.mjs`)) as typeof import('../src/net/lobbyClient');
   rmSync(dir, { recursive: true, force: true });
   return LobbyClient;
@@ -1677,6 +1682,65 @@ async function comebacks(s: Server, LobbyClient: Awaited<ReturnType<typeof realL
   for (const t of all) t.drop();
 }
 
+/** a lobby seat taken back by a signed-in tab is signed in again, and only for its own account */
+async function signedBack(s: Server, LobbyClient: Awaited<ReturnType<typeof realLobbyClient>>, token: (id: string) => Promise<string>): Promise<void> {
+  const L = (name: string): string => `B[${s.label}]: comeback: ${name}`;
+  const g = globalThis as { __token?: string };
+  const cfg: RoomConfig = { kind: 'versus', game: 'decode', settings: { preset: 'casual-1v1', perAlliance: { red: 1, blue: 1 }, teamSwitch: true, listed: false } };
+  const signedIn = async (): Promise<number> => ((await (await fetch(`${s.http}/api/presence`)).json()) as { signedIn: number }).signedIn;
+  const room = newCode();
+  const enter = async (name: string): Promise<Tab> => {
+    const tab = new Tab(s, '10.8.0.1');
+    await tab.dial();
+    new LobbyClient(tab as never).join(room, makePlayer(name, 'red', 0), cfg, undefined, true, false);
+    await until(() => tab.names() !== '' || tab.code() !== '', 5000);
+    return tab;
+  };
+  const before = await signedIn();
+  g.__token = await token('acct-hana');
+  const H = await enter('Host');
+  g.__token = undefined;
+  const G = await enter('Gina');
+  const back = async (as: string): Promise<number> => {
+    H.drop();
+    await until(() => G.names().includes('?'), 5000);
+    g.__token = as;
+    await H.redial();
+    await until(() => !G.names().includes('?'), 5000);
+    await sleep(300);
+    g.__token = undefined;
+    return (await signedIn()) - before;
+  };
+  const own = await back(await token('acct-hana'));
+  check(L('⚠️ a signed-in player back in its lobby seat counts as signed in'), own === 1, String(own));
+  for (const [what, as] of [['another account’s token', await token('acct-ivan')], ['a token that proves nothing', 'not-a-token']]) {
+    const n = await back(as);
+    check(L(`${what} gets the seat back but signs nobody in`), n === 0 && !G.names().includes('?') && H.code() === '', `${n} ${G.names()} ${H.code()}`);
+  }
+  H.drop();
+  G.drop();
+}
+
+/** the per-network caps count an IPv6 /64 once, as a ban does */
+async function oneNetwork(port: number): Promise<void> {
+  process.env.MAX_HOSTED_PER_IP = '1';
+  const booting = boot('one room per network', port, 0);
+  delete process.env.MAX_HOSTED_PER_IP;
+  const s = await booting;
+  try {
+    const host = async (from: string): Promise<string> => {
+      const k = await new Sock(s.url, false, from).open();
+      k.send({ t: 'join', room: newCode(), config: { kind: 'versus', game: 'decode' }, player: makePlayer('H', 'red', 0), caps: CLIENT_CAPS });
+      await until(() => k.log.some((m) => m.t === 'welcome' || m.t === 'error'), 5000);
+      return k.log.find((m) => m.t === 'welcome' || m.t === 'error')?.t ?? 'silence';
+    };
+    const got = [await host('2001:db8:1:2::a'), await host('2001:db8:1:2:ffff::b'), await host('2001:db8:1:3::a')];
+    check(`B[${s.label}]: ⚠️ two addresses of one IPv6 /64 share the hosting cap, and the next /64 does not`, got.join() === 'welcome,error,welcome', got.join());
+  } finally {
+    s.proc.kill();
+  }
+}
+
 async function partB(): Promise<void> {
   console.log('\n== B. the real server, in-process and on two workers ==');
   const base = 18_700 + Math.floor(Math.random() * 500);
@@ -1696,6 +1760,8 @@ async function partB(): Promise<void> {
     for (const s of servers.slice(0, 2)) await kicks(s, accounts.token); // last: these leave held seats behind
     const Client = await realLobbyClient();
     await Promise.all(servers.slice(0, 2).map((s) => comebacks(s, Client)));
+    for (const s of servers.slice(0, 2)) await signedBack(s, Client, accounts.token); // one at a time: they share `__token`
+    await oneNetwork(base + 3);
     for (const s of servers) {
       const errors = s.log.join('').split('\n').filter((l) => /error|exception|failed/i.test(l) && !/deprecated/i.test(l) && !/verify FAILED: Invalid Compact JWS/.test(l) /* `kicks` sends one */);
       check(`B[${s.label}]: the server logged no errors`, errors.length === 0, errors.slice(0, 3).join(' | '));
