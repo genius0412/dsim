@@ -196,6 +196,87 @@ const namesOf = (m: PendingMatch | undefined): string =>
   }
 }
 
+// ---- a party searches again on another build while its match is being written ----
+// ---- and a cancel that crosses the assignment on the wire ----
+{
+  type Got = { t: string; room?: string; message?: string };
+  const make = () => {
+    let clock = 0;
+    const got: Record<string, Got[]> = {};
+    const rows = new Set<string>();
+    const waiting: (() => void)[] = [];
+    const mm = new Matchmaker({
+      now: () => ++clock,
+      stage: (m) => new Promise<void>((r) => { waiting.push(() => { rows.add(m.code); r(); }); }),
+      unstage: async (code) => rows.delete(code),
+    });
+    const settle = () => new Promise((r) => setTimeout(r, 0));
+    return {
+      mm, got, rows,
+      pass: (ms: number) => void (clock += ms),
+      seat: (id: string, mode: '1v1' | '2v2', opts: Partial<QueueEntry> = {}) => mm.enqueue(entry(id, mode, { send: (m) => (got[id] ??= []).push(m as Got), ...opts })),
+      land: async () => { await settle(); for (const w of waiting.splice(0)) w(); await settle(); },
+      errors: (id: string) => (got[id] ?? []).filter((m) => m.t === 'error').map((m) => m.message ?? ''),
+      sent: (id: string) => (got[id] ?? []).filter((m) => m.t === 'matchAssigned'),
+    };
+  };
+  {
+    const q = make();
+    const party = { party: 'tok', partySize: 2 };
+    q.seat('p1', '2v2', party);
+    q.seat('p2', '2v2', party);
+    q.seat('s1', '2v2');
+    q.seat('s2', '2v2');
+    q.seat('p1b', '2v2', { ...party, userId: 'u-p1', build: 'other-build' }); // the first player's other tab
+    await q.land();
+    check('⚠️ party on two versions while pairing: both told why, and neither is put back',
+      q.errors('p1b').length === 1 && /different versions of DSIM/.test(q.errors('p1b')[0]) && q.errors('p2').join() === q.errors('p1b').join() && q.mm.queuedPlayers().map((p) => p.userId).join() === 'u-s1,u-s2',
+      JSON.stringify([q.got, q.mm.queuedPlayers()]));
+    q.seat('s3', '2v2');
+    q.seat('s4', '2v2');
+    await q.land();
+    check('party on two versions while pairing: ...so no match is made of two builds', q.sent('s3').length === 1 && q.sent('p2').length + q.sent('p1b').length === 0, JSON.stringify(q.got));
+  }
+  {
+    const q = make();
+    const party = { party: 'tok', partySize: 2 };
+    q.seat('p1', '2v2', party);
+    q.seat('p2', '2v2', party);
+    q.seat('s1', '2v2');
+    q.seat('s2', '2v2');
+    q.seat('p1b', '2v2', { ...party, userId: 'u-p1' }); // the same build
+    await q.land();
+    q.mm.tick();
+    await q.land();
+    check('party searching again on the same version: together again in one match', q.sent('p1b').length === 1 && q.sent('p2').length === 1 && q.sent('p1').length === 0 && !q.errors('p2').length, JSON.stringify(q.got));
+  }
+  {
+    const q = make();
+    const pairUp = async (a: string, b: string, user = `u-${a}`) => {
+      q.seat(a, '1v1', { userId: user });
+      q.seat(b, '1v1');
+      await q.land();
+      return q.sent(a)[0]?.room ?? '';
+    };
+    const first = await pairUp('a', 'b');
+    const stood = q.rows.has(first);
+    q.mm.cancel('a');
+    check('⚠️ cancel crossing the assignment: a match nobody has claimed is taken back', stood && !q.rows.has(first) && q.mm.queueSizes()['1v1'] === 0, first);
+    const second = await pairUp('a2', 'b2', 'u-a');
+    q.mm.cancel('a2');
+    check('cancel crossing the assignment: once in ten minutes, and after that it is a no-show', q.rows.has(second));
+    q.pass(11 * 60_000);
+    const third = await pairUp('a3', 'b3', 'u-a');
+    q.mm.remove('a3');
+    q.mm.cancel('a3');
+    check('cancel crossing the assignment: a socket that only closes takes nothing back', q.rows.has(third));
+    const fourth = await pairUp('c', 'd');
+    q.rows.delete(fourth); // the host region claimed it
+    q.mm.cancel('c');
+    check('cancel crossing the assignment: a claimed match stands, and nobody is queued again', q.rows.size === 2 && q.mm.queueSizes()['1v1'] === 0, String(q.rows.size));
+  }
+}
+
 // ---- open queue: the pre-existing behaviour must not have moved -------------
 {
   const { staged } = await pair([entry('a', '1v1')]);

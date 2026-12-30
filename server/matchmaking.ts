@@ -342,6 +342,7 @@ export interface MatchmakerDeps {
 
 /** thrown by `assign` when a member left while the match was being written: not a failure to log */
 const LEFT = new Error('a player left while the match was being written');
+const TAKE_BACK_EVERY_MS = 10 * 60_000;
 const OTHER_TAB = 'You started a new search in another tab, so this one was cancelled.';
 
 /** an entry taken out of the queue is told why, on a socket that may already be gone */
@@ -373,6 +374,10 @@ export class Matchmaker {
   /** entries pulled out of a queue for a pairing whose staging write has not landed yet,
    *  keyed by connection id. See `tryMatch` / `restoreGroup`. */
   private readonly staging = new Map<string, QueueEntry>();
+  /** the match each connection was last sent to, until it closes or searches again. See `cancel` */
+  private readonly sentTo = new Map<string, { code: string; userId?: string }>();
+  /** when each account last had a match taken back (`cancel`) */
+  private readonly tookBack = new Map<string, number>();
   private readonly now: () => number;
   private readonly stage?: StageFn;
   private readonly unstage?: (code: string) => Promise<unknown>;
@@ -417,9 +422,12 @@ export class Matchmaker {
     // client, so one robot takes the driver's input (a "ghost" they control) and
     // the other is left unmapped + frozen. Drop any prior entry for this user.
     if (entry.userId) this.removeUser(entry.userId, entry.id);
-    // A PARTY IS ONE BUCKET (`bucketKey`) or it is not a party. Checked here, when its second member
-    // arrives, and both are taken out and told: left in, they would wait for each other for ever.
-    const mate = entry.party ? this.queues[entry.mode].find((e) => e.party === entry.party) : undefined;
+    // A PARTY IS ONE BUCKET (`bucketKey`) or it is not a party. Checked here, when a member arrives, and
+    // both are taken out and told: left in, they would wait for each other for ever. A mate whose match is
+    // being WRITTEN counts too: `restoreGroup` puts it back beside this one when that match is called off.
+    const mate = entry.party
+      ? [...this.queues[entry.mode], ...[...this.staging.values()].filter((e) => e.mode === entry.mode)].find((e) => e.party === entry.party)
+      : undefined;
     if (mate && bucketKey(mate) !== bucketKey(entry)) {
       this.remove(mate.id);
       const message = partySplit(mate, entry);
@@ -496,6 +504,7 @@ export class Matchmaker {
     // `restoreGroup` when that staging fails — dropping the held entry here is what
     // tells the restore that this seat is gone for good.
     this.staging.delete(id);
+    this.sentTo.delete(id);
     for (const mode of Object.keys(this.queues) as QueueMode[]) {
       const q = this.queues[mode];
       const i = q.findIndex((e) => e.id === id);
@@ -504,6 +513,28 @@ export class Matchmaker {
         this.broadcastStatus(mode);
       }
     }
+  }
+
+  /**
+   * THE PLAYER PRESSED CANCEL. It can cross `matchAssigned` on the wire, and the client that sent it
+   * never joins, so the match is taken back if nobody has claimed it. Whether anybody has is settled by
+   * the row itself, for every region at once: `unstage` and a room's claim are the same
+   * delete-returning, and only one of them gets it. If the claim was first the match stands.
+   *
+   * The others are told by the room's door (`match_gone`) and search again. They are NOT put back in the
+   * queue: their clients closed it when the assignment arrived, and an entry with nobody behind it would
+   * be matched once more and charged for not turning up.
+   *
+   * Once per account per `TAKE_BACK_EVERY_MS`, so cancelling is no way around the no-show rules.
+   */
+  cancel(id: string): void {
+    const sent = this.sentTo.get(id);
+    this.remove(id);
+    if (!sent?.userId || !this.unstage) return;
+    const now = this.now();
+    if (now - (this.tookBack.get(sent.userId) ?? -Infinity) < TAKE_BACK_EVERY_MS) return;
+    this.tookBack.set(sent.userId, now);
+    void this.unstage(sent.code).catch((e) => console.error('[mm] could not take back a cancelled match:', e));
   }
 
   /**
@@ -858,7 +889,10 @@ export class Matchmaker {
       await this.unstage?.(code).catch((e) => console.error('[mm] could not clear the match called off:', e));
       throw LEFT;
     }
-    for (const e of group) e.send({ t: 'matchAssigned', mode, room: code, hostRegion });
+    for (const e of group) {
+      this.sentTo.set(e.id, { code, userId: e.userId });
+      e.send({ t: 'matchAssigned', mode, room: code, hostRegion });
+    }
     // A RATED CHALLENGE'S PARTY TOKEN IS SPENT the instant its match is staged — both
     // members necessarily cleared `challengeParty` to be queued under it at all, so
     // nothing downstream ever reads the row again. Without this the challenge sat in

@@ -1,6 +1,6 @@
 import type { RobotSpec } from '../../types';
 import { hyp } from '../../math';
-import { spendFit } from '../../sim/fitBudget';
+import { fitSkipped, spendFit } from '../../sim/fitBudget';
 import { BB_BOX_TUBE_CLAW_OUT, BB_LAUNCH_LINE_FRAC, BB3_NECTAR_TURRET_R, BB3_TURRET_R, bbPrismLimits, bbSizeGrid } from './config';
 import { bbSizeLegal, bbSizeOver } from './legal';
 import {
@@ -592,7 +592,7 @@ const MOST = 18;
  * takes a build with its cells named (`coerceBbMech`), and what it returns it returns unchanged.
  */
 export function bbFitBuild(spec: RobotSpec): RobotSpec | null {
-  if (spec.imported) return spec;
+  if (spec.imported || fitSkipped()) return spec;
   const [length, width] = [spec.length, spec.width].map((v) => (v >= LEAST && v <= MOST ? v : v > MOST ? MOST : LEAST));
   const at = { ...spec, length, width };
   const key = keyOf(spec, length, width);

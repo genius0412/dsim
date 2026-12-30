@@ -41,7 +41,7 @@ import { importVisuals, ownLookLine } from '../net/importVisualsClient';
 import { getShareOwnLook, getShowOthersImported, subscribeShareOwnLook, subscribeShowOthersImported } from '../net/importVisualsPref';
 import { IMPORT_FELL_BACK, IMPORT_HOST_OFF_CODE, IMPORTS2_CAP, isImportedSpec } from '../net/imported';
 import { isSandboxSpec } from '../net/sandbox';
-import { isUnrankedSpec } from '../net/unranked';
+import { isRobotRefusal, isUnrankedSpec } from '../net/unranked';
 import { sameSandbox } from '../sim/sandbox';
 import { ShareLookDialog } from './ShareLookDialog';
 import { ShareLookRow } from './ShareLookRow';
@@ -556,6 +556,8 @@ export function Lobby({
   const restartPending =
     !!notice && notice.kind === 'restart' && (notice.until === undefined || notice.until > Date.now());
   const [error, setError] = useState('');
+  /** the room turned down a robot this seat asked for: said until the next pick, whatever rosters arrive */
+  const [robotRefused, setRobotRefused] = useState<{ msg: string } | null>(null);
   /**
    * Machine-readable reason for `error`, when the server gave one — the refusals this screen
    * can do something about rather than just read back: `region_full` (pick another region,
@@ -953,6 +955,7 @@ export function Lobby({
   function wire(transport: Transport, roomCode: string): LobbyClient {
     const lobby = new LobbyClient(transport);
     lobbyRef.current = lobby;
+    setRobotRefused(null);
     /* THE VISUALS RELAY (docs/area/netcode.md): an owner uploads its imported robot's look only to a
        server that holds the relay, and the game says whether there is a mesh to send. Set HERE, after
        the client exists, because binding a new transport starts the relay's state clean. */
@@ -1101,6 +1104,11 @@ export function Lobby({
        */
       if (onRecordCodeRef.current && retriesAsRecord(msg, { typed: autoJoinTyped, record: isRecord, activity: !!group })) {
         onRecordCodeRef.current(roomCode, hostRegionRef.current || undefined);
+        return;
+      }
+      // seated, a refused robot changes nothing else: the seat keeps the one it had
+      if (lobby.clientId && phaseRef.current === 'room' && isRobotRefusal(msg, code)) {
+        setRobotRefused({ msg });
         return;
       }
       // ⚠️ ONLY A REFUSAL AT THE DOOR marks the socket refused. In the room it is a message
@@ -1399,12 +1407,14 @@ export function Lobby({
    * the new one.
    */
   const pickSpec = (spec: RobotSpec): void => {
+    setRobotRefused(null);
     onSettingsChange({ ...settings, spec });
     lobbyRef.current?.update({ spec, assists: settings.assists });
   };
 
   /** the full builder edits settings.spec live; mirror every change to the server */
   const onBuilderChange = (next: GS): void => {
+    setRobotRefused(null);
     onSettingsChange(next);
     const spec = wireSpec(next);
     lobbyRef.current?.update({ spec, assists: spec === next.spec ? next.assists : (spec.assists ?? next.assists) });
@@ -1426,6 +1436,11 @@ export function Lobby({
   }, [sendImport, sendSandbox, phase, me?.spec, settings.spec]);
 
   const mySpec = me?.spec ?? settings.spec;
+  const refusedLine = robotRefused && (
+    <p className="ds-hint err" role="alert">
+      {robotRefused.msg} You still have {mySpec.name}.
+    </p>
+  );
   /** is this saved robot the one this seat is bringing? The chassis fields, as the swap row
    * has always compared them, and brake or coast. */
   const isMine = (r: RobotSpec): boolean =>
@@ -1552,6 +1567,7 @@ export function Lobby({
         onSettingsChange={onSettingsChange}
         onLeave={onCancel}
         ranked={false}
+        robotRefused={robotRefused}
       />
     );
   }
@@ -1886,6 +1902,7 @@ export function Lobby({
       <div className="ds-console">
         <div className="ds-console-in">
           <ConsoleHead onBack={() => setBuilding(false)} backLabel="← Done" />
+          {refusedLine}
           <Menu settings={settings} onChange={onBuilderChange} />
           <div className="ds-actions">
             <button className="ds-cta" onClick={() => setBuilding(false)}>
@@ -2126,7 +2143,7 @@ export function Lobby({
         bar={{
           status: barStatus({ spectating, anyOpen, isHost, record: isRecord, players, capacity, meReady: !!me?.ready }),
           warn: startWarn,
-          error: error || null,
+          error: error || robotRefused?.msg || null,
           ready:
             me && !spectating
               ? { on: me.ready, disabled: !startLegal && !me.ready, onClick: toggleReady }
@@ -2172,6 +2189,7 @@ export function Lobby({
             <h2>Your robot</h2>
             {/* an imported or sandbox robot that is NOT going out, and why: one line */}
             {standInLine && <p className="ds-hint">{standInLine}</p>}
+            {refusedLine}
             {/* WHAT YOU ARE BRINGING, said once. When it is one of your saved robots, the lit
                 card below says it; this line is for a build that is not saved, which no card
                 can show. It used to print over the lit card too, in a second vocabulary. */}
@@ -2182,7 +2200,7 @@ export function Lobby({
                 {ownLookLine(ownLook)}
               </p>
             ) : (
-              !settings.savedRobots.some(isMine) && (
+              (robotRefused || !settings.savedRobots.some(isMine)) && (
                 <div className="ds-sub ds-build-sub">
                   {mySpec.name}
                   <BuildLine spec={mySpec} game={settings.game} />

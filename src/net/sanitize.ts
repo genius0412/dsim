@@ -7,7 +7,7 @@ import { simModuleFor } from '../games/sim';
 import { coerceSpec, coerceAssists, coerceStartPose, DEFAULT_SPEC, DEFAULT_ASSISTS } from '../sim/spawn';
 import { clamp } from '../math';
 import { standardizeSpec } from '../sim/standard';
-import { boundedFit } from '../sim/fitBudget';
+import { withoutFit } from '../sim/fitBudget';
 import { cleanName } from '../sim/cleanName';
 
 /**
@@ -104,10 +104,6 @@ export function sanitizePlayerPatch(raw: unknown, current: LobbyPlayer, game?: G
   return out;
 }
 
-/** tries at fitting one robot of an upload (`boundedFit`), about 20 ms. A robot that has played needs one; past this
- *  the upload is refused and the run stays on the device. Far over a lobby door's few: an older build's may need some */
-const REPLAY_FIT_TRIES = 200;
-
 /**
  * SANITIZE AN UPLOADED SOLO-PRACTICE REPLAY.
  *
@@ -172,9 +168,9 @@ export function sanitizeReplay(raw: unknown, game?: GameId): Replay | null {
     if (seen.has(id)) return null; // two robots with one id cannot be spawned
     seen.add(id);
     // the SAME coercion `createWorld` runs, so a stored setup can never spawn a robot the
-    // builder would not have offered
-    const setup = boundedFit(REPLAY_FIT_TRIES, () => coerceSetup({ ...(raws as RobotSetup), id }, replayGame));
-    if (!setup) return null;
+    // builder would not have offered. Except the search for the nearest build that fits, up to a second for an older
+    // build's robot: whoever plays the replay runs it, and gets the same robot. Without it a robot costs under 2 ms
+    const setup = withoutFit(() => coerceSetup({ ...(raws as RobotSetup), id }, replayGame));
     // ...but at the size it was RECORDED at: a limit raised since must not resize an old robot
     const recorded = (raws as RobotSetup).spec;
     if (recorded && typeof recorded === 'object') setup.spec = simModuleFor(replayGame).recordedSpec?.(setup.spec, recorded, patch) ?? setup.spec;
