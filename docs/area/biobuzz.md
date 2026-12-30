@@ -2851,7 +2851,7 @@ lowered mouths and its solids.
 |---|---|
 | in the hopper, riding on the frame (`bbAboard`), or in a LOWERED mouth and going with the robot | `POSSESSION_TAKE_S` 1.5 s |
 | in a lowered mouth and trapped on a wall, a FLOWER foot or a HIVE frame bar, with the stick pushing into it | `POSSESSION_WALL_S` 2 s |
-| pushed on a flat side, or behind another element | `POSSESSION_SHOVE_S` 3 s or `POSSESSION_SHOVE_DIST` 96 in |
+| pushed on a flat side, or behind another element | `POSSESSION_SHOVE_S` 3 s or `POSSESSION_SHOVE_DIST` 72 in (8 ft from first contact) |
 
 - **It is one clock per robot**, from the tick the count passes four, and it drains at `POSSESSION_LEAK` so flicking a pile
   along adds up. `pen.over[robot]` is `{ t, n, c }`: the share of the grace spent (1 is called), the count now, and per

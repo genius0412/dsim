@@ -1724,6 +1724,16 @@ button {
   animation: none;
 }
 
+/* LET ONE GO has 1.5 s to be seen and acted on, so it leaves the quiet corner for the top centre */
+.eventlog-over {
+  position: fixed;
+  top: 52px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 10;
+  font-size: var(--ds-t-lg);
+}
+
 /* the CONTROL 5+ MAJOR escalation — same slot as the plain warning, `--ds-red-ink` in place
    of `--ds-warn` (unfilled, like `.chip.desync`, since this line never fills like `.chip.bad`
    does). Held 3 s for each MAJOR. */

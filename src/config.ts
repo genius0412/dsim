@@ -776,9 +776,10 @@ export const POSSESSION_WALL_S = 2; // s
 /** ...where pushing means more stick than this toward the extra: less is a stick at rest */
 export const POSSESSION_WALL_STICK = 0.1;
 /** ...with the extra pushed along on any other face: this long or this far, whichever comes first. At full speed the
- *  field runs out in under 2 s, so the time alone would make a full-length shove free */
+ *  field runs out in under 2 s, so the time alone would make a full-length shove free. The ruling is 8 ft from the
+ *  first touch, and a push covers about 2 ft before the herd test counts it: 6 here is that 8 */
 export const POSSESSION_SHOVE_S = 3; // s
-export const POSSESSION_SHOVE_DIST = 96; // in
+export const POSSESSION_SHOVE_DIST = 72; // in
 /** an artifact in a lowered intake that has come this far with the robot is being taken along, however slowly: the
  *  herd test never sees a push under `POSSESSION_HERD_SPEED` */
 export const POSSESSION_CREEP_DIST = 24; // in

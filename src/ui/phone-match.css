@@ -108,6 +108,11 @@
   width: max-content;
   max-width: 100%;
 }
+/* the log is already top centre here */
+.ph-match .eventlog-over {
+  position: static;
+  transform: none;
+}
 /* two lines at most here, pinned ones counted (see `.eventlog` in styles.css) */
 .ph-match .eventlog > :nth-child(n + 3 of .eventlog-line):not(.eventlog-pinned) {
   display: none;

@@ -14,7 +14,7 @@ export function EventLog({ hud, show, Pinned }: { hud: HudSnapshot; show: boolea
   return (
     <div className="eventlog" aria-live="polite">
       {Pinned && <Pinned hud={hud} />}
-      {hud.overLine && <div className="eventlog-line eventlog-pinned">{hud.overLine}</div>}
+      {hud.overLine && <div className="eventlog-line eventlog-pinned eventlog-over">{hud.overLine}</div>}
       {hud.net?.waitingFor && <div className="eventlog-line eventlog-pinned">WAITING · {hud.net.waitingFor}</div>}
       {/* the pre-match countdown, spoken: the big digits are keyed per tick and in no live
           region, so "3, 2, 1" was never announced (17-10). A changing text node in a polite

@@ -502,7 +502,7 @@ total. An older note here claimed the manual said 10/30; that was a PREVIOUS sea
     |---|---|
     | in the intake and going with the robot: herded, or brought 24 in at any speed | `POSSESSION_TAKE_S`, 1.5 s |
     | in the intake, trapped on the perimeter, a goal or a ramp, with the stick pushing into it | `POSSESSION_WALL_S`, 2 s |
-    | pushed on any other face, or behind another artifact | `POSSESSION_SHOVE_S`, 3 s, or `POSSESSION_SHOVE_DIST`, 96 in |
+    | pushed on any other face, or behind another artifact | `POSSESSION_SHOVE_S`, 3 s, or `POSSESSION_SHOVE_DIST`, 72 in (8 ft from first contact) |
 
     - The intake is `mouthRegion`, the one `intakeClaims` reads, out to where an artifact rests on the front of a full
       robot. DECODE's do not lift. The solids are the ones a robot can be PINNED against (`decodeSolid`).
@@ -512,8 +512,8 @@ total. An older note here claimed the manual said 10/30; that was a PREVIOUS sea
       `POSSESSION_REBILL_S`. A count that flickers inside one violation bills nothing twice and is one clause-B instance. A
       full second within the limit (`PENALTY_CLEAR`) ends it, and the next has its own time.
     - From first contact a full robot taking one along is called at about 2.2 s: 0.75 s until it is herding, then the 1.5.
-    - **Known limit**: the 96 in start when the artifact counts, about 25 in after contact. One straight push on a flat side
-      from wall to wall at 0.35 throttle or more therefore ends with the clock at 0.85 to 0.98 and is free, once.
+    - The 72 in start when the artifact counts, about 25 in after contact. At 96 one straight push from wall to wall ended with
+      the clock at 0.85 to 0.98 and was free.
   - **`POSSESSION_CONFIRM` IS THE OTHER LENIENCY KNOB** (0.35 → 0.45s). Contact plus a fifth of
     a second cannot tell "taking these somewhere" from "arriving among them", which is what
     fouled a robot for nosing deep into a clump. Swept against the full case matrix, 0.65s with
