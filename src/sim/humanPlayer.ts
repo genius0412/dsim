@@ -44,7 +44,7 @@ export function updateHumanPlayers(world: World): void {
         (!v30 ||
           (r.alliance === a &&
             r.hopper.length < C.HOPPER_CAPACITY &&
-            !(inRect(r.pos, base) && hyp(r.vel.x, r.vel.y) <= C.HP_HAND_LOAD_MAX_SPEED))),
+            !(robotIntersectsRect(r, base) && hyp(r.vel.x, r.vel.y) <= C.HP_HAND_LOAD_MAX_SPEED))),
     );
     if (hp.box.length < 6 && !robotInZone) {
       for (let i = world.balls.length - 1; i >= 0; i--) {

@@ -433,6 +433,8 @@ export const SIM_VERSION = 7;
  *      · DECODE HUMAN PLAYER: stands down only for a robot of its own alliance with hopper room that is not parked in
  *        BASE, and an opponent holds up a grab slot only by standing on it. A hand-loaded artifact gets an id of its
  *        own (`allocBallId`).
+ *      · NOT GATED: in DECODE free drive auto fire now works only inside the launch zone (free drive is never
+ *        recorded).
  *      · CHAIN REACTION, play: a standard robot that cannot clear a beam is put out the shortest way (`beamPushOut`); a
  *        drum or dumper shot climbs for `CHAIN_LAUNCH_T_MAX` at most; the catapult's claw picks a ring up over its own
  *        intake (`catalystGrabReach`); a robot out of its Lab Area as AUTO ends scores 5 (`leftLab`).

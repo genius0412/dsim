@@ -397,9 +397,9 @@ export const CHAIN_AIM_TOL = 0.14; // rad heading error under which a turned sho
 export const CHAIN_AIM_GAIN = 4.5; // P-gain turning the robot toward the goal while firing
 export const CHAIN_LAUNCH_LINE_FRAC = 0.92; // fraction of the chassis width the line spans
 export const CHAIN_LAUNCH_Z0 = 10; // in — launch height (into the tall, over-field opening)
-/** the longest climb `launchAt` solves an arc for, s (about 9 ft above the muzzle). A straight shot across the
- *  whole field needs about 1.0 */
-export const CHAIN_LAUNCH_T_MAX = 1.5;
+/** the longest climb `launchAt` solves an arc for, s (an apex just under 12 ft). A straight shot across the whole
+ *  field needs about 1.0; one fired while backing off at 100 in/s needs up to 1.66 (1.5 dropped some short) */
+export const CHAIN_LAUNCH_T_MAX = 1.66;
 
 // DRUM: a CONTINUOUS flywheel across the chassis width, any range. It streams SINGLE
 // Particles at a natural cadence — one every `CHAIN_DRUM_INTERVAL` (± jitter) while armed —

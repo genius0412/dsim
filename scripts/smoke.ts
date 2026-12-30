@@ -322,6 +322,7 @@ import {
   allTouchButtons,
   packTouchControls,
   touchStage,
+  stickInput,
   withDriveThumb,
   touchBuildOf,
   touchButtonsFor,
@@ -544,6 +545,7 @@ import { Renderer } from '../src/render/renderer';
 import type { GameScene } from '../src/games/module';
 import { decodeColliders } from '../src/games/decode/colliders';
 import { createChainWorld } from '../src/games/chain/spawn';
+import { driveHint, hintText } from '../src/tutorial/hints';
 import {
   MATCH_SETTLE_HOLD_S,
   MATCH_SETTLE_MAX_S,
@@ -1040,6 +1042,7 @@ const goldenScore = (w: World): number => w.match.scores.red.total + w.match.sco
   const BASE = { x: 33, y: -39 };
   const scenes: [string, Alliance, { x: number; y: number }][] = [
     ['its own robot parked in BASE', 'blue', BASE],
+    ['its own robot half in BASE, centre 1 in outside', 'blue', { x: 43, y: -39 }],
     ['an opponent parked in that BASE', 'red', BASE],
     ['an opponent 18 in outside the zone', 'red', { x: 31, y: -60 }],
     ['an opponent just outside the zone, by a grab slot', 'red', { x: 37, y: -63 }],
@@ -1049,8 +1052,8 @@ const goldenScore = (w: World): number => w.match.scores.red.total + w.match.sco
     const old = run(a, pos, { patch: 29 });
     check(`human player: works on with ${name}, and stood down before patch 30`, works(now) && old.box === 0 && old.staged === 0, `${JSON.stringify(now)} / ${JSON.stringify(old)}`);
   }
-  check('human player: still stands down for its own robot at the zone with room', run('blue', { x: 45, y: -45 }).box === 0);
-  check('human player: ...but not for one that is full', run('blue', { x: 45, y: -45 }, { hopper: ['purple', 'green', 'purple'] }).box > 0);
+  check('human player: still stands down for its own robot at the zone with room', run('blue', { x: 55, y: -45 }).box === 0);
+  check('human player: ...but not for one that is full', run('blue', { x: 55, y: -45 }, { hopper: ['purple', 'green', 'purple'] }).box > 0);
   check('human player: ...and still stands down for one driving through BASE to the zone', run('blue', BASE, { ticks: 6, speed: 50 }).box === 0);
 
   // a hand-loaded artifact took `max(id) + 1`, the id of the newest one if that had just left the field
@@ -35889,7 +35892,9 @@ function impWorld(g: GameId | 'bb3d', patches: Partial<RobotSpec>[], seed = 4242
 // Reaction's did not move. Again 2026-12-27 for `SIM_PATCH` 22, no gate either: the lip, the two-size head and the folded start.
 const IMP_STANDARD_PINS: Record<string, string> = {
   'decode auto': 'rr=2293 1318016677:2610118131 122560760:3521275839 910756242:2950442094',
-  'decode teleop': 'rr=2385 2830526011:2226150112 1035015855:3293234461 2338123926:2858982848',
+  // 'decode teleop' again for `SIM_PATCH` 30: the human player works on past an opponent or a parked robot, so only the
+  // whole-world half moved. It was rr=2385 2830526011:2226150112 1035015855:3293234461 2338123926:2858982848
+  'decode teleop': 'rr=2385 2830526011:3533002630 1035015855:2094660219 2338123926:1295118794',
   'chain auto': 'rr=1281 628177756:3148586075 3199641062:1566542998 4259352690:3149822245',
   'chain teleop': 'rr=1281 2256841879:3095239556 3284001669:73183289 1872871630:404922659',
   'biobuzz auto': 'rr=1006 1482377169:1034936550 2857890833:804748867 1072979393:2783786321',
@@ -44991,6 +44996,17 @@ function fxImportFixed(): RobotSpec {
   );
 }
 
+// ---- touch, a tank on "One side each": each stick drives its own side -------------------------------
+{
+  const ahead = (rightDrive: boolean): string => {
+    const c = { ...stickInput('drive', 0, -1, rightDrive), ...stickInput('turn', 0, -0.5, rightDrive) };
+    return `${c.leftDrive} ${c.rightDrive}`;
+  };
+  check('touch tank sides: the left thumb is the left wheels, whichever stick drives', ahead(false) === '1 0.5' && ahead(true) === '0.5 1', `${ahead(false)} / ${ahead(true)}`);
+  const hint = hintText(driveHint({ bindings: DEFAULT_BINDINGS, gamepad: false, touch: true, tankSides: true, spec: coerceSpec({ ...DEFAULT_SPEC, drivetrain: 'tank' }) }));
+  check('touch tank sides: the tutorial says so', hint === 'Each stick drives the wheels on its side', hint);
+}
+
 // ---- Chain Reaction: the rules `SIM_PATCH` 30 added ------------------------------------------------
 {
   const solo = (spec: Partial<RobotSpec>, patch?: number): World => {
@@ -45049,6 +45065,23 @@ function fxImportFixed(): RobotSpec {
   check('chain shot: one beside the goal wall peaks under 12 ft', along.length > 0 && along.length === alongOld.length && Math.max(...along) < 12 && Math.max(...alongOld) > 20, `${Math.max(...along).toFixed(1)} ft, was ${Math.max(...alongOld).toFixed(1)}`);
   const across = shot({ x: 30, y: 0 }, 0);
   check('chain shot: an ordinary one is unchanged', across.length > 0 && JSON.stringify(across) === JSON.stringify(shot({ x: 30, y: 0 }, 0, 29)), `${across.map((n) => n.toFixed(2))}`);
+
+  // backing away from the goal the climb is longer, and a 1.5 s cap dropped some of these short
+  const retreat = (scoreMode: 'dumper' | 'drum', x: number, n: number): string => {
+    const w = solo({ scoreMode, shooterMount: 'front', length: 15, width: 15 });
+    const r = w.robots[0];
+    r.aimAssist = false;
+    r.hopper = Array(n).fill('green');
+    for (let i = 0; i < 300; i++) {
+      const fire = r.hopper.length > 0 && i < 60;
+      if (fire) Object.assign(r, { pos: { x, y: 0 }, vel: { x: -100, y: 0 }, heading: 0, angVel: 0 });
+      w.time += SIM_DT;
+      updateChain(w, SIM_DT, new Map([[0, cmd({ fire })]]), true);
+    }
+    return `${w.chain!.scored.blue}/${n}`;
+  };
+  const retreats = [retreat('dumper', 20, 8), retreat('drum', -55, 2)];
+  check('chain shot: every one fired backing off at 100 in/s still reaches the goal', retreats.join(' ') === '8/8 2/2', retreats.join(' '));
 
   // THE CATAPULT'S CLAW over its own intake: the robot drives into the corner assembly until its bumper is on it
   const corner = CHAIN_HALF_X - CHAIN_RINGSTAND_BOX; // the assembly's inner corner

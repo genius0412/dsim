@@ -154,9 +154,10 @@ export function hintText(h: Hint): string {
  */
 export function driveHint(ctx: TutorialHintCtx): Hint {
   const tank = ctx.spec?.drivetrain === 'tank';
+  // touch and pad alike: each stick's up and down is its own side (`stickInput`, `gamepad.ts`)
+  if (tank && ctx.tankSides && (ctx.gamepad || ctx.touch)) return ['Each stick drives the wheels on its side'];
   if (!ctx.gamepad && ctx.touch) return [ctx.touchRight ? 'Right stick to drive, left stick to turn' : 'Left stick to drive, right stick to turn'];
   if (ctx.gamepad) {
-    if (tank && ctx.tankSides) return ['Each stick drives the wheels on its side'];
     const left = ctx.bindings.pad.driveStick === 'left';
     const turn = ctx.bindings.pad.turnWith === 'triggers' ? 'LT and RT' : left ? 'right stick' : 'left stick';
     return [`${left ? 'Left' : 'Right'} stick to drive, ${turn} to turn`];

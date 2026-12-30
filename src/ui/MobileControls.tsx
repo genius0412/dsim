@@ -4,6 +4,7 @@ import type { InputManager } from '../input/input';
 import type { MobileLayout, RobotSpec } from '../types';
 import {
   packTouchControls,
+  stickInput,
   touchBuildOf,
   touchLiveOf,
   touchReady,
@@ -194,7 +195,7 @@ export function MobileControls({
 
   /** a stick's finger is up: centred, and off the command */
   const freeStick = (which: Which): void => {
-    inputManager.setVirtualInput(which === 'drive' ? { driveX: 0, driveY: 0 } : { rotate: 0 });
+    inputManager.setVirtualInput(stickInput(which, 0, 0, !!layout.rightDrive));
     sticks.current[which] = idleStick();
   };
 
@@ -232,8 +233,7 @@ export function MobileControls({
         st.hy = dy;
         const nx = dx / maxR;
         const ny = dy / maxR;
-        if (which === 'drive') inputManager.setVirtualInput({ driveX: nx, driveY: -ny });
-        else inputManager.setVirtualInput({ rotate: -nx });
+        inputManager.setVirtualInput(stickInput(which, nx, ny, !!layout.rightDrive));
       }
     }
     force();
