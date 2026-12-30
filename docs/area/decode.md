@@ -682,9 +682,10 @@ total. An older note here claimed the manual said 10/30; that was a PREVIOUS sea
   CR is unaffected — `updateChainPenalties` gates on `isAuto`/`isTeleop` explicitly, which is
   right for G05/G06. Ordinary free driving with practice dummies draws nothing (measured over
   45 s); a passive dummy can never be PINNED either, since it never attempts to move.
-- **Fouls are EDGE-triggered — NO cooldown/timer** (user was emphatic): fire on the false→true
-  edge, once while held, and AGAIN immediately on re-entry. `fire()` is idempotent within a
-  tick. All penalty state is plain JSON.
+- **Fouls are EDGE-triggered**: fire on the false→true edge, once while held, and AGAIN on re-entry once
+  the condition has been clear for `PENALTY_CLEAR` (1 s), so a contact that flickers off for a tick is not a
+  second foul. That is the only timer (the user was emphatic: no cooldown on a real second foul). `fire()` is
+  idempotent within a tick. All penalty state is plain JSON.
 
 ---
 

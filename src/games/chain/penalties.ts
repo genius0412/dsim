@@ -1,24 +1,27 @@
-import type { Alliance, RobotState, Vec2, World } from '../../types';
+import type { RobotCommand, RobotState, Vec2, World } from '../../types';
+import { PENALTY_CLEAR, simPatchAtLeast } from '../../config';
 import { hyp } from '../../math';
-import { robotCorners, robotHullWorld } from '../../sim/physics';
+import { driveIntent, robotCorners, robotHullWorld } from '../../sim/physics';
 import { polySatGap } from '../../sim/imported';
 import { awardFoul } from '../../sim/scoring';
 import { accelSide } from './state';
-import { CHAIN_DIAMOND_R, CHAIN_ENDGAME_S, CHAIN_FOUL_SLOP } from './config';
+import { CHAIN_DIAMOND_R, CHAIN_ENDGAME_S, CHAIN_FOUL_REPEAT_S, CHAIN_FOUL_SLOP } from './config';
 
 /**
  * Chain Reaction penalty engine (manual §3.3). Runs each tick AFTER `updateChain` (so endgame
  * state is current). Only the runtime, contact rules are modeled — all MAJORs per the manual,
  * awarded to the VICTIM alliance via `awardFoul`:
  *  • G06 — during AUTONOMOUS, contacting an opponent that is COMPLETELY within its own Alliance
- *    Section (its half, excluding the neutral Particle Zone) → MAJOR on the aggressor.
+ *    Section (its half, excluding the neutral Particle Zone) → MAJOR on the aggressor. Nobody pays when both
+ *    are at home, and a robot that neither drives at the other nor stands in its half did nothing.
  *  • G05 — during END GAME, contacting an opponent that is ASCENDING (on a Ring Stand) → MAJOR.
- * Fouls are EDGE-triggered (fire on the false→true edge, once while held, again on re-entry) via
- * `chain.foulEdge`. G01–G04 (control/expansion/start) are structurally enforced; G07 (de-score)
+ * One contact is one foul, and it ends once the two have been apart for `PENALTY_CLEAR`. A robot that keeps driving at
+ * the other is billed again every `CHAIN_FOUL_REPEAT_S`. (Before `SIM_PATCH` 30 a foul fired on each false→true edge
+ * of `chain.foulEdge`.) G01–G04 (control/expansion/start) are structurally enforced; G07 (de-score)
  * is legal; G02 plowing + G08 "prolonged restriction" + G09 (accelerator-exit obstruction) are
  * intentionally not modeled.
  */
-export function updateChainPenalties(world: World): void {
+export function updateChainPenalties(world: World, commands: Map<number, RobotCommand>): void {
   const chain = world.chain;
   if (!chain) return;
   const phase = world.match.phase;
@@ -30,9 +33,22 @@ export function updateChainPenalties(world: World): void {
     return;
   }
 
+  const v30 = simPatchAtLeast(world, 30);
+  const eps = world.penalties.episodes; // `key`: last contact. `key:billed`: last foul
+  const inContact = (key: string): boolean => world.time - (eps[key] ?? -Infinity) <= PENALTY_CLEAR;
   const seen: Record<string, boolean> = {};
-  const fire = (key: string, offender: Alliance, rule: string): void => {
-    if (!chain.foulEdge[key]) awardFoul(world, offender, 'major', rule);
+  const fire = (rule: 'g05' | 'g06', by: RobotState, victim: RobotState, text: string): void => {
+    const key = `${rule}-${by.id}-${victim.id}`;
+    if (v30) {
+      const again = drivesAt(by, victim, commands) && world.time - (eps[`${key}:billed`] ?? -Infinity) >= CHAIN_FOUL_REPEAT_S;
+      if (!inContact(key) || again) {
+        awardFoul(world, by.alliance, 'major', text);
+        eps[`${key}:billed`] = world.time;
+      }
+      eps[key] = world.time;
+      return;
+    }
+    if (!chain.foulEdge[key]) awardFoul(world, by.alliance, 'major', text);
     seen[key] = true;
   };
 
@@ -45,17 +61,36 @@ export function updateChainPenalties(world: World): void {
       if (!robotsContact(A, B)) continue;
       if (isAuto) {
         // G06: whoever contacts a protected (fully-in-own-section) opponent is the offender
-        if (protectedInAuto(B)) fire(`g06-${A.id}-${B.id}`, A.alliance, 'G06 contact in the opponent’s section');
-        if (protectedInAuto(A)) fire(`g06-${B.id}-${A.id}`, B.alliance, 'G06 contact in the opponent’s section');
+        const homeA = protectedInAuto(A);
+        const homeB = protectedInAuto(B);
+        const pays = (by: RobotState, victim: RobotState): boolean =>
+          !v30 || (!(homeA && homeB) && (inOpponentSection(by) || drivesAt(by, victim, commands)));
+        if (homeB && pays(A, B)) fire('g06', A, B, 'G06 contact in the opponent’s section');
+        if (homeA && pays(B, A)) fire('g06', B, A, 'G06 contact in the opponent’s section');
       }
       if (isEndgame) {
-        if (chain.endgame[B.id] === 'ascended') fire(`g05-${A.id}-${B.id}`, A.alliance, 'G05 contact with an ascending robot');
-        if (chain.endgame[A.id] === 'ascended') fire(`g05-${B.id}-${A.id}`, B.alliance, 'G05 contact with an ascending robot');
+        // a hit knocks the robot out of 'ascended' for a moment: it is still the same contact
+        for (const key of [`g05-${A.id}-${B.id}`, `g05-${B.id}-${A.id}`]) if (v30 && inContact(key)) eps[key] = world.time;
+        if (chain.endgame[B.id] === 'ascended') fire('g05', A, B, 'G05 contact with an ascending robot');
+        if (chain.endgame[A.id] === 'ascended') fire('g05', B, A, 'G05 contact with an ascending robot');
       }
     }
   }
 
   chain.foulEdge = seen;
+}
+
+/** is `a`'s own stick taking it toward `b`? */
+function drivesAt(a: RobotState, b: RobotState, commands: Map<number, RobotCommand>): boolean {
+  const v = driveIntent(a, commands.get(a.id));
+  const dx = b.pos.x - a.pos.x;
+  const dy = b.pos.y - a.pos.y;
+  return v.x * dx + v.y * dy > 0.05 * hyp(dx, dy);
+}
+
+/** is its centre in the opponent's half, outside the neutral Particle Zone? */
+function inOpponentSection(r: RobotState): boolean {
+  return r.pos.x * accelSide(r.alliance) < 0 && Math.abs(r.pos.x) + Math.abs(r.pos.y) >= CHAIN_DIAMOND_R;
 }
 
 /** a robot is protected in AUTO when its whole footprint is inside its OWN alliance section

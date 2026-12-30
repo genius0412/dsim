@@ -27397,7 +27397,7 @@ const dumperSetup = (): RobotSetup => {
   // ── PENALTIES (G05 endgame ascend / G06 auto section) ──
   // G06: in AUTO, contacting an opponent that is COMPLETELY in its own section → MAJOR
   // on the aggressor. Blue sits fully in its half (x>0, outside the particle diamond);
-  // red touches it → foul RED.
+  // red drives at it → foul RED.
   {
     const w = createChainWorld('match', 20, [chainSetup(0, 'blue'), chainSetup(1, 'red')]);
     w.match.phase = 'auto';
@@ -27405,14 +27405,14 @@ const dumperSetup = (): RobotSetup => {
     const blue = w.robots[0];
     const red = w.robots[1];
     blue.heading = 0; blue.pos = { x: 45, y: 0 }; blue.vel = { x: 0, y: 0 };
-    red.heading = 0; red.pos = { x: 30, y: 0 }; red.vel = { x: 0, y: 0 };
-    chainStep(w, SIM_DT, new Map());
+    red.heading = 0; red.pos = { x: 30, y: 0 }; red.vel = { x: 0, y: 0 }; red.fieldCentric = false;
+    chainStep(w, SIM_DT, new Map([[red.id, cmd({ driveY: 1 })]]));
     check('chain penalty G06: contacting a section-protected opponent in auto → MAJOR on aggressor',
       w.match.fouls.red.major === 1 && w.match.fouls.blue.major === 0,
       `red=${w.match.fouls.red.major} blue=${w.match.fouls.blue.major}`);
     check('chain penalty G06: victim (blue) gets the foul points', w.match.scores.blue.foulPoints === PTS_FOUL_MAJOR);
     // edge-triggered: held contact does NOT re-award on the next tick
-    chainStep(w, SIM_DT, new Map());
+    chainStep(w, SIM_DT, new Map([[red.id, cmd({ driveY: 1 })]]));
     check('chain penalty: EDGE-triggered (held contact fires once)', w.match.fouls.red.major === 1);
   }
   // G06 does NOT fire outside auto/teleop (e.g. pre) — same geometry, no foul
@@ -27438,6 +27438,55 @@ const dumperSetup = (): RobotSetup => {
     check('chain penalty G05: contacting an ascending opponent in endgame → MAJOR on aggressor',
       w.match.fouls.red.major === 1, `red=${w.match.fouls.red.major}`);
   }
+  // G05 (`SIM_PATCH` 30): one push is one foul, though the hit knocks the robot out of 'ascended' for a moment;
+  // a robot that keeps driving at it is billed again every 3 s, and one that only stands there is not
+  {
+    const g05 = (seconds: number, stick: (redX: number, t: number) => number, hold: boolean, patch?: number): number => {
+      const w = createChainWorld('match', 20, [chainSetup(0, 'blue'), chainSetup(1, 'red')]);
+      w.match.phase = 'teleop';
+      w.match.phaseTimeLeft = 19.9;
+      w.balls.length = 0;
+      if (patch) w.simPatch = patch;
+      const [blue, red] = w.robots;
+      for (const q of w.robots) { q.fieldCentric = false; q.heading = 0; q.vel = { x: 0, y: 0 }; }
+      blue.pos = { x: 60, y: 60 };
+      red.pos = { x: hold ? 42.8 : 28, y: 60 };
+      for (let i = 0; i < seconds * 60; i++) {
+        if (hold) { blue.pos = { x: 60, y: 60 }; blue.vel = { x: 0, y: 0 }; blue.heading = 0; blue.angVel = 0; w.chain!.endgame[blue.id] = 'ascended'; }
+        chainStep(w, SIM_DT, new Map([[red.id, cmd({ driveY: stick(red.pos.x, i / 60) })]]));
+      }
+      return w.match.fouls.red.major;
+    };
+    const push = (_x: number, t: number): number => (t < 1.5 ? 0.35 : 0);
+    check('chain penalty G05: one push is one MAJOR', g05(5, push, false) === 1 && g05(5, push, false, 29) === 2, `${g05(5, push, false)}, before 30: ${g05(5, push, false, 29)}`);
+    let tap = 1;
+    const lean = g05(19, () => 0.6, true);
+    const taps = g05(19, (x) => (tap = x > 42.8 ? -1 : x < 40.5 ? 1 : tap) * 0.6, true);
+    check('chain penalty G05: leaning on it or tapping it for 19 s is billed every 3 s', lean === 7 && taps === 7, `lean ${lean}, taps ${taps}`);
+    check('chain penalty G05: standing against it is billed once', g05(19, () => 0, true) === 1);
+  }
+  // G06 (`SIM_PATCH` 30): only the robot that drives at the other or stands in its half pays
+  {
+    const g06 = (blueX: number, redX: number, blueStick: number, redStick: number, patch?: number): string => {
+      const w = createChainWorld('match', 20, [chainSetup(0, 'blue'), chainSetup(1, 'red')]);
+      w.match.phase = 'auto';
+      w.match.phaseTimeLeft = 25;
+      w.balls.length = 0;
+      if (patch) w.simPatch = patch;
+      const [blue, red] = w.robots;
+      for (const q of w.robots) { q.fieldCentric = false; q.heading = 0; q.vel = { x: 0, y: 0 }; }
+      blue.pos = { x: blueX, y: 45 };
+      red.pos = { x: redX, y: 45 };
+      // until they first touch, and the tick the call is made
+      for (let i = 0; i < 90 && w.match.fouls.red.major + w.match.fouls.blue.major === 0; i++) {
+        chainStep(w, SIM_DT, new Map([[blue.id, cmd({ driveY: blueStick })], [red.id, cmd({ driveY: redStick })]]));
+      }
+      return `${w.match.fouls.red.major}/${w.match.fouls.blue.major}`;
+    };
+    const both = (patch?: number): string =>
+      [g06(8.7, -8.7, 0, 0, patch), g06(30, -3, -0.5, 0, patch), g06(50, 18, -1, 0, patch), g06(30, -3, 0, 1, patch)].join(' ');
+    check('chain penalty G06: both at home, or an idle robot on the line rammed, costs that robot nothing; parked in their half or driving at them does', both() === '0/0 0/1 1/0 1/0' && both(29) !== both(), `${both()}, before 30: ${both(29)}`);
+  }
   // foul points fold into the CR alliance TOTAL (particles + endgame + fouls)
   {
     const w = createChainWorld('match', 24, [chainSetup(0, 'blue'), chainSetup(1, 'red')]);
@@ -27445,8 +27494,8 @@ const dumperSetup = (): RobotSetup => {
     w.match.phaseTimeLeft = 20;
     const blue = w.robots[0]; const red = w.robots[1];
     blue.heading = 0; blue.pos = { x: 45, y: 0 }; blue.vel = { x: 0, y: 0 };
-    red.heading = 0; red.pos = { x: 30, y: 0 }; red.vel = { x: 0, y: 0 };
-    chainStep(w, SIM_DT, new Map());
+    red.heading = 0; red.pos = { x: 30, y: 0 }; red.vel = { x: 0, y: 0 }; red.fieldCentric = false;
+    chainStep(w, SIM_DT, new Map([[red.id, cmd({ driveY: 1 })]]));
     check('chain penalty: foul points fold into the alliance total', w.match.scores.blue.total === PTS_FOUL_MAJOR);
   }
 

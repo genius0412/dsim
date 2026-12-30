@@ -290,11 +290,17 @@ floor + ring-stand anchors and two alliance robots never stack.
 Only the runtime CONTACT rules are modeled, and all are **MAJOR**, awarded to the victim:
 
 - **G06** — during AUTO, contacting an opponent COMPLETELY within its own Alliance Section (its
-  half, EXCLUDING the neutral Particle Zone diamond) → MAJOR on the aggressor.
+  half, EXCLUDING the neutral Particle Zone diamond) → MAJOR on the aggressor. Nobody pays when BOTH are at
+  home. Otherwise a robot pays only if its own stick drives at the other, or its centre is in the other's
+  half outside the diamond (`SIM_PATCH` 30).
 - **G05** — during ENDGAME, contacting an ASCENDING opponent → MAJOR.
 
-Edge-triggered via `chain.foulEdge` (same discipline as DECODE: fire on the false→true edge,
-once while held, again on re-entry) and cleared outside auto/teleop. G01–G04 are structurally
+One contact is one foul, the same discipline as DECODE: it ends only once the two have been apart for
+`PENALTY_CLEAR` (1 s), so a hit that knocks the victim out of 'ascended' for a moment is not billed twice. A
+robot that keeps DRIVING at the other is billed again every `CHAIN_FOUL_REPEAT_S` (3 s), or one MAJOR would
+buy the whole end game; one that only stands there is not, or the victim could lean on an idle robot for
+points. The clocks are `world.penalties.episodes` (`SIM_PATCH` 30; `chain.foulEdge` before, which had no
+re-arm time and billed one push up to five times). G01–G04 are structurally
 enforced; G07 (de-score) is legal — you can lift a ring off EITHER goal's hook. G02 plowing,
 G08, G09 are intentionally not modeled.
 

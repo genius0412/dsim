@@ -1006,6 +1006,7 @@ export const CHAIN_PRELAUNCH_VZ = 95; // in/s base upward arc on the way out (±
  * "prolonged restriction", and G09 (accelerator-exit obstruction) are intentionally NOT modeled.
  */
 export const CHAIN_FOUL_SLOP = 1; // in of bumper slack for the robot-robot contact test
+export const CHAIN_FOUL_REPEAT_S = 3; // s: a robot that keeps driving at a protected one is billed again this often
 
 /**
  * CHAIN REACTION ROBOT PRESETS — archetype cards for the CR builder (parallel to

@@ -410,7 +410,7 @@ export const SIM_VERSION = 7;
  *  29  BIOBUZZ: a FLOWER ramp counts toward R105's 24 in at its furthest out, on its way down (`BB_RAMP_SWING_OUT`), so a
  *      ramp robot may be up to 1.5 in shorter. NOT gated, as 26 is not. 2026-12-29, `alpha`.
  *
- *  30  BIOBUZZ and DECODE fouls, one release in parts; what each part changes is listed here. 2026-12-30, `alpha`.
+ *  30  Fouls in all three games, one release in parts; what each part changes is listed here. 2026-12-30, `alpha`.
  *      · OVER-POSSESSION: a loose artifact stops counting `POSSESSION_BRIDGE_S` after the robot leaves it, both games.
  *        BIOBUZZ G407 gives a driver time to let one go (`overGrace`), one hold draws one MAJOR at most, and an
  *        unbroken hold is a new instance every `BB_CONTROL_AGAIN_S`. DECODE G408 gives the same time, at the same price
@@ -424,6 +424,9 @@ export const SIM_VERSION = 7;
  *      · BIOBUZZ: G421 sees the HIVE frame bars (`bbPinPath`); G402 bills one crossing once however many robots it hits;
  *        3D warns G409 for a spilled element a robot keeps, not one that bounces off it, and never a practice dummy or
  *        a robot that is off (`bbSpillKept`).
+ *      · CHAIN REACTION G05 and G06: one contact is one MAJOR until the two have been apart for `PENALTY_CLEAR`, and a
+ *        robot that keeps driving at the other is billed again every `CHAIN_FOUL_REPEAT_S`. G06 bills nobody when both
+ *        are at home, and otherwise only a robot that drives at the other or stands in its half.
  *
  *  LEDGER NOTES (comment only; the next patch is 31).
  *  · THE IMPORT FOOT FIRST SHIPPED UNDER 14 (013dbfe3, 2026-12-09) and moved under 15. An import
