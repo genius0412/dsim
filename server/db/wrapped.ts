@@ -25,7 +25,7 @@ import {
   type WrappedRanked,
 } from '../../src/wrapped';
 import { q } from './pool';
-import { boardPhysics, currentSeasonNumber, recordRank } from './repo';
+import { boardPhysics, currentSeasonNumber, NOT_STAND_IN, recordRank } from './repo';
 
 const YEAR_START = `${WRAPPED_YEAR}-01-01T00:00:00Z`;
 const YEAR_END = `${WRAPPED_YEAR + 1}-01-01T00:00:00Z`;
@@ -101,7 +101,7 @@ async function readPopulation(): Promise<Population> {
            where r.partner_id is not null and r.created_at >= $1::timestamptz and r.created_at < $2::timestamptz
          union all
          select p.user_id from match_participants p join matches m on m.id = p.match_id
-           where m.created_at >= $1::timestamptz and m.created_at < $2::timestamptz
+           where m.created_at >= $1::timestamptz and m.created_at < $2::timestamptz and ${NOT_STAND_IN('p.user_id')}
        ) e group by u order by n desc limit ${POP_ROWS_MAX}`,
       [YEAR_START, YEAR_END],
     ),

@@ -4,6 +4,7 @@ import { LinkedAccounts } from './LinkedAccounts';
 import type { GameSettings } from '../game';
 import { freshSettings } from './robotPresets';
 import { authEnabled, authClient } from '../lib/authClient';
+import { appUrl } from '../lib/authFlows';
 import {
   CODE_MAX,
   hasPasswordLogin,
@@ -425,8 +426,13 @@ export function DeleteAccount() {
           account standing, and every friendship, block, and invite.
         </p>
         <p className="ds-hint">
-          Matches you played stay on other players’ history without your name, and payment records
-          are kept (without your email) because they are financial records. Your sign-in identity
+          Matches you played stay in other players’ history as “Deleted player”, with the score and
+          ratings. A duo record stays with your partner, without your name or robot. Payment records
+          are kept without your email. Paid months you have not used come back if you sign in again
+          before they run out, unless the payment was refunded. A suspension or ranked lock stays
+          too. The <a className="md-link" href={appUrl('/privacy')} target="_blank" rel="noopener noreferrer">
+            privacy policy
+          </a> lists everything that is kept, and for how long. Your sign-in identity
           itself lives with our authentication provider. Delete it there too if you want it gone.
         </p>
         <div className="ds-claim-row">

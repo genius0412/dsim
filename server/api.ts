@@ -100,6 +100,7 @@ import {
   UsernameTakenError,
   profileNames,
   hadEarlierSupport,
+  isStandIn,
   FRIEND_REQUESTS_MAX,
 } from './db/repo';
 import { announce, supporterAnnouncement } from './communityEvents';
@@ -2136,6 +2137,10 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse): Prom
       if (!profile) return json(404, { error: 'no such user' }), true;
       return json(200, profile), true;
     }
+
+    // a deleted player's stand-in is a name in somebody's match, never a page of its own
+    const byId = url.pathname.match(/^\/api\/user\/([^/]+)/);
+    if (byId && isStandIn(decodeURIComponent(byId[1]))) return json(404, { error: 'no such user' }), true;
 
     const matchesMatch = url.pathname.match(/^\/api\/user\/([^/]+)\/matches$/);
     if (matchesMatch) {

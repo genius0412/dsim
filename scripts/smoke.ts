@@ -27935,7 +27935,7 @@ const dumperSetup = (): RobotSetup => {
   /* ---- the terms gate ------------------------------------------------------ */
   check(
     'terms gate: LEGAL_VERSION is the ISO form of LEGAL_UPDATED',
-    LEGAL_VERSION === '2026-11-28',
+    LEGAL_VERSION === '2026-12-30',
     LEGAL_UPDATED + ' -> ' + LEGAL_VERSION,
   );
   check(
@@ -51159,9 +51159,35 @@ function fxImportFixed(): RobotSpec {
       /outline and measurements/.test(body) && /only if you turn sharing on/i.test(body) && /never\s+written to a database or a replay/.test(body) && /In a Public room/.test(body) && /signed-in/.test(body) && /keeps it until they leave that room/.test(body) && /show any robot as an outline on their own screen/.test(body) && /report a look after a match/.test(body));
     check('L2.10: the Replays bullet says what a room replay holds of an import', /A replay of a room match with an imported robot\s+also holds that robot’s measurements, never its model or pictures\./.test(P));
     check('L2.10: the terms carry the Imported robots paragraph', /\*\*Imported robots\.\*\* Import only CAD you have the right to use\./.test(LEG.TERMS_MD) && LEG.TERMS_MD.includes('A look must not be offensive: players can hide') && LEG.TERMS_MD.includes('may lose access.'));
-    check('L2.10: the revision is today, and the key derived from it follows', LEG.LEGAL_UPDATED === 'November 28, 2026' && LEG.LEGAL_VERSION === '2026-11-28', LEG.LEGAL_VERSION);
+    check('L2.10: the revision is today, and the key derived from it follows', LEG.LEGAL_UPDATED === 'December 30, 2026' && LEG.LEGAL_VERSION === '2026-12-30', LEG.LEGAL_VERSION);
     check('L2.10: the new text uses typographic apostrophes and no spaced dash', !/\w'\w/.test(body) && !/ [-–—] /.test(body) && !/ [-–—] /.test(LEG.TERMS_MD.slice(LEG.TERMS_MD.indexOf('**Imported robots.**'), LEG.TERMS_MD.indexOf('## What we do not promise'))));
   }
+}
+// ====================================================================================================
+// WHAT AN ACCOUNT DELETION KEEPS: the policy, the delete panel and the FAQ say what `deleteAccount` does
+// (`npm run dbtest`, "deletion:", holds the deletion itself). And a tied match reads TIE, not LOSS.
+// ====================================================================================================
+{
+  const LEG = await import('../src/legalText');
+  const flat = (s: string): string => s.replace(/\r\n/g, '\n').replace(/\s+/g, ' ');
+  const P = flat(LEG.PRIVACY_MD);
+  const at = P.indexOf('## What stays after you delete your account');
+  const kept = P.slice(at, P.indexOf('If you are in the UK, EU', at));
+  const says = (re: RegExp): boolean => at > 0 && re.test(kept);
+  check('deletion text: the policy lists every thing that stays, and no longer says there are two',
+    !/Two things deliberately survive/.test(P) && ['Matches you played', 'Duo records', 'Payments', 'Paid months you have not used', 'A suspension, a lock on ranked play', 'Competitions', 'Moderation', 'Matches other people hosted'].every((t) => kept.includes(`**${t}`)));
+  check('deletion text: ...the match side: “Deleted player”, what is kept of it, for how long, and that it shares a random number',
+    says(/shown as “Deleted player”/) && says(/the score, the result, the type of drivetrain, your rating before and after, and any rating points you lost for leaving/) && says(/one random number that is not linked to you/) && says(/for as long as the matches are/));
+  check('deletion text: ...the duo record goes to the partner without the name or robot, and which replay goes',
+    says(/stay with your partner, as their own record/) && says(/Your name and your robot are removed/) && says(/first driver of the run, its replay is deleted/));
+  check('deletion text: ...the paid months: what is kept, until when, and none for a refunded payment',
+    says(/the date your membership ends and which payments paid for it/) && says(/deleted within an hour or so of that date passing/) && says(/refunded payment gives no months back/));
+  const panel = flat(readFileSync('src/ui/Account.tsx', 'utf8'));
+  check('deletion text: the delete panel says the same in short and links the policy',
+    /as “Deleted player”, with the score and ratings/.test(panel) && /A duo record stays with your partner, without your name or robot/.test(panel) && /unless the payment was refunded/.test(panel) && /href=\{appUrl\('\/privacy'\)\}/.test(panel));
+  check('deletion text: ...and so does the FAQ', /as “Deleted player”, and a duo record stays with your partner/.test(readFileSync('site/pages/faq.html', 'utf8')));
+  const hist = readFileSync('src/ui/MatchHistory.tsx', 'utf8');
+  check('tie text: a versus match with no winner reads TIE in the table and Tie on a phone', /r\.won == null \? \(\s*<span className="mh-result">TIE<\/span>/.test(hist) && /r\.won == null \? 'Tie'/.test(hist));
 }
 // ====================================================================================================
 // BATCH Q: the Outline button draws its pressed state (Q1); a look refused for want of an account is

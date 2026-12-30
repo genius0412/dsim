@@ -142,6 +142,16 @@ canonicalizes `pathname + search` on mount, so anything put there is stripped.
   leaves an opaque-id row (suspension deadline, standing score, lock — no reason text, no PII)
   only when there is a sanction to carry, `getSuspension` / `getStanding` answer from it while
   no profile exists, and `ensureProfile` re-applies and deletes it when the profile is re-created.
+  The same row carries a supporter's UNUSED PAID MONTHS (0067): the end date and which payments pay for
+  it, so a payment refunded after the deletion gives none back. `clearSpentTombstones` drops both once
+  the date passes (boot, and hourly while anybody is on).
+- ⚠️ **A DELETED PLAYER'S MATCHES BELONG TO A STAND-IN, AND A STAND-IN IS NOBODY.** `deleteAccount` moves
+  the seats (and the rating charges and refunds, stripped to the points) to a `profiles` row
+  `deleted:<random>`, "Deleted player", no username, one per deletion. The opponent keeps "300 – 250" and
+  the act still recalculates. **Any new read that lists, counts, finds or opens players off `profiles` or
+  `match_participants` leaves it out with `isStandIn` / `NOT_STAND_IN`**, and a read that prints a match
+  shows `shownId`, never the row's own id. A duo record goes to the partner. What is kept is listed in
+  `src/legalText.ts` and the delete panel: change them together.
 - **The other four things a moderator can now do**, all on the account panel, all audited:
   **clear an abusive @username** (`clearUsername` — CLEARED, not set, so the account goes back
   through `UsernameGate` and the moderator is not choosing somebody's permanent public name);
@@ -571,8 +581,8 @@ your opponent can defeat is not one. The consequence is real and intended: almos
 public, and the account toggle says so in its own copy rather than letting somebody infer it
 from a switch.
 ⚠️ **UNANIMITY IS OVER THE ROSTER, NOT OVER THE ROWS THAT SURVIVE.** `match_participants` holds a
-row only for an AUTHED player (`persistMatch` drops the rest) and cascades away with a deleted
-profile, so "every row says yes" is NOT "everyone who played said yes". A 1v1 against a
+row only for an AUTHED player (`persistMatch` drops the rest), and a deleted player's stand-in never
+opts in, so "every row says yes" is NOT "everyone who played said yes". A 1v1 against a
 signed-out opponent stores ONE row, and publishing on that row alone publishes a match against
 somebody who was never asked and has no account to ask with. So the count is checked against what
 `matches.mode` says the roster was — `ROSTER_SIZE`, 2 for a 1v1 and 4 for a 2v2 — and short of
@@ -595,7 +605,8 @@ BOTH alliances (vs a guest, alone, two accounts on one side), and a room that ha
 wrote nothing. So the game never reached anyone's history. Now only a RANKED room needs both
 sides. A custom one writes its row whatever the roster, and a bot room (`MatchOutcome.bots`)
 does too but credits no `user_activity`. The Career panel's "Ranked W–L" is `m.ranked` only,
-so these add no free wins. A short roster never goes public (see UNANIMITY above), so a
+so these add no free wins. A TIE is `won` null (0068): played, and neither a win nor a loss, so count
+losses as `not won`, never as played minus wins. A short roster never goes public (see UNANIMITY above), so a
 one-sided game is watchable by its players and staff only.
 **THE RECORDS FEED (`GET /api/records/recent?window&game`, 2026-10-10).** New No.1s and top-3 scores of the
 CURRENT season, solo and duo, over `day` / `week` / `month` / `season`. A run is an entry when it was its
@@ -930,6 +941,13 @@ microtask flush. Rated friend games are farmable by a colluding pair and deliber
 unmitigated (as chess.com), except that a rated 1v1 challenge takes no margin multiplier
 (below); damp repeat-opponent deltas in `ranked.ts` if it shows up.
 
+**FRIEND REQUESTS HAVE A LIMIT (0070).** 50 waiting at once per sender (`FRIEND_REQUESTS_MAX`), and a
+declined one cannot reach the same player again for 30 days (`friend_declines`). ⚠️ **The sender must not
+be able to tell**: a declined request stays in their Sent list, answers "Request already sent.", can be
+cancelled and sent again, and counts towards the 50, like one nobody has answered. So anything that
+shows or counts a sender's requests reads `OUTGOING_SQL`, never `friend_requests` alone. If the player
+who declined adds the sender within the 30 days, they are friends at once.
+
 **RATING ADJUSTMENTS AND 2v2 BALANCE (2026-09-27, owner-approved, NO ranked reset).** Plain
 Glicko-2 with one game per rating period had three measured failures, and each fix is applied
 when a rating is READ or COMPUTED, never by rewriting stored rows:
@@ -1003,7 +1021,10 @@ to decide on.
   the log, so every match finished before it is in it and one finishing during it waits and rates
   on top; it rewrites boards (never games), snapshots, every match's before/after and stamp,
   stores the overwritten values in `rating_recalcs.backup`, and sends `rating.recalculated` to
-  each player whose rating moved, all in that one transaction. A second run is a no-op.
+  each player whose rating moved, all in that one transaction. A second run is a no-op. A deleted
+  player's stand-in is rated against and its match rows are rewritten, but it has no board, snapshot or
+  notice. A match that lost a player before stand-ins existed (0067) is a `problem`, and its act stays
+  refused.
 - **Placement is per mode: 10 games for 1v1, 7 for 2v2** (`RANKED_PLACEMENT`, owner
   2026-10-03), for the live board, the profile rank, the in-match "?" and the act podium.
   Archived seasons keep 5 (`boardMinGames`, from each game's live season that day: DECODE 7,

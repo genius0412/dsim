@@ -20,7 +20,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { dbEnabled, q, tx } from './db/pool';
 import {
   correctMatchScore, getReplay, listReportsFor, listScoreReports, listStandingEvents, matchScoreDetail,
-  resolveScoreReport, setReportsStatus, standingsFor, userRecentMatches, type MatchScoreRow,
+  resolveScoreReport, setReportsStatus, standingsFor, userRecentMatches, NOT_STAND_IN, type MatchScoreRow,
 } from './db/repo';
 import { RECORD_NAMES, rewriteRecordNames } from './db/nameSweep';
 import { locallyBlocked } from './moderation';
@@ -159,7 +159,7 @@ export async function watchQueue(): Promise<Record<string, unknown>> {
   const from = await namesFrom();
   const rows = await q<{ user_id: string; handle: string; username: string | null; t: string }>(
     `select user_id, handle, username, updated_at::text as t from profiles
-      where updated_at > $1::timestamptz order by updated_at fetch first ${NAME_PAGE} rows with ties`,
+      where updated_at > $1::timestamptz and ${NOT_STAND_IN('user_id')} order by updated_at fetch first ${NAME_PAGE} rows with ties`,
     [from],
   );
   const more = rows.length >= NAME_PAGE;
