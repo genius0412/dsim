@@ -261,6 +261,7 @@ const CORS = {
  */
 export function readBody(req: IncomingMessage, limit = 512 * 1024): Promise<string> {
   return new Promise((resolve, reject) => {
+    req.setEncoding('utf8'); // a letter split across two chunks stays one letter
     let data = '';
     let settled = false;
     const done = (err: Error | null, body = ''): void => {

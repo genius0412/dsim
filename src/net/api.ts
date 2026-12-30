@@ -281,7 +281,8 @@ export interface UserMatchRow {
   mode: '1v1' | '2v2';
   alliance: 'red' | 'blue';
   score: number;
-  won: boolean;
+  /** null: a tie */
+  won: boolean | null;
   ratingBefore: number;
   ratingAfter: number;
   createdAt: string;
@@ -298,6 +299,7 @@ export interface UserStats {
   season: number;
   elo: UserEloStat[];
   records: UserRecordStat[];
+  /** a tie is in `played` and in neither of the others */
   match: { played: number; wins: number; losses: number };
   recent: UserMatchRow[];
   /** LIFETIME playtime + games played: this game, and the total across all of them.
@@ -642,7 +644,7 @@ export interface MatchHistoryEntry {
   /** both alliances' final totals (versus only; null for record runs) */
   redScore: number | null;
   blueScore: number | null;
-  won: boolean | null; // versus only
+  won: boolean | null; // versus only; null there = a tie
   eloBefore: number | null;
   eloAfter: number | null;
   players: MatchHistoryPlayer[];

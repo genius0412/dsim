@@ -584,7 +584,7 @@ export function AdminUser({
                   m.mode,
                   m.ranked ? 'ranked' : 'custom',
                   m.score,
-                  m.won === null ? '' : m.won ? 'won' : 'lost',
+                  m.won === null ? 'tied' : m.won ? 'won' : 'lost',
                   m.createdAt,
                   m.replayId ?? '',
                 ]),
@@ -603,7 +603,7 @@ export function AdminUser({
             <div className="adm-report-item row" key={m.matchId}>
               <span className="ds-muted">
                 {GAME_LABEL[m.game] ?? m.game} · {m.ranked ? 'Ranked' : 'Custom'} {m.mode} · {m.score} pts ·{' '}
-                {m.won === null ? '—' : m.won ? 'won' : 'lost'} · <When at={m.createdAt} />
+                {m.won === null ? 'tied' : m.won ? 'won' : 'lost'} · <When at={m.createdAt} />
               </span>
               {m.replayId && onWatchReplay ? (
                 <button className="ds-btn small" onClick={() => onWatchReplay(m.replayId as string, m.matchId)}>

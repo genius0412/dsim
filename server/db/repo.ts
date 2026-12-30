@@ -5370,7 +5370,7 @@ export async function listScoreCorrections(matchId: string): Promise<MatchScoreC
  * WHAT MOVES: every participant's `score` (to their alliance's new total) and their `won`
  * flag, which is re-derived rather than passed in — a correction that left a player recorded
  * as the winner of a match they are now shown losing would be a worse record than the wrong
- * number it replaced. A TIE sets `won` false on both sides, which is what the sim does too.
+ * number it replaced. A TIE sets `won` null on both sides (0068), neither a win nor a loss.
  *
  * WHAT DOES NOT MOVE: the RATING. Glicko-2 is sequential — every match since this one was
  * rated against the numbers it produced — so re-rating one match in the middle means
@@ -5403,7 +5403,8 @@ export async function correctMatchScore(
     await query(
       `update match_participants
           set score = case when alliance = 'red' then $2::int else $3::int end,
-              won   = case when alliance = 'red' then $2::int > $3::int else $3::int > $2::int end
+              won   = case when $2::int = $3::int then null
+                           when alliance = 'red' then $2::int > $3::int else $3::int > $2::int end
         where match_id = $1::uuid`,
       [matchId, red, blue],
     );
@@ -5980,7 +5981,8 @@ export interface UserMatchRow {
   mode: '1v1' | '2v2';
   alliance: 'red' | 'blue';
   score: number;
-  won: boolean;
+  /** null: a tie */
+  won: boolean | null;
   ratingBefore: number;
   ratingAfter: number;
   createdAt: string;
@@ -5996,6 +5998,7 @@ export interface UserStats {
   season: number;
   elo: UserEloStat[];
   records: UserRecordStat[];
+  /** a tie is in `played` and in neither of the others */
   match: { played: number; wins: number; losses: number };
   recent: UserMatchRow[];
   /**
@@ -6111,8 +6114,8 @@ export async function getUserStats(
     ),
     // RANKED only — the Career panel labels it "Ranked W–L", and a custom game can be
     // one-sided or against bots, which would hand out free wins
-    q<{ played: string; wins: string }>(
-      `select count(*) as played, count(*) filter (where mp.won) as wins
+    q<{ played: string; wins: string; losses: string }>(
+      `select count(*) as played, count(*) filter (where mp.won) as wins, count(*) filter (where not mp.won) as losses
        from match_participants mp join matches m on m.id = mp.match_id
        where mp.user_id = $1 and m.balance_version = $2 and m.game = $3 and m.ranked`,
       [userId, balanceVersion, gm],
@@ -6151,6 +6154,7 @@ export async function getUserStats(
   });
   const played = Number(match[0]?.played ?? 0);
   const wins = Number(match[0]?.wins ?? 0);
+  const losses = Number(match[0]?.losses ?? 0);
   const activity = await getActivity(userId);
   const mine = activity.byGame[gm] ?? { games: 0, seconds: 0 };
 
@@ -6163,7 +6167,7 @@ export async function getUserStats(
     season: balanceVersion,
     elo: elos,
     records,
-    match: { played, wins, losses: played - wins },
+    match: { played, wins, losses },
     recent,
     activity: {
       games: mine.games,
@@ -6282,7 +6286,7 @@ export async function addMatchParticipant(p: {
   alliance: 'red' | 'blue';
   drivetrain: string;
   score: number;
-  won: boolean;
+  won: boolean | null;
   /** null for a custom (unranked) match — no rating change */
   ratingBefore: number | null;
   ratingAfter: number | null;
@@ -6311,7 +6315,7 @@ export async function addMatchParticipants(
     alliance: 'red' | 'blue';
     drivetrain: string;
     score: number;
-    won: boolean;
+    won: boolean | null;
     ratingBefore: number | null;
     ratingAfter: number | null;
     /** queued as a premade with their alliance partner (0056); null = unknown / custom */
@@ -6372,7 +6376,7 @@ export interface MatchHistoryEntry {
    * from the participant fan-out below without a dedicated match-score column. */
   redScore: number | null;
   blueScore: number | null;
-  won: boolean | null; // versus only
+  won: boolean | null; // versus only; null there = a tie
   eloBefore: number | null;
   eloAfter: number | null;
   players: MatchHistoryPlayer[]; // everyone who played (incl. the queried user)
@@ -6439,7 +6443,8 @@ export async function userMatchHistory(
              r.drivetrain, r.created_at, r.replay_id::text,
              r.score, null::boolean, null::int, null::int
       from records r
-      where r.user_id = $1 and r.balance_version = $2 and r.game = $3
+      -- a duo run is in BOTH drivers' history, whichever of them the room seated first
+      where (r.user_id = $1 or (r.mode = 'duo' and r.partner_id = $1)) and r.balance_version = $2 and r.game = $3
     )`;
 
   const [rows, countRows] = await Promise.all([
@@ -6525,12 +6530,12 @@ export async function userMatchHistory(
   const recordIds = rows.filter((r) => r.kind === 'record').map((r) => r.id);
   const recPlayers = new Map<string, MatchHistoryPlayer[]>();
   if (recordIds.length) {
-    const recs = await q<{ id: string; partner_id: string | null }>(
-      `select id::text as id, partner_id from records where id = any($1::uuid[])`,
+    const recs = await q<{ id: string; user_id: string; partner_id: string | null }>(
+      `select id::text as id, user_id, partner_id from records where id = any($1::uuid[])`,
       [recordIds],
     );
-    const need = new Set<string>([userId]);
-    for (const r of recs) if (r.partner_id) need.add(r.partner_id);
+    const need = new Set<string>();
+    for (const r of recs) for (const u of [r.user_id, r.partner_id]) if (u) need.add(u);
     const profs = await q<{
       user_id: string;
       handle: string;
@@ -6554,7 +6559,7 @@ export async function userMatchHistory(
       };
     };
     for (const r of recs) {
-      const list = [mk(userId)];
+      const list = [mk(r.user_id)];
       if (r.partner_id) list.push(mk(r.partner_id));
       recPlayers.set(r.id, list);
     }

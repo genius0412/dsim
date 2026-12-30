@@ -1008,7 +1008,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-muted` | src/ui/shell.css:8217 | 93 |
+| `.ds-muted` | src/ui/shell.css:8217 | 92 |
 
 ## `ds-note` — 1
 
