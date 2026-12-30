@@ -254,6 +254,7 @@ import {
   DEFAULT_BINDINGS,
   VIEW_ACTIONS,
   keyConflict,
+  keyWarning,
   padConflict,
   livePad,
   livePadBinds,
@@ -49751,6 +49752,190 @@ function fxImportFixed(): RobotSpec {
     check('H9: ...so adding stable to IMPORTER_CHANNELS opens it, and taking stable out closes it again', opened && closedAgain && isDeepStrictEqual([...list], before));
     check('H9: ...and the test override still wins under LAN_MODE (the window harness runs a LAN server with ROBOT_IMPORT=1 before the flip)', importsOpen('stable', '1', '1') === true);
   }
+}
+
+// THE DESKTOP APP CLOSES, STARTS TWICE AND HOSTS HONESTLY, and Ctrl is not a driving key (PERF-2, 3, 4, 9, 11).
+// `electron/closing.cjs` and `lanHost.cjs` are run; `main.cjs` is pinned as source, as in batch H.
+{
+  const req = (await import('node:module')).createRequire(import.meta.url);
+  const { spawn } = await import('node:child_process');
+  const { createServer } = await import('node:http');
+  const { closeGuard, HOSTING, MATCH } = req(pathResolve('electron/closing.cjs'));
+  const lan = req(pathResolve('electron/lanHost.cjs'));
+  const rd = (p: string): string => readFileSync(p, 'utf8').replace(/\r\n/g, '\n');
+  const main = rd('electron/main.cjs');
+
+  // -- the question
+  let hosting = false;
+  let leave = false;
+  let asked: unknown[] = [];
+  const guard = () => {
+    asked = [];
+    return closeGuard({ hosting: () => hosting, ask: (t: unknown) => { asked.push(t); return leave; } });
+  };
+  let g = guard();
+  check('closing: with nothing to lose the app quits and asks nothing', g.mayQuit() === true && asked.length === 0);
+  check('closing: a page that guards itself (a match) is asked about, and Stay keeps it', g.mayUnload() === false && asked[0] === MATCH);
+  leave = true;
+  check('closing: ...and Leave lets it go', g.mayUnload() === true && asked.length === 2);
+  hosting = true;
+  leave = false;
+  g = guard();
+  check('closing: a running LAN server asks, and Stay keeps it', g.mayQuit() === false && asked[0] === HOSTING);
+  leave = true;
+  check('closing: ...Leave quits, and a match in the same window is not a second question', g.mayQuit() && g.mayUnload() && g.mayQuit() && asked.length === 2);
+  leave = false;
+  g = guard();
+  g.letGo();
+  check('closing: a shutdown or an update install is never held up by a question', g.mayQuit() && g.mayUnload() && asked.length === 0);
+  hosting = false;
+  check(
+    'closing: main.cjs asks on close, quit and unload, BEFORE it stops the LAN server',
+    /win\.on\('close', \(event\) => \{\s*if \(process\.platform !== 'darwin' && !closing\.mayQuit\(\)\) event\.preventDefault\(\);/.test(main) &&
+      /on\('will-prevent-unload', \(event\) => \{\s*if \(closing\.mayUnload\(\)\) event\.preventDefault\(\);/.test(main) &&
+      /app\.on\('before-quit', \(event\) => \{[\s\S]{0,120}?if \(!closing\.mayQuit\(\)\) \{\s*event\.preventDefault\(\);\s*return;\s*\}[\s\S]{0,120}?lanHost\.stop\(\);/.test(main),
+  );
+  check(
+    'closing: ...and lets go for an update install, a sign-out, a shutdown and a signal',
+    /if \(!updater \|\| !readyVersion\) return false;[\s\S]{0,140}?closing\.letGo\(\);[\s\S]{0,200}?quitAndInstall/.test(main) &&
+      /on\('session-end', \(\) => closing\.letGo\(\)\)/.test(main) &&
+      /powerMonitor\.on\('shutdown', \(\) => closing\.letGo\(\)\)/.test(main) &&
+      /process\.on\(signal, \(\) => \{\s*closing\.letGo\(\);\s*app\.quit\(\);/.test(main),
+  );
+
+  // -- the page's half: only a shell that can ask gets the extra guard (an older one would just not close)
+  {
+    const { askBeforeClose } = await import('../src/desktop');
+    const had = Object.getOwnPropertyDescriptor(globalThis, 'window');
+    const held = (bridge: unknown, losing: boolean): boolean => {
+      const win = Object.assign(new EventTarget(), { dsim: bridge });
+      Object.defineProperty(globalThis, 'window', { value: win, configurable: true, writable: true });
+      const undo = askBeforeClose(() => losing);
+      const e = new Event('beforeunload', { cancelable: true });
+      win.dispatchEvent(e);
+      undo();
+      const after = new Event('beforeunload', { cancelable: true });
+      win.dispatchEvent(after);
+      return e.defaultPrevented && !after.defaultPrevented;
+    };
+    try {
+      check('closing: a live match guards the page in a shell that asks, until it is undone', held({ isDesktop: true, asksBeforeClose: true }, true));
+      check(
+        'closing: ...not when nothing would be lost, not on the web, and not in an older shell',
+        !held({ isDesktop: true, asksBeforeClose: true }, false) && !held(undefined, true) && !held({ isDesktop: true }, true),
+      );
+    } finally {
+      if (had) Object.defineProperty(globalThis, 'window', had);
+      else delete (globalThis as { window?: unknown }).window;
+    }
+    check('closing: the preload says this shell asks', /asksBeforeClose: true/.test(rd('electron/preload.cjs')));
+  }
+
+  // -- one copy
+  check(
+    'one copy: a second start ends before it opens anything, and the first comes forward',
+    /if \(!app\.requestSingleInstanceLock\(\)\) process\.exit\(0\);/.test(main) &&
+      main.indexOf('requestSingleInstanceLock()') < main.indexOf('new BrowserWindow(') &&
+      /app\.on\('second-instance', \(\) => \{[\s\S]{0,200}?bringForward\(\);/.test(main) &&
+      /if \(mainWindow\.isMinimized\(\)\) mainWindow\.restore\(\);\s*mainWindow\.show\(\);/.test(main),
+  );
+  check(
+    'one copy: an update lets the lock go first (on Linux the new copy starts before the old one quits)',
+    /app\.releaseSingleInstanceLock\(\);[\s\S]{0,200}?quitAndInstall/.test(main),
+  );
+
+  // -- Host LAN, with a stand-in for the bundled server that listens (or fails to) as the real one does
+  // another copy of DSIM on the port: it answers `/health` as well as ours would
+  const taken = createServer((_q, r) => r.end('ok'));
+  await new Promise<void>((r) => taken.listen(0, '0.0.0.0', r));
+  const port = (taken.address() as { port: number }).port;
+  const tmp = mkdtempSync(joinPath(tmpdir(), 'dsim-lanhost-'));
+  const proc = process as { resourcesPath?: string };
+  const hadResources = proc.resourcesPath;
+  try {
+    const dir = joinPath(tmp, 'app.asar', 'dist-server');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      joinPath(dir, 'lan.mjs'),
+      `import http from 'node:http';
+const s = http.createServer((q, r) => r.end('ok'));
+s.on('error', (e) => { console.error('[server] http server error:', e); process.stderr.write('', () => process.exit(1)); });
+s.listen(Number(process.env.PORT), '0.0.0.0', () => console.log('[server] DECODE game server listening on 0.0.0.0:' + process.env.PORT));`,
+    );
+    proc.resourcesPath = tmp;
+    const app = { isPackaged: true, getPath: () => tmp };
+    const busy = await lan.start(app, { port });
+    check(
+      'host LAN: a port another program holds is said to be in use, and nothing claims to run',
+      new RegExp(`Port ${port} is already in use`).test(String(busy.error)) && lan.status().running === false,
+      JSON.stringify(busy),
+    );
+    // the REAL server on that same port leaves instead of living on with nobody to serve
+    const code = await new Promise<number | string | null>((done) => {
+      const p = spawn(process.execPath, ['--import', 'tsx', 'server/index.ts'], {
+        env: { ...lan.childEnv(tmp, port), SERVE_CLIENT: undefined },
+        stdio: ['ignore', 'ignore', 'pipe'],
+      });
+      let err = '';
+      p.stderr.on('data', (d) => (err += String(d)));
+      const t = setTimeout(() => p.kill('SIGKILL'), 60_000);
+      p.on('close', (c, sig) => {
+        clearTimeout(t);
+        done(/EADDRINUSE/.test(err) ? (c ?? sig) : `no EADDRINUSE line: ${c ?? sig} ${err.slice(0, 200)}`);
+      });
+    });
+    check('host LAN: the server exits when its port is taken, after saying so', code === 1, String(code));
+    taken.closeAllConnections();
+    await new Promise((r) => taken.close(r));
+    const free = await lan.start(app, { port });
+    check('host LAN: ...and on a free port it hosts', free.running === true && free.port === port, JSON.stringify(free));
+    await lan.stop();
+  } finally {
+    await lan.stop();
+    taken.close();
+    if (hadResources === undefined) delete proc.resourcesPath;
+    else proc.resourcesPath = hadResources;
+    rmSync(tmp, { recursive: true, force: true });
+  }
+  check(
+    'host LAN: no other server error ends the process (production logs it and carries on)',
+    /if \(e\.code === 'EADDRINUSE'\) process\.stderr\.write\('', \(\) => process\.exit\(1\)\);/.test(rd('server/index.ts')) &&
+      /process\.on\('uncaughtException', \(e\) => console\.error\(/.test(rd('server/index.ts')),
+  );
+  check(
+    'host LAN: the line the app waits for is the one the server prints',
+    /console\.log\(`\[server\] DECODE game server listening on /.test(rd('server/index.ts')) && /\/listening on\//.test(rd('electron/lanHost.cjs')),
+  );
+
+  // -- npm run dist
+  const dist = (JSON.parse(rd('package.json')) as { scripts: Record<string, string> }).scripts.dist;
+  check(
+    'dist: no Windows-only syntax, and no platform named, so each system builds its own app',
+    /process\.env\.ELECTRON='1'/.test(dist) && !/\bset |--win|--mac|--linux|\$/.test(dist),
+    dist,
+  );
+
+  // -- Ctrl, Cmd and the Windows key
+  check(
+    'driving keys: Ctrl, Cmd and the Windows key are refused, each with its reason',
+    ['control', 'meta', 'os'].every((k) => /can close/.test(keyWarning(k) ?? '')),
+  );
+  check(
+    'driving keys: ...and nothing the app ships, nor Shift, Alt or Tab, is',
+    [...KEY_ACTIONS.flatMap((a) => DEFAULT_BINDINGS.keys[a]), 'shift', 'alt', 'altgraph', 'tab', 'o', 's'].every((k) => keyWarning(k) === null),
+  );
+  const old = mergeBindings({ keys: { ...DEFAULT_BINDINGS.keys, fire: ['control'] } });
+  check(
+    'driving keys: a bind saved before the rule still loads and still works',
+    old.keys.fire.join() === 'control' && effectiveBindings(old, 'decode').keys.fire.join() === 'control',
+  );
+  const cs = rd('src/ui/ControlsSection.tsx');
+  check(
+    'driving keys: the capture refuses before it assigns, and a row holding an old one says why',
+    /const warning = keyWarning\(k\);\s*setRefused\(warning\);\s*if \(warning\) return;\s*const taken = keyConflict\(/.test(cs) &&
+      /const warning = list\.map\(keyWarning\)\.find\(\(w\) => w\);/.test(cs) &&
+      /\{warning && <span className="ds-hint warn ds-bind-warn">\{warning\}<\/span>\}/.test(cs),
+  );
 }
 
 // ---- BATCH J: small UI fixes (merge audit) --------------------------------------------------------

@@ -1651,6 +1651,18 @@ export function seasonUnbound(b: ControlBindings, game: GameId): KeyAction[] {
   );
 }
 
+/**
+ * WHY A KEY MAY NOT BE NEWLY BOUND, or null. Held while driving, Ctrl or Cmd turns the drive keys into
+ * the browser's and the desktop app's own shortcuts: Ctrl+W closes the window, Ctrl+R reloads it, and
+ * a page cannot stop either. A bind saved before this rule keeps working, and its row says this.
+ */
+export function keyWarning(k: string): string | null {
+  if (k === 'control') return 'Ctrl can close the window while you drive.';
+  // `os` is what an older Firefox calls it
+  if (k === 'meta' || k === 'os') return 'The Cmd or Windows key can close or hide the window while you drive.';
+  return null;
+}
+
 /** display label for a bound key */
 export function keyLabel(k: string): string {
   const special: Record<string, string> = {

@@ -38,7 +38,6 @@ const { spawn } = require('node:child_process');
 const { networkInterfaces } = require('node:os');
 const path = require('node:path');
 const fs = require('node:fs');
-const http = require('node:http');
 
 const DEFAULT_PORT = 8787;
 
@@ -160,22 +159,6 @@ function lanAddresses() {
   return out.sort((x, y) => Number(y.private) - Number(x.private));
 }
 
-/** is the server answering yet? Used to report "started" only once it really has. */
-function probe(port) {
-  return new Promise((resolve) => {
-    const req = http.request(
-      { host: '127.0.0.1', port, path: '/health', method: 'GET', timeout: 700 },
-      (res) => {
-        res.resume();
-        resolve(res.statusCode === 200);
-      },
-    );
-    req.on('timeout', () => req.destroy());
-    req.on('error', () => resolve(false));
-    req.end();
-  });
-}
-
 /** what the renderer renders. Safe to call at any time, running or not. */
 function status() {
   return {
@@ -226,7 +209,9 @@ function childEnv(client, port) {
  * Start hosting. Resolves to `status()` on success, or `{ error }` with something specific
  * enough to act on.
  *
- * It WAITS for `/health` rather than reporting success on spawn. A host reads the join URL
+ * It WAITS for ITS OWN server's "listening on" line rather than reporting success on spawn, or on
+ * any answer from the port: another copy of DSIM already there answers `/health` just as well, and
+ * this screen then said "hosting" about somebody else's server. A host reads the join URL
  * off this screen and says it out loud to a room; telling them the server is up a second
  * before it is means the first four people to try it see a connection error. The wait is
  * bounded — the server takes about a second to load Rapier — and an exit inside that window
@@ -259,8 +244,11 @@ async function start(app, opts = {}) {
   child.stderr.on('data', remember);
   let exited = null;
   const mine = child;
-  child.on('exit', (code) => {
+  // `close`, not `exit`: it comes after the last line of output, which is the reason
+  child.on('close', (code) => {
     exited = code;
+  });
+  child.on('exit', () => {
     // only clear the slot if it is still OURS: a stop that has already replaced it, or a
     // start that followed one, must not be un-done by a late exit from the old process
     if (child === mine) child = null;
@@ -269,20 +257,20 @@ async function start(app, opts = {}) {
   // up to ~8s: Rapier's wasm is the slow part of a cold start
   for (let i = 0; i < 40; i++) {
     if (exited !== null) {
-      return { error: lastProblem(exited) };
+      return { error: lastProblem(exited, port) };
     }
-    if (await probe(port)) return status();
+    if (child === mine && log.some((l) => /listening on/.test(l))) return status();
     await new Promise((r) => setTimeout(r, 200));
   }
   await stop();
-  return { error: 'The server started but never answered. Check that nothing else is using this port.' };
+  return { error: 'The server took too long to start. Try again.' };
 }
 
 /** the most useful thing we can say about a server that quit on us */
-function lastProblem(code) {
+function lastProblem(code, port) {
   const line = [...log].reverse().find((l) => /EADDRINUSE|error|Error/.test(l));
   if (line && /EADDRINUSE/.test(line)) {
-    return 'That port is already in use. Another copy of DSIM may already be hosting — stop it, or pick a different port.';
+    return `Port ${port} is already in use by another copy of DSIM or another program. Close it, then host again.`;
   }
   return line
     ? `The server stopped: ${line}`

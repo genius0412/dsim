@@ -58,7 +58,7 @@ expensive to get wrong.
 
 ```bash
 npm run electron   # run the desktop shell against the current build
-npm run dist       # package a Windows installer into release/
+npm run dist       # package the app for the system you are on (Windows, macOS or Linux) into release/
 ```
 
 ## Contributing

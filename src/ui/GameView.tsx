@@ -31,6 +31,7 @@ import { ResultsHost } from './ResultsHost';
 
 import type { NetSession } from '../net/session';
 import { clearActiveGame } from '../net/activeGame';
+import { askBeforeClose } from '../desktop';
 import { TutorialCard } from './TutorialCard';
 import type { Replay, ReplayResult } from '../sim/replay';
 import { moduleFor } from '../games';
@@ -854,6 +855,14 @@ export function GameView({
   useEffect(() => {
     if (hud?.phase === 'post') setMenuOpen(false);
   }, [hud?.phase]);
+  // a match that closing the desktop app would end: a seat in an online one from the moment it
+  // opens, or a solo run once it is going. Not free drive, a lesson, a test drive or watching.
+  const losable =
+    !!hud &&
+    hud.phase !== 'post' &&
+    hud.phase !== 'freeplay' &&
+    (session ? !session.spectator && !hud.net?.failed : hud.phase !== 'pre' && !tutorial && !testDrive);
+  useEffect(() => (losable ? askBeforeClose(() => true) : undefined), [losable]);
   const runKind = session?.spectator
     ? 'You are watching'
     : session

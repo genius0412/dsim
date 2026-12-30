@@ -47,7 +47,7 @@
     "typecheck:nozenith": "tsc -p tsconfig.nozenith.json",
     "electron": "electron .",
     "desktop:bundle": "esbuild electron/updater-entry.cjs --bundle --platform=node --format=cjs --external:electron --outfile=dist-electron/updater.cjs --log-level=warning",
-    "dist": "set ELECTRON=1&& npm run build && npm run server:bundle && npm run desktop:bundle && electron-builder --win",
+    "dist": "node -e \"process.env.ELECTRON='1'; require('child_process').execSync('npm run build', { stdio: 'inherit' })\" && npm run server:bundle && npm run desktop:bundle && electron-builder",
     "dbtest": "tsx scripts/dbtest.ts",
     "sync:alpha": "tsx scripts/sync-alpha-db.ts",
     "adminharness": "tsx scripts/adminharness.ts",

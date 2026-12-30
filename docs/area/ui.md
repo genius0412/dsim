@@ -41,6 +41,10 @@ and then the code. **`uiaudit`** is what actually enforces both, as ratchets.
   steal code in `assignKey` / `assignPadBind` is still there and still tested, but the screen
   only calls it once the bind is free. Everything below that says "steals" describes those
   model functions, not what the player sees.
+  ⚠️ **CTRL, CMD AND THE WINDOWS KEY CANNOT BE NEWLY BOUND** (`keyWarning`, owner 2026-12-30), on the web
+  and the desktop: W drives, and no page can stop Ctrl+W from closing its tab. The capture refuses them
+  the way it refuses a taken key, armed and in red, with the reason. A bind saved before the rule still
+  loads and still works, and its row shows the same reason in `--ds-warn` under the action's name.
   **THE 3D VIEW KEYS ARE BINDINGS** (`VIEW_ACTIONS`: `viewToggle` T, `cameraCycle` L,
   `eyeUp` I, `eyeDown` O; BIOBUZZ-only, keyboard-only, on a "3D view" card in the BIOBUZZ
   scope). They were hard-coded in `graphics/viewKey.ts` and `scene/renderScene.ts`, missing from
