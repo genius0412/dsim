@@ -422,7 +422,7 @@ export const SIM_VERSION = 7;
  *        DECODE gate no G417 or G418, until it goes on that way itself, its partner moves it that way, or it stops short
  *        (`putThere`).
  *      · DECODE G418: nothing is billed while the gate's owner is pushing its own gate open.
- *      · BIOBUZZ: G421 sees the HIVE frame bars (`bbPinPath`); G402 bills one crossing once however many robots it hits;
+ *      · BIOBUZZ: G421 sees the HIVE frame bars (`bbPinPath`); G402 bills robots hit within `BB_G402_REARM_S` of each other once;
  *        3D warns G409 for a spilled element a robot keeps, not one that bounces off it, and never a practice dummy or
  *        a robot that is off (`bbSpillKept`).
  *      · CHAIN REACTION G05 and G06: one contact is one MAJOR until the two have been apart for `PENALTY_CLEAR`, and a
