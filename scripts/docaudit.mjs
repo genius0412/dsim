@@ -163,6 +163,13 @@ const sources = universe.filter((f) => /\.(ts|tsx)$/.test(f) && (f.startsWith('s
   else pass('coverage: every source file is governed by an area guide', `${sources.length} files`);
 }
 
+// ripgrep and git treat a file with a raw NUL as binary and stop searching it
+{
+  const nul = universe.filter((f) => /^(src|server|scripts|electron|api)\/.*\.([cm]?[jt]sx?|css|json|html|md|sql|sh)$/.test(f) && readFileSync(f).includes(0));
+  if (nul.length) fail('text: no source file holds a raw NUL byte', `${nul.join(', ')} — write it as the escape \\x00`);
+  else pass('text: no source file holds a raw NUL byte');
+}
+
 // ---- 4. the core stays lean ------------------------------------------------
 {
   const n = statSync(CLAUDE).size;
