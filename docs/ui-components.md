@@ -82,36 +82,36 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 | class | declared | used |
 |---|---|---|
 | `.ds-comp` | src/ui/competitions.css:3 | 79 |
-| `.ds-comp-acts` | src/ui/competitions.css:64 | 7 |
-| `.ds-comp-alliance` | src/ui/competitions.css:369 | 4 |
-| `.ds-comp-bracket` | src/ui/competitions.css:243 | 1 |
-| `.ds-comp-call` | src/ui/competitions.css:86 | 2 |
-| `.ds-comp-deskcell` | src/ui/competitions.css:409 | 1 |
-| `.ds-comp-facts` | src/ui/competitions.css:418 | 1 |
-| `.ds-comp-grid` | src/ui/competitions.css:394 | 7 |
-| `.ds-comp-head` | src/ui/competitions.css:41 | 2 |
-| `.ds-comp-list` | src/ui/competitions.css:72 | 1 |
-| `.ds-comp-matchscroll` | src/ui/competitions.css:404 | 1 |
-| `.ds-comp-more` | src/ui/competitions.css:78 | 1 |
-| `.ds-comp-place` | src/ui/competitions.css:334 | 1 |
-| `.ds-comp-podium` | src/ui/competitions.css:329 | 1 |
-| `.ds-comp-rank` | src/ui/competitions.css:162 | 1 |
-| `.ds-comp-round` | src/ui/competitions.css:262 | 1 |
-| `.ds-comp-rounds` | src/ui/competitions.css:256 | 1 |
-| `.ds-comp-rowacts` | src/ui/competitions.css:233 | 3 |
-| `.ds-comp-rp` | src/ui/competitions.css:148 | 1 |
-| `.ds-comp-score` | src/ui/competitions.css:133 | 3 |
-| `.ds-comp-sel` | src/ui/competitions.css:359 | 1 |
-| `.ds-comp-series` | src/ui/competitions.css:269 | 3 |
-| `.ds-comp-series-h` | src/ui/competitions.css:277 | 1 |
-| `.ds-comp-series-row` | src/ui/competitions.css:287 | 1 |
-| `.ds-comp-side` | src/ui/competitions.css:112 | 7 |
-| `.ds-comp-side-label` | src/ui/competitions.css:248 | 1 |
-| `.ds-comp-stack` | src/ui/competitions.css:387 | 11 |
-| `.ds-comp-table` | src/ui/competitions.css:225 | 3 |
-| `.ds-comp-tags` | src/ui/competitions.css:58 | 3 |
-| `.ds-comp-textarea` | src/ui/competitions.css:438 | 3 |
-| `.ds-comp-title` | src/ui/competitions.css:48 | 2 |
+| `.ds-comp-acts` | src/ui/competitions.css:68 | 7 |
+| `.ds-comp-alliance` | src/ui/competitions.css:373 | 4 |
+| `.ds-comp-bracket` | src/ui/competitions.css:247 | 1 |
+| `.ds-comp-call` | src/ui/competitions.css:90 | 2 |
+| `.ds-comp-deskcell` | src/ui/competitions.css:413 | 1 |
+| `.ds-comp-facts` | src/ui/competitions.css:422 | 1 |
+| `.ds-comp-grid` | src/ui/competitions.css:398 | 7 |
+| `.ds-comp-head` | src/ui/competitions.css:45 | 2 |
+| `.ds-comp-list` | src/ui/competitions.css:76 | 1 |
+| `.ds-comp-matchscroll` | src/ui/competitions.css:408 | 1 |
+| `.ds-comp-more` | src/ui/competitions.css:82 | 1 |
+| `.ds-comp-place` | src/ui/competitions.css:338 | 1 |
+| `.ds-comp-podium` | src/ui/competitions.css:333 | 1 |
+| `.ds-comp-rank` | src/ui/competitions.css:166 | 1 |
+| `.ds-comp-round` | src/ui/competitions.css:266 | 1 |
+| `.ds-comp-rounds` | src/ui/competitions.css:260 | 1 |
+| `.ds-comp-rowacts` | src/ui/competitions.css:237 | 3 |
+| `.ds-comp-rp` | src/ui/competitions.css:152 | 1 |
+| `.ds-comp-score` | src/ui/competitions.css:137 | 3 |
+| `.ds-comp-sel` | src/ui/competitions.css:363 | 1 |
+| `.ds-comp-series` | src/ui/competitions.css:273 | 3 |
+| `.ds-comp-series-h` | src/ui/competitions.css:281 | 1 |
+| `.ds-comp-series-row` | src/ui/competitions.css:291 | 1 |
+| `.ds-comp-side` | src/ui/competitions.css:116 | 7 |
+| `.ds-comp-side-label` | src/ui/competitions.css:252 | 1 |
+| `.ds-comp-stack` | src/ui/competitions.css:391 | 11 |
+| `.ds-comp-table` | src/ui/competitions.css:229 | 3 |
+| `.ds-comp-tags` | src/ui/competitions.css:62 | 3 |
+| `.ds-comp-textarea` | src/ui/competitions.css:442 | 3 |
+| `.ds-comp-title` | src/ui/competitions.css:52 | 2 |
 
 ## `ds-replay` — 16
 
@@ -331,7 +331,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-panel` | src/ui/competitions.css:31 | 548 |
+| `.ds-panel` | src/ui/competitions.css:35 | 548 |
 | `.ds-panel-acts` | src/ui/shell.css:3032 | 1 |
 | `.ds-panel-body` | src/ui/phone-lobby.css:793 | 133 |
 | `.ds-panel-foot` | src/ui/shell.css:2836 | 3 |
@@ -488,7 +488,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-opt` | src/ui/competitions.css:72 | 83 |
+| `.ds-opt` | src/ui/competitions.css:76 | 83 |
 | `.ds-opt-add` | src/ui/importer.css:11 | 5 |
 | `.ds-opt-del` | src/ui/shell.css:5456 | 2 |
 | `.ds-opt-slot` | src/ui/shell.css:5448 | 4 |
@@ -680,7 +680,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-hint` | src/ui/importer.css:416 | 259 |
+| `.ds-hint` | src/ui/importer.css:416 | 260 |
 | `.ds-hint-caption` | src/ui/shell.css:5051 | 1 |
 
 ## `ds-homestats` — 2
@@ -942,7 +942,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-h1` | src/ui/competitions.css:32 | 20 |
+| `.ds-h1` | src/ui/competitions.css:36 | 20 |
 
 ## `ds-h2` — 1
 
@@ -960,7 +960,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-input` | src/ui/importer.css:548 | 111 |
+| `.ds-input` | src/ui/importer.css:548 | 110 |
 
 ## `ds-key` — 1
 
@@ -1134,7 +1134,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-select` | src/ui/phone-lobby.css:807 | 32 |
+| `.ds-select` | src/ui/phone-lobby.css:807 | 33 |
 
 ## `ds-server` — 1
 
@@ -1206,7 +1206,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-tabs` | src/ui/competitions.css:24 | 8 |
+| `.ds-tabs` | src/ui/competitions.css:28 | 8 |
 
 ## `ds-tile` — 1
 

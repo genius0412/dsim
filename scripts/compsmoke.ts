@@ -1350,5 +1350,36 @@ check(
   }
 }
 
+// ---- who leaves mid-selection, and the pages' own words -----------------------------------------
+{
+  const at = (s: Selection): string => J(s.alliances.map((a) => a.entries));
+  const picked = [{ kind: 'pick', entry: 5 }, { kind: 'pick', entry: 6 }] as const;
+  const left = selectionState([1, 2, 3, 4, 5, 6, 7, 8], 3, [...picked, { kind: 'leave', entry: 1 }]);
+  check('comp selection FEAT-5: a captain who leaves makes the partner captain, on turn again', at(left) === J([[5], [2, 6], [3]]) && left.turn === 0 && !left.available.includes(1), at(left));
+  const gone = selectionState([1, 2, 3, 4, 5, 6, 7, 8], 3, [...picked, { kind: 'leave', entry: 3 }]);
+  check('comp selection FEAT-5: an alliance left with nobody dissolves and the next seed is captain', at(gone) === J([[1, 5], [2, 6], [4]]) && gone.turn === 2, at(gone));
+  const back = selectionState([1, 2, 3, 4], 2, [{ kind: 'leave', entry: 1 }, { kind: 'return', entry: 1 }]);
+  check('comp selection FEAT-5: one who comes back can be picked, last', J(back.available) === J([3, 4, 1]) && at(back) === J([[2], [3]]), J([back.available, at(back)]));
+  const none = selectionState([1, 2], 2, [{ kind: 'leave', entry: 1 }, { kind: 'leave', entry: 2 }]);
+  check('comp selection FEAT-5: everyone leaving is stuck, not a throw, and its bracket is complete with no champion',
+    !!none.stuck && none.turn === null && bracketState(buildBracket(2, 'single', 1, 1), none.alliances, []).complete && bracketState(buildBracket(2, 'single', 1, 1), none.alliances, []).champion === null);
+
+  const src = (f: string): string => readFileSync(f, 'utf8').replace(/\r\n/g, '\n');
+  // the pages read `import.meta.env`, which only Vite has, so these read their source
+  check('comp page ACCT-5: during qualifications the Playoffs tab says "If qualifications ended now", and "Alliances" once they are real',
+    /<Alliances title=\{c\.status === 'qualification' \? 'If qualifications ended now' : 'Alliances'\}/.test(src('src/ui/CompBracket.tsx')) && /<h2 className="ds-panel-title">\{title\}<\/h2>/.test(src('src/ui/CompBracket.tsx')));
+  check('comp page ACCT-9: a phone’s rail says "Events", and the page’s own Back is hidden beside it',
+    /screen === 'competitions'\n\s*\? [^\n]*\n\s*\{ title: 'Events'/.test(src('src/ui/App.tsx')) && /\.ph-frame-body > \.ds-comp > \.ds-back \{\n\s*display: none;/.test(src('src/ui/competitions.css')));
+  const detail = src('src/ui/CompDetail.tsx');
+  check('comp page FEAT-8: Reinstate is offered for a withdrawn entry too, until the event is over', /manager && !over && \(e\.status === 'disqualified' \|\| e\.status === 'withdrawn'\)/.test(detail));
+  check('comp page FEAT-9: disqualifying a 2v2 solo entry says the partner plays on alone', /partnerLeft = c\.format === '2v2' && c\.teamMode === 'solo'/.test(detail) && /partnerLeft \? 'Their partner plays the remaining matches alone\.'/.test(detail));
+  const manage = src('src/ui/CompManage.tsx');
+  check('comp page FEAT-11: ending qualifications with Swiss rounds left to draw asks, then sends the override', /force: open > 0 \|\| early/.test(manage));
+  check('comp page FEAT-1: the referee is shown the matches that need a decision', /waiting\.map\(\(m\) => m\.label\)/.test(manage));
+  const { HOST_REGIONS } = await import('../server/regions');
+  const names = /const REGION_LABELS[^{]*\{([^}]*)\}/.exec(src('src/net/env.ts'))?.[1] ?? '';
+  check('comp page FEAT-6: every region the server hosts in has a name in the editor’s list, which is a list', HOST_REGIONS.length === 8 && HOST_REGIONS.every((r) => names.includes(`${r}: '`)) && /<select className="ds-select" value=\{d\.region\}/.test(src('src/ui/CompEditor.tsx')));
+}
+
 console.log(failures === 0 ? `\nALL PASS (${checks} checks)` : `\n${failures} FAILURES (of ${checks} checks)`);
 process.exit(failures === 0 ? 0 : 1);

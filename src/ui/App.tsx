@@ -2761,7 +2761,10 @@ export function App() {
             ? undefined
             : phoneSettings || phoneRecords || phoneProfile
               ? 'own'
-              : { title: crumbs[crumbs.length - 1]?.label ?? 'DSIM', onBack: phoneBack }
+              : screen === 'competitions'
+                ? // a short name, which the narrow rail can hold; its Back is the page's own, one step up
+                  { title: 'Events', onBack: () => navigate('competitions', { sub: route.sub?.endsWith('/edit') ? route.sub.replace(/edit$/, 'manage') : null }) }
+                : { title: crumbs[crumbs.length - 1]?.label ?? 'DSIM', onBack: phoneBack }
         }
         decor={winter && screen === 'home' ? <winter.WinterLights menu /> : null}
       >

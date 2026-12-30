@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { gameServers, isKnownRegion, regionLabel } from '../net/env';
 import { compAction, createCompetition, fetchCompetition } from '../net/competitions';
 import type { CompEditInput, CompetitionDetail } from '../competition/wire';
 import type { CompFormat, CompSettings, RpLevel, RpScheme, TeamMode, Tiebreaker } from '../competition/types';
@@ -126,7 +127,8 @@ export function CompEditor({
           description: x.description,
           rules: x.rules,
           capacity: x.capacity,
-          region: x.region ?? '',
+          // one we don't have (a typo saved before this was a list) reads as the main one, as the server hosts it
+          region: x.region && isKnownRegion(x.region) ? x.region : '',
           regOpensAt: x.regOpensAt,
           regClosesAt: x.regClosesAt,
           checkinOpensAt: x.checkinOpensAt,
@@ -182,7 +184,13 @@ export function CompEditor({
     tba.length === 2 ? 'Regional and FIRST Championship thresholds aren’t published yet.' : tba.length === 1 ? `${LEVEL_LABEL[tba[0]]} thresholds aren’t published yet.` : null;
   const unreachable = cm ? unreachableBonus(effectiveRanking(s, d.game), d.game, d.format) : [];
 
+  const hosts = [...new Set([...gameServers().map((x) => x.region), d.region])].filter(Boolean);
+
   const save = async (): Promise<void> => {
+    const drawn = loaded?.matches.some((m) => m.stage === 'qual') && (loaded.competition.status === 'draft' || loaded.competition.status === 'published');
+    if (drawn && JSON.stringify(d.settings.quals) !== JSON.stringify(loaded?.competition.settings.quals)) {
+      if (!window.confirm('Save these settings?\n\nThe schedule was drawn with the old qualification settings, so it is cleared. Draw it again before the start.')) return;
+    }
     setBusy(true);
     setErr(null);
     const input: CompEditInput = {
@@ -192,7 +200,7 @@ export function CompEditor({
       rules: d.rules,
       visibility: d.visibility,
       capacity: d.capacity,
-      region: d.region.trim() || null,
+      region: d.region || null,
       regOpensAt: d.regOpensAt,
       regClosesAt: d.regClosesAt,
       checkinOpensAt: d.checkinOpensAt,
@@ -554,8 +562,15 @@ export function CompEditor({
             />
           </label>
           <label>
-            <span>Host region (blank: the main one)</span>
-            <input className="ds-input" value={d.region} maxLength={3} placeholder="iad" onChange={(e) => put({ region: e.target.value.toLowerCase().replace(/[^a-z]/g, '') })} />
+            <span>Host region</span>
+            <select className="ds-select" value={d.region} onChange={(e) => put({ region: e.target.value })}>
+              <option value="">The main one</option>
+              {hosts.map((r) => (
+                <option key={r} value={r}>
+                  {regionLabel(r)}
+                </option>
+              ))}
+            </select>
           </label>
           <div className="wide">
             <OptRow

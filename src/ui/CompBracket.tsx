@@ -53,17 +53,17 @@ export function CompPlayoffs({
           </p>
         </div>
       )}
-      {alliances.length > 0 && <Alliances alliances={alliances} name={name} mine={data.viewer.entryId} />}
+      {alliances.length > 0 && <Alliances title={c.status === 'qualification' ? 'If qualifications ended now' : 'Alliances'} alliances={alliances} name={name} mine={data.viewer.entryId} />}
       {data.bracket && <Bracket series={data.bracket.series} allianceName={allianceName} />}
     </>
   );
 }
 
-function Alliances({ alliances, name, mine }: { alliances: PlayoffAlliance[]; name: (id: number) => string; mine: number | null }) {
+function Alliances({ title, alliances, name, mine }: { title: string; alliances: PlayoffAlliance[]; name: (id: number) => string; mine: number | null }) {
   return (
     <div className="ds-panel">
       <div className="ds-panel-h">
-        <h2 className="ds-panel-title">Alliances</h2>
+        <h2 className="ds-panel-title">{title}</h2>
       </div>
       <div className="ds-panel-body ds-opts four">
         {alliances.map((a) => (
@@ -127,9 +127,11 @@ function Selection({
         <p className="ds-hint">
           {sel.complete
             ? 'Every alliance is full. The organizer starts the playoffs next.'
-            : turn
-              ? `Alliance ${turn.seed} is picking${v.canPick ? ': that’s you.' : '.'}`
-              : (stuck ?? 'Waiting for the organizer.')}
+            : stuck
+              ? `${stuck} The playoffs can start with the alliances as they are: one with a single robot plays alone, and an empty place is a bye.`
+              : turn
+                ? `Alliance ${turn.seed} is picking${v.canPick ? ': that’s you.' : '.'}`
+                : 'Waiting for the organizer.'}
         </p>
         <div className="ds-comp-sel">
           <div className="ds-comp-stack">

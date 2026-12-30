@@ -20,6 +20,7 @@ import {
   minutesLabel,
   phaseLine,
   tiebreakLine,
+  NEITHER_CAME,
 } from '../competition/copy';
 import { tbValue } from '../competition/rankings';
 import { entriesPerAlliance } from '../competition/settings';
@@ -473,7 +474,7 @@ function Overview({ data, onProfile }: { data: CompetitionDetail; onProfile: (u:
             <dt>No-shows</dt>
             <dd>
               {minutesLabel(s.run.joinGraceSec)} to join a called match;{' '}
-              {s.run.noShow === 'forfeit' ? 'missing it forfeits.' : 'the referee decides.'}
+              {s.run.noShow === 'forfeit' ? `missing it forfeits. ${NEITHER_CAME}` : 'the referee decides.'}
             </dd>
             {data.staff.length > 0 && (
               <>
@@ -564,6 +565,8 @@ function Entrants({
   const referee = v.role !== null;
   const c = data.competition;
   const before = c.status === 'draft' || c.status === 'published';
+  const over = c.status === 'completed' || c.status === 'cancelled';
+  const partnerLeft = c.format === '2v2' && c.teamMode === 'solo';
   const order: Record<string, number> = { registered: 0, pending: 1, waitlist: 2, disqualified: 3, withdrawn: 4 };
   const rows = [...data.entries].sort((a, b) => order[a.status] - order[b.status] || a.registeredAt - b.registeredAt);
   const act = (entry: number, action: string, extra: Record<string, unknown> = {}) =>
@@ -675,7 +678,7 @@ function Entrants({
                               Rename
                             </button>
                           )}
-                          {manager && e.status === 'disqualified' && (
+                          {manager && !over && (e.status === 'disqualified' || e.status === 'withdrawn') && (
                             <button className="ds-btn ghost small" disabled={busy} onClick={() => act(e.id, 'reinstate')}>
                               Reinstate
                             </button>
@@ -685,7 +688,7 @@ function Entrants({
                               className="ds-btn ghost small danger"
                               disabled={busy}
                               onClick={() => {
-                                const why = window.prompt(`Disqualify ${e.name}? Their remaining matches go to their opponents. Reason (shown to them):`, '');
+                                const why = window.prompt(`Disqualify ${e.name}? ${partnerLeft ? 'Their partner plays the remaining matches alone.' : 'Their remaining matches go to their opponents.'} Reason (shown to them):`, '');
                                 if (why !== null) act(e.id, 'disqualify', { note: why });
                               }}
                             >
@@ -821,7 +824,7 @@ function Matches({
                   m={m}
                   entries={entries}
                   mine={v.entryId}
-                  referee={referee}
+                  referee={referee && data.competition.status !== 'draft' && data.competition.status !== 'published'}
                   open={desk === m.id}
                   onDesk={() => setDesk(desk === m.id ? null : m.id)}
                   onWatch={onWatch}
