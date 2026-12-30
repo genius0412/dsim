@@ -95,6 +95,8 @@ export const ANALYTICS_KEY = 'decodesim.analytics';
 export const TUTORIAL_SEEN_KEY = 'decodesim.tutorial.v1';
 /** first-time setup: `pending` until it is finished or skipped, then `done` */
 export const SETUP_KEY = 'decodesim.phoneSetup.v1';
+/** how many runs on this device have shown the one-line controls (`GameView`), up to three */
+export const CONTROL_HINT_KEY = 'decodesim.controlHint.v1';
 /** the Chain Reaction "unofficial game" disclaimer has been dismissed */
 export const CHAIN_DISCLAIMER_KEY = 'decodesim.chainDisclaimer.v2';
 /** which in-app announcements have been read (the last 200 ids) */
@@ -431,6 +433,13 @@ export const STORAGE_KEYS: readonly StorageKeyEntry[] = [
     storage: 'local',
     category: 'preference',
     purpose: 'Whether you have finished or skipped the first-time setup on this device, so it is not shown again.',
+    retention: 'Until you clear your browser data.',
+  },
+  {
+    key: CONTROL_HINT_KEY,
+    storage: 'local',
+    category: 'preference',
+    purpose: 'How many of your first runs on this device have shown the one-line list of controls, so it stops after three.',
     retention: 'Until you clear your browser data.',
   },
   {

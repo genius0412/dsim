@@ -32,6 +32,9 @@ export const BB_AI_TURRET_D: readonly [number, number] = [31, 49];
 export const BB_AI_DUMP_D: readonly [number, number] = [30, 40];
 /** the nearest a lower tier's sloppiness may widen a DUMPER's band to (in) — see `perceive` */
 export const BB_AI_DUMP_FLOOR = 27;
+/** ...and the far edge of that band in 2D (in): there a dump stops landing at about 42, short of the tuned `dumpD1`,
+ *  which is 3D's, so a bot parked in between held its fire for the rest of the match */
+export const BB_AI_DUMP_D1_2D = 41;
 /** how far off the mouth normal (rad) the TOP tier will stand. Lower tiers widen it. */
 export const BB_AI_ENVELOPE_ANG = 0.52; // 30°
 

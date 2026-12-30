@@ -32,6 +32,8 @@ export interface FoulLine {
   offender: Alliance;
   points: number;
   rule: string;
+  /** the robot that did it (`cardSubject`); absent from an older server, and where only the alliance is known */
+  who?: string;
 }
 
 export interface CardLine {
@@ -50,6 +52,7 @@ export interface WarningLine {
   kind: 'warning';
   alliance: Alliance;
   rule: string;
+  who?: string;
 }
 
 export type PenaltyLine = FoulLine | CardLine | WarningLine;
@@ -59,21 +62,39 @@ const otherSide = (a: Alliance): Alliance => (a === 'red' ? 'blue' : 'red');
 const allianceOf = (s: string): Alliance | null =>
   s === 'RED' ? 'red' : s === 'BLUE' ? 'blue' : null;
 
-/** `MINOR FOUL - BLUE +5 (G424 contact in the gate zone)` — `victim` is who GAINS the points */
+/**
+ * THE ROBOT'S NAME GOES INSIDE THE BRACKETS, AFTER THE RULE: `(G421 PINNING … · #4239)`. A client from before it reads
+ * the whole bracket as the rule and still finds the code at its start. No rule text contains ` · `, so the FIRST one
+ * ends the rule and the name may hold anything.
+ */
+const BY = ' · ';
+const withWho = (rule: string, who?: string): string => (who ? `${rule}${BY}${who}` : rule);
+function splitWho(text: string): { rule: string; who?: string } {
+  const i = text.indexOf(BY);
+  return i < 0 ? { rule: text } : { rule: text.slice(0, i), who: text.slice(i + BY.length) };
+}
+
+/** `MINOR FOUL - BLUE +5 (G424 contact in the gate zone · #4239)` — `victim` is who GAINS the points */
 export const foulEventText = (
   severity: 'minor' | 'major',
   victim: Alliance,
   points: number,
   rule: string,
-): string => `${severity === 'major' ? 'MAJOR' : 'MINOR'} FOUL - ${SIDE(victim)} +${points} (${rule})`;
+  who?: string,
+): string => `${severity === 'major' ? 'MAJOR' : 'MINOR'} FOUL - ${SIDE(victim)} +${points} (${withWho(rule, who)})`;
 
 /**
  * How a card line NAMES its robot: the team number, else the robot's name, else its seat. The
  * one formula, so the HUD's card signal can find the line for the robot it is drawing (the world
- * keeps a card's colour and nothing else). Unchanged from what `awardCard` always wrote.
+ * keeps a card's colour and nothing else).
+ *
+ * A robot's name is typed by a player: line breaks and other control characters, and the ones that turn the text
+ * around, are taken out, or a line could not be read back. `clean` false is a card line from before `SIM_PATCH` 30.
  */
-export const cardSubject = (spec: { teamNumber?: number | string | null; name?: string }, id: number): string =>
-  spec.teamNumber ? `#${spec.teamNumber}` : spec.name || `robot ${id}`;
+export const cardSubject = (spec: { teamNumber?: number | string | null; name?: string }, id: number, clean = true): string =>
+  spec.teamNumber ? `#${spec.teamNumber}` : (clean ? spec.name?.replace(UNPRINTABLE, '').trim() : spec.name) || `robot ${id}`;
+// eslint-disable-next-line no-control-regex
+const UNPRINTABLE = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g;
 
 /** `YELLOW CARD - RED #4239 (G408 excessive control)` */
 export const cardEventText = (
@@ -83,9 +104,9 @@ export const cardEventText = (
   rule: string,
 ): string => `${colour.toUpperCase()} CARD - ${SIDE(alliance)} ${who} (${rule})`;
 
-/** `WARNING - RED (G407 …)` */
-export const warningEventText = (alliance: Alliance, rule: string): string =>
-  `WARNING - ${SIDE(alliance)} (${rule})`;
+/** `WARNING - RED (G407 … · #4239)` */
+export const warningEventText = (alliance: Alliance, rule: string, who?: string): string =>
+  `WARNING - ${SIDE(alliance)} (${withWho(rule, who)})`;
 
 /**
  * THE RULE IS GREEDY TO THE LAST BRACKET, on purpose: a rule name can itself contain
@@ -93,8 +114,8 @@ export const warningEventText = (alliance: Alliance, rule: string): string =>
  * it in half and print a stray `)`.
  */
 const FOUL_RE = /^(MINOR|MAJOR) FOUL - (RED|BLUE) \+(\d+) \((.*)\)$/;
-/** the robot NAME is lazy, because it is user-supplied and the rule is the reliable end */
-const CARD_RE = /^(YELLOW|RED) CARD - (RED|BLUE) (.+?) \((.*)\)$/;
+/** the robot NAME is user-supplied and may hold brackets, so it runs up to the last one that opens on a rule CODE */
+const CARD_RE = /^(YELLOW|RED) CARD - (RED|BLUE) (.+) \(([A-Z]{1,2}\d{2,3}.*)\)$/;
 const WARN_RE = /^WARNING - (RED|BLUE) \((.*)\)$/;
 
 /**
@@ -114,7 +135,7 @@ export function parsePenaltyEvent(text: string): PenaltyLine | null {
       awardedTo,
       offender: otherSide(awardedTo),
       points: Number(foul[3]),
-      rule: foul[4],
+      ...splitWho(foul[4]),
     };
   }
   const card = CARD_RE.exec(text);
@@ -133,7 +154,7 @@ export function parsePenaltyEvent(text: string): PenaltyLine | null {
   if (warn) {
     const alliance = allianceOf(warn[1]);
     if (!alliance) return null;
-    return { kind: 'warning', alliance, rule: warn[2] };
+    return { kind: 'warning', alliance, ...splitWho(warn[2]) };
   }
   return null;
 }

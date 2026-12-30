@@ -10,6 +10,7 @@ import { SupporterBadge } from './SupporterBadge';
 import { BadgeMarks } from './BadgeMark';
 import { fmtDay, fmtDayTime } from './fmtDate';
 import { PhoneRow, PhoneRows } from './PhoneRows';
+import { LoadFailed } from './LoadFailed';
 
 export type TypeFilter = NonNullable<MatchHistoryOpts['type']>;
 type ResultFilter = NonNullable<MatchHistoryOpts['result']>;
@@ -312,20 +313,7 @@ export function MatchHistory({
       )}
 
       {status === 'loading' && !refetching && <div className="ds-loading">Loading…</div>}
-      {status === 'error' && (
-        <div className="ds-empty">
-          <div className="big">Couldn’t load match history</div>
-          Check your connection and try again.
-        </div>
-      )}
-      {status === 'error' && (
-        <div className="ds-panel-body row">
-          <span className="ds-head-spacer" />
-          <button className="ds-btn" onClick={() => setRetry((n) => n + 1)}>
-            Try again
-          </button>
-        </div>
-      )}
+      {status === 'error' && <LoadFailed what="match history" onRetry={() => setRetry((n) => n + 1)} />}
       {(status === 'ok' || refetching) && total === 0 && (
         <div className="ds-empty">
           <div className="big">No matches</div>

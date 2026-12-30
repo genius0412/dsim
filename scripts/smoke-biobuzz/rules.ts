@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Alliance, Artifact, ArtifactColor, RobotCommand, RobotSpec, World } from '../../src/types';
-import { BALL_REST_SPEED, PIN_WALL_SLOP, SIM_DT, START_TOUCH_TOL } from '../../src/config';
+import { BALL_REST_SPEED, PIN_WALL_SLOP, POSSESSION_TAKE_S, SIM_DT, START_TOUCH_TOL } from '../../src/config';
+import { stampReplayRules } from '../../src/sim/replay';
 import { MATCH_SETTLE_MAX_S, newSettleClock, settleStep } from '../../src/sim/settle';
 import { bbPinSolid } from '../../src/games/biobuzz/colliders';
 import { createBiobuzzWorld } from '../../src/games/biobuzz/spawn';
@@ -52,7 +53,8 @@ import {
   bbRobotsContact,
   updateBiobuzzPenalties,
 } from '../../src/games/biobuzz/penalties';
-import { biobuzzFieldHud } from '../../src/games/biobuzz/hud';
+import { biobuzzFieldHud, heldBump, type HeldBump } from '../../src/games/biobuzz/hud';
+import { overLine } from '../../src/penaltyFeed';
 import { bbScene, bbSceneAt } from '../../src/games/biobuzz/scenes';
 import { footprintExtents, loadZone } from '../../src/sim/field';
 import { robotIntersectsRect } from '../../src/sim/physics';
@@ -1163,6 +1165,98 @@ function duel(opts: {
  * reaches the opponent at all. Every duel below runs well clear of them. */
 const DUEL_Y = -40;
 
+/**
+ * DRIVEN, BOTH PIPELINES (`SIM_PATCH` 30): a robot shoved over the AUTO line (`putThere`), and a pin on a HIVE frame bar,
+ * which is thinner than `PIN_WALL_SLOP` (`bbPinPath`).
+ */
+function shovedAndBarChecks(check: Check): void {
+  type Stick = [number, number];
+  for (const physics of ['2d', '3d'] as const) {
+    const p = physics.toUpperCase();
+    const scene = (phase: 'auto' | 'teleop', at: [Alliance, number, number, number?][], patch?: number): World => {
+      const w = createBiobuzzWorld('match', 7, at.map(([a], i) => setup(i, a, {}, i % 2)), undefined, physics);
+      if (patch !== undefined) stampReplayRules(w, [], patch);
+      if (physics === '2d') intakeDown(w);
+      w.match.phase = phase;
+      w.match.phaseTimeLeft = phase === 'auto' ? 28 : 110;
+      w.balls = [];
+      for (const a of ['red', 'blue'] as const) w.humanPlayers[a].box = [];
+      w.biobuzz!.flowers.forEach((f) => (f.stack = []));
+      w.biobuzz!.hives.red.contents = [];
+      w.biobuzz!.hives.blue.contents = [];
+      at.forEach(([, x, y, h], i) => {
+        place(w, i, x, y, h);
+        w.robots[i].hopper = [];
+        w.robots[i].autoIntake = w.robots[i].autoFire = false;
+      });
+      return w;
+    };
+    /** `s` seconds with these sticks, in the FIELD frame, by robot; `tick` for one that changes */
+    const drive = (w: World, s: number, sticks: Record<number, Stick | ((tick: number) => Stick)>): World => {
+      for (let i = 0; i < ticks(s); i++) {
+        biobuzzStep(w, SIM_DT, new Map(w.robots.map((r) => {
+          const q = sticks[r.id] ?? [0, 0];
+          const [x, y] = typeof q === 'function' ? q(i) : q;
+          const c = Math.cos(r.heading);
+          const sn = Math.sin(r.heading);
+          return [r.id, cmd({ driveY: x * c + y * sn, driveX: x * sn - y * c })];
+        })));
+      }
+      return w;
+    };
+    const paid = (w: World): { red: number; blue: number } => ({ red: w.match.scores.blue.foulPoints, blue: w.match.scores.red.foulPoints });
+    const second: [Alliance, number, number, number] = ['blue', 14, -8, 180];
+    const over = (extra: [Alliance, number, number, number?][] = [], patch?: number): World =>
+      drive(scene('auto', [['blue', -45, -45], ['red', -20, -45], ...extra], patch), 1.6, { 0: [1, 0] });
+
+    for (const [how, after] of [
+      ['lets go', {}],
+      ['reverses', { 0: [-1, 0] }],
+      ['backs off and rams it again', { 0: (t: number): Stick => [t < 90 ? -1 : 1, 0] }],
+      ['is driven back into', { 1: [-1, 0] }],
+    ] as [string, Record<number, Stick>][]) {
+      const w = drive(over(), 3.5, after);
+      check(`G402 ${p}: a robot shoved over the AUTO line pays nothing when its attacker ${how}`, paid(w).red === 0 && paid(w).blue === BB_PTS.foulMajor, `red ${paid(w).red}, blue ${paid(w).blue}`);
+    }
+    const old = drive(over([], 29), 1, {});
+    check(`G402 ${p} replay: ...where a world stamped SIM_PATCH 29 bills it on release`, paid(old).red === BB_PTS.foulMajor, String(paid(old).red));
+
+    for (const lean of [-0.12, -0.6]) {
+      const w = over([second]);
+      const free = paid(w).red;
+      drive(w, 3, { 0: [-1, 0], 1: [lean, 1] });
+      check(`G402 ${p}: ...but it pays for ramming a second opponent, homeward lean ${lean} or not`, free === 0 && paid(w).red === BB_PTS.foulMajor, `${free} then ${paid(w).red}`);
+    }
+    {
+      const w = drive(scene('auto', [['blue', -45, -45], ['red', -20, -45], ['blue', 26, -45, 180]]), 0.55, { 0: [1, 0] });
+      const x = w.robots[1].pos.x;
+      drive(w, 1, { 0: [-1, 0] });
+      drive(w, 12, { 1: [0.09, 0] });
+      check(`G402 ${p}: a robot tapped on its own side that creeps over the line pays`, x < -10 && paid(w).red === BB_PTS.foulMajor, `tapped to ${x.toFixed(0)}, paid ${paid(w).red}`);
+    }
+
+    {
+      // red, across, backs into blue and pays; blue then pushes it deeper, and it backs into blue again
+      const w = scene('auto', [['blue', 10, -45], ['red', 32, -45]]);
+      drive(w, 0.6, { 1: [-0.6, 0] });
+      const one = paid(w).red;
+      drive(w, 1.5, { 0: [0.3, 0], 1: [-0.1, 0] });
+      drive(w, 0.5, { 1: [-0.6, 0] });
+      check(`G402 ${p}: one contact that never breaks is billed once, though the robot that crossed is pushed for a while`, one === BB_PTS.foulMajor && paid(w).red === BB_PTS.foulMajor, `${one} then ${paid(w).red}`);
+    }
+
+    // pinned by blue on the inside of the +x bar
+    const bar = (red: Stick | ((tick: number) => Stick), patch?: number): World =>
+      drive(scene('teleop', [['blue', -12, 0], ['red', 10, 0, 180]], patch), 10, { 0: [1, 0], 1: red });
+    const rock = (t: number): Stick => [t % 60 < 30 ? -0.6 : 0.6, 0];
+    const rocked = bar(rock);
+    const rocked29 = bar(rock, 29);
+    check(`G421 ${p}: a robot held on a HIVE bar and rocking to get out is PINNED: one MAJOR in 10 s`, paid(rocked).blue === BB_PTS.foulMajor && paid(rocked).red === 0, `${paid(rocked).blue}`);
+    check(`G421 ${p} replay: ...where a world stamped SIM_PATCH 29 sees no bar and calls nothing`, paid(rocked29).blue === 0, `${paid(rocked29).blue}`);
+    check(`G421 ${p}: a robot driving itself into the bar is not pinned by the one leaning on it`, paid(bar([0.7, 0])).blue === 0, `${paid(bar([0.7, 0])).blue}`);
+  }
+}
+
 function g402DrivenChecks(check: Check): void {
   for (const physics of ['2d', '3d'] as const) {
     const p = physics.toUpperCase();
@@ -1503,7 +1597,7 @@ function g407DrivenChecks(check: Check): void {
       check(`G407 DRIVEN (${physics}): shoving six across the floor WARNS`,
         warn.length === 1, `${warn.length} :: ${s.lines().join(' | ')}`);
       check(`G407 DRIVEN (${physics}): ...and the line names the rule and the count`,
-        warn[0] === `WARNING - BLUE (G407 CONTROL of ${BB_CONTROL_LIMIT + 1}+ elements)`, warn[0] ?? '(none)');
+        warn[0] === `WARNING - BLUE (G407 CONTROL of ${BB_CONTROL_LIMIT + 1}+ elements · Pollinator)`, warn[0] ?? '(none)');
       /**
        * ...AND IT ESCALATES. Six sustained past `BB_MOMENTARY_S` is Table 10-4's clause (A)
        * outright — "picks up and CONTROLS 6 or more SCORING ELEMENTS, moving them to a scoring
@@ -1643,7 +1737,7 @@ function g407DrivenChecks(check: Check): void {
       const pile: Artifact[] = [];
       for (let i = 0; i < 5; i++) {
         const b = el('yellow', kind === 'ground' ? { kind: 'ground' } : { kind: 'flight', target: 'blue' },
-          r.pos.x + e.front + BB_POLLEN_R, r.pos.y - 6 + i * 3);
+          r.pos.x + e.front - 0.5, r.pos.y - 6 + i * 3); // under the roller, where a driven pile rides
         b.z = z;
         w.balls.push(b);
         pile.push(b);
@@ -1653,7 +1747,7 @@ function g407DrivenChecks(check: Check): void {
       const v = 30;
       r.vel = { x: v, y: 0 };
       for (const b of pile) b.vel = { x: v, y: 0 };
-      for (let i = 0; i < ticks(1.2); i++) {
+      for (let i = 0; i < ticks(1.2 + POSSESSION_TAKE_S); i++) {
         r.pos = { x: r.pos.x + v * SIM_DT, y: r.pos.y };
         for (const b of pile) b.pos = { x: b.pos.x + v * SIM_DT, y: b.pos.y };
         updateBiobuzzPenalties(w, SIM_DT, new Map());
@@ -1820,7 +1914,7 @@ function penaltyChecks(check: Check): void {
     check('G402: the victim is billed nothing', held.major.blue === 0);
     check(`G402: blue is +${BB_PTS.foulMajor}`, held.pts.blue === BB_PTS.foulMajor, String(held.pts.blue));
     check('G402: the line names the ACT, not the rule label',
-      w.events.some((e) => e === `MAJOR FOUL - BLUE +${BB_PTS.foulMajor} (G402 crossing into the opponent\u2019s half in AUTO)`),
+      w.events.some((e) => e === `MAJOR FOUL - BLUE +${BB_PTS.foulMajor} (G402 crossing into the opponent\u2019s half in AUTO · Pollinator)`),
       w.events.filter((e) => e.includes('G402')).join(' | '));
 
     // separate and come STRAIGHT back, inside the window: one hit, still one MAJOR. This is
@@ -1854,27 +1948,40 @@ function penaltyChecks(check: Check): void {
     check('G402: but the BLUE robot that crossed IS billed', own.major.blue === 1, String(own.major.blue));
 
     /**
-     * ONE OFFENDER, TWO VICTIMS — TWO MAJORs, after the 2026-09-22 ruling. The key names the
-     * (crosser, victim) pair, so crossing into two opponents at once is two instances of
-     * interference and is billed twice; the per-MATCH latch that used to collapse them to one
-     * is gone. Both blues are head-on, one ahead and one behind, at the same proven 12-in
+     * ONE CROSSING, TWO VICTIMS — ONE MAJOR from `SIM_PATCH` 30 (two before it, after the 2026-09-22
+     * ruling). The recommended answer, awaiting the owner's OK. A hit on the second one after the
+     * window is a new foul. Both blues are head-on, one ahead and one behind, at the same proven 12-in
      * centre gap the check above uses — a flank placement was tried first and does NOT make
      * contact at this footprint, which would have left this check passing for the wrong reason.
      */
-    const twoVictims = bare([
-      { id: 0, alliance: 'red' },
-      { id: 1, alliance: 'blue' },
-      { id: 2, alliance: 'blue' },
-    ]);
-    twoVictims.match.phase = 'auto';
-    place(twoVictims, 0, 20, 0);
-    place(twoVictims, 1, 32, 0);
-    place(twoVictims, 2, 8, 0);
-    const vv = bill(twoVictims, 30);
-    check('G402: one crosser against TWO opponents is TWO MAJORs — one per victim',
-      vv.major.red === 2, String(vv.major.red));
-    check('G402: ...so the victims are +40 between them',
-      vv.pts.blue === 2 * BB_PTS.foulMajor, String(vv.pts.blue));
+    const twoVictims = (patch?: number): World => {
+      const v = bare([
+        { id: 0, alliance: 'red' },
+        { id: 1, alliance: 'blue' },
+        { id: 2, alliance: 'blue' },
+      ]);
+      if (patch !== undefined) stampReplayRules(v, [], patch);
+      v.match.phase = 'auto';
+      place(v, 0, 20, 0);
+      place(v, 1, 32, 0);
+      place(v, 2, 8, 0);
+      return v;
+    };
+    const v30 = twoVictims();
+    const vv = bill(v30, ticks(2 * BB_G402_REARM_S));
+    check('G402: one crossing into TWO opponents is ONE MAJOR, however long it lasts',
+      vv.major.red === 1, String(vv.major.red));
+    check('G402: ...so the victims are +20 between them',
+      vv.pts.blue === BB_PTS.foulMajor, String(vv.pts.blue));
+    place(v30, 0, -40, 0);
+    bill(v30, ticks(BB_G402_REARM_S) + 2);
+    place(v30, 1, 60, 50);
+    place(v30, 0, 20, 0);
+    check('G402: ...and hitting one of them again after the window is a new one',
+      bill(v30, 10).major.red === 2, String(v30.match.fouls.red.major));
+    const v29 = bill(twoVictims(29), 30);
+    check('G402 replay: a world stamped SIM_PATCH 29 bills one for each opponent',
+      v29.major.red === 2, String(v29.major.red));
 
     /**
      * ...and an instance belongs to ONE offender: "a TEAM may not disrupt AUTO", and an FTC
@@ -1945,6 +2052,7 @@ function penaltyChecks(check: Check): void {
   }
 
   g402DrivenChecks(check);
+  shovedAndBarChecks(check);
   hiveRamRemovedChecks(check);
 
   // ── G407: CONTROL of a fifth element — the base WARNING, held briefly ─────
@@ -1976,7 +2084,7 @@ function penaltyChecks(check: Check): void {
     const over = bill(w, 30);
     check('G407: CONTROL of 5 warns ONCE, not once per tick', warnings() === 1, String(warnings()));
     check('G407: the warning names the rule and the count',
-      w.events.some((e) => e === 'WARNING - RED (G407 CONTROL of 5+ elements)'),
+      w.events.some((e) => e === 'WARNING - RED (G407 CONTROL of 5+ elements · Pollinator)'),
       w.events.filter((e) => e.includes('G407')).join(' | '));
 
     // ...and it is a WARNING: no points, no MAJOR, no MINOR, either way
@@ -2017,9 +2125,20 @@ function penaltyChecks(check: Check): void {
     w.match.phaseTimeLeft = 90;
     const r = w.robots[0];
     const majors = () => w.match.fouls.red.major;
+    // the MAJOR line as the driver's HUD samples it: how long each showing of it lasted, in seconds
+    const seen: HeldBump = { count: 0, at: -Infinity };
+    const shows: number[] = [];
+    let up = false;
     const hold = (n: number, seconds: number) => {
       r.hopper = Array(n).fill('yellow');
-      bill(w, ticks(seconds));
+      for (let i = 0; i < ticks(seconds); i++) {
+        bill(w, 1);
+        const f = biobuzzFieldHud(w);
+        const now = heldBump(seen, f.controlMajor.red, f.time, 3);
+        if (now && !up) shows.push(0);
+        if (now) shows[shows.length - 1] += SIM_DT;
+        up = now;
+      }
     };
 
     // 5, MOMENTARILY, then back to 4 — the manual's "reversed quickly" case.
@@ -2038,10 +2157,10 @@ function penaltyChecks(check: Check): void {
       majors() === 1 && w.match.scores.blue.foulPoints === BB_PTS.foulMajor,
       `major=${majors()} pts=${w.match.scores.blue.foulPoints}`);
 
-    // the HUD chip escalates from WARNED to MAJORED — same slot, `.chip.bad` in `HudSlots.tsx`.
+    // the HUD line escalates from WARNED to MAJORED — same slot, `.eventlog-pinned.bad` in `HudSlots.tsx`.
     const hud = biobuzzFieldHud(w);
-    check('HUD: controlMajor flips for the offending alliance once the MAJOR bills',
-      hud.controlMajor.red === true && hud.controlMajor.blue === false,
+    check('HUD: controlMajor counts for the offending alliance once the MAJOR bills',
+      hud.controlMajor.red === 1 && hud.controlMajor.blue === 0,
       `red=${hud.controlMajor.red} blue=${hud.controlMajor.blue}`);
 
     /**
@@ -2054,6 +2173,16 @@ function penaltyChecks(check: Check): void {
     check('G407 STRATEGIC: a third instance draws a SECOND MAJOR — no per-MATCH cap (2026-09-22)',
       majors() === 2 && w.match.scores.blue.foulPoints === 2 * BB_PTS.foulMajor,
       `major=${majors()} pts=${w.match.scores.blue.foulPoints}`);
+    hold(4, 4);
+    check('HUD: the CONTROL 5+ MAJOR line leaves after 3 s and shows again for the second one',
+      shows.length === 2 && shows.every((s) => Math.abs(s - 3) < 0.05), shows.map((s) => s.toFixed(2)).join(', '));
+    // a server from before the count sends only the flag, and one from before the rule neither
+    const old = structuredClone(w);
+    delete old.biobuzz!.g407;
+    const flag = biobuzzFieldHud(old).controlMajor.red;
+    old.biobuzz!.held = {};
+    check('HUD: controlMajor reads an older server’s flag as one MAJOR, and nothing as none',
+      flag === 1 && biobuzzFieldHud(old).controlMajor.red === 0, String(flag));
   }
 
   {
@@ -2173,7 +2302,7 @@ function penaltyChecks(check: Check): void {
       const bb = w.biobuzz;
       if (bb) bb.foulEdge = {};
       const e = footprintExtents(r.spec);
-      // touching the front face by its own radius, and inside the flanks so the nearest feature
+      // under the roller, where a driven pile rides, and inside the flanks so the nearest feature
       // is the FACE rather than a convex corner — `contactPush` refuses a corner outright.
       const span = (n - 1) * 3;
       const pile: Artifact[] = [];
@@ -2181,7 +2310,7 @@ function penaltyChecks(check: Check): void {
         const b = el(
           'yellow',
           { kind: 'ground' },
-          r.pos.x + e.front + BB_POLLEN_R,
+          r.pos.x + e.front - 0.5,
           r.pos.y - span / 2 + i * 3,
         );
         w.balls.push(b);
@@ -2204,12 +2333,20 @@ function penaltyChecks(check: Check): void {
     };
 
     // FIVE, herded. The confirm window (0.45 s) only opens once the carry distance (5 in) has
-    // been covered, so a second of shoving is comfortably past both gates.
+    // been covered, so a second of shoving is comfortably past both gates; from `SIM_PATCH` 30 the
+    // driver then has `POSSESSION_TAKE_S` to let one go.
+    const SHOVE_S = 1 + POSSESSION_TAKE_S;
     const five = stagePile(5);
     herd(five, 1, 30);
+    check('G407: a HERDED pile of five is not called while the driver may still let one go',
+      warnings() === 0 && w.penalties.over?.[0]?.n === 5, `${warnings()} ${JSON.stringify(w.penalties.over)}`);
+    const line = (id: number): string | null => overLine(w, id, simModuleFor('biobuzz').controlLimit);
+    check('HUD: ...and its driver is told, but no other robot’s', line(0) === 'HOLDING 5 · LET ONE GO' && line(1) === null, `${line(0)} / ${line(1)}`);
+    herd(five, POSSESSION_TAKE_S, 30);
+    check('HUD: ...and still told once it is called, because holding on is charged again', line(0) === 'HOLDING 5 · LET ONE GO', String(line(0)));
     check('G407: a HERDED pile of five warns — and the hopper is EMPTY', warnings() === 1, String(warnings()));
     check('G407: ...and the line names the COUNT, which is now hopper + herded',
-      w.events.some((e) => e === 'WARNING - BLUE (G407 CONTROL of 5+ elements)'),
+      w.events.some((e) => e === 'WARNING - BLUE (G407 CONTROL of 5+ elements · Pollinator)'),
       w.events.filter((e) => e.includes('G407')).join(' | '));
     check('G407: ...ONCE for one continuous shove, not once per tick', warnings() === 1, String(warnings()));
     check('G407: ...and it is still only a WARNING — no points, no tally',
@@ -2218,20 +2355,20 @@ function penaltyChecks(check: Check): void {
     // FOUR, herded exactly the same way: the legal number, and silence.
     const four4 = warnings();
     const four = stagePile(4);
-    herd(four, 1, 30);
+    herd(four, SHOVE_S, 30);
     check('G407: FOUR herded is the legal number and warns nothing', warnings() === four4, String(warnings() - four4));
 
     // FIVE, but STANDING STILL. The detector is HERDING, not proximity — a robot parked against
     // a pile controls none of it, which is the whole reason the shared test was worth importing
     // instead of hand-rolling a "touching and moving" stand-in.
     const still = stagePile(5);
-    herd(still, 1, 0);
+    herd(still, SHOVE_S, 0);
     check('G407: five the robot is merely PARKED against warn nothing — CONTROL is not contact',
       warnings() === four4, String(warnings() - four4));
 
     // ...and a SECOND shove after letting go is a SECOND instance (§10.6, per instance).
     const again = stagePile(5);
-    herd(again, 1, 30);
+    herd(again, SHOVE_S, 30);
     check('G407: herding five AGAIN after letting go warns again', warnings() === four4 + 1, String(warnings() - four4));
 
     /**
@@ -2241,13 +2378,14 @@ function penaltyChecks(check: Check): void {
      * plausibly takes — and then it is not, because past that window an element has had every
      * chance to be taken and whatever is happening to it, it is being pushed along.
      */
+    herd(stagePile(4), BB_CONTROL_REARM_S + 0.1, 0); // the shove above is let go of first, or this is still it
     const mouthed = warnings();
     const mouth = stagePile(5);
     r.autoIntake = true;
     herd(mouth, 0.7, 30);
     check('G407: with the intake running, the element in the MOUTH is not a fifth element',
       warnings() === mouthed, String(warnings() - mouthed));
-    herd(mouth, 1.5, 30);
+    herd(mouth, 0.5 + POSSESSION_TAKE_S, 30);
     check('G407: ...and the exemption AGES OUT, so a long shove warns anyway',
       warnings() === mouthed + 1, String(warnings() - mouthed));
     check('G407: ...and that is this robot’s THIRD instance, so it is STRATEGIC however short: one MAJOR, one YELLOW CARD',
@@ -2332,12 +2470,14 @@ function penaltyChecks(check: Check): void {
       w.penalties.ballHold = {};
       w.penalties.ballAnchor = {};
       w.penalties.ballCarry = {};
+      w.penalties.episodes = {};
+      delete w.penalties.over;
       const bb = w.biobuzz;
       if (bb) bb.foulEdge = {};
       const e = footprintExtents(r.spec);
       const pile: Artifact[] = [];
       for (let i = 0; i < 3; i++) {
-        const b = el('yellow', { kind: 'ground' }, cx + i * BB_POLLEN_R * 2, cy + e.front + BB_POLLEN_R);
+        const b = el('yellow', { kind: 'ground' }, cx + i * BB_POLLEN_R * 2, cy + e.front - 0.5);
         w.balls.push(b);
         pile.push(b);
       }
@@ -2366,16 +2506,18 @@ function penaltyChecks(check: Check): void {
     const HERD_V = 23;
 
     // OPEN FLOOR: clear of both LOADING ZONES, both GARDENS and the HIVE frame bars.
-    const open = restock(-50, 20);
+    const open = restock(-50, -20);
     herdY(open, HERD_S, HERD_V);
+    const five = w.penalties.over?.[0]?.n;
+    herdY(open, POSSESSION_TAKE_S, HERD_V);
     check('G407: two carried and three herded is five, and in open floor that warns',
-      warnings() === 1, String(warnings()));
+      five === 5 && warnings() === 1, `${five} ${warnings()}`);
 
     // ...and the SAME five, the same shove, inside blue's own LOADING ZONE.
     const zone = restock(63.5, -53.9);
     herdY(zone, HERD_S, HERD_V);
     check('G407: collecting the restock inside the own LOADING ZONE is not herding',
-      warnings() === 0, String(warnings()));
+      warnings() === 0 && (w.penalties.over?.[0]?.n ?? 0) < 5, `${warnings()} ${JSON.stringify(w.penalties.over)}`);
 
     // the fixture is only worth anything if it really is in the zone at the end of the shove
     const lz = BB_LZ.blue;
@@ -2725,8 +2867,8 @@ function pinChecks(check: Check): void {
    *
    * Robots are DISABLED through the transition, so a pin that was live at the AUTO buzzer is
    * not being held across the freeze — and carrying 2.9 s of it into TELEOP would bill a MAJOR
-   * on the first tick of a period in which nothing had happened yet. DECODE's own engine does
-   * NOT clear these; this one does, and this check is what says so out loud.
+   * on the first tick of a period in which nothing had happened yet. DECODE's own engine clears
+   * them too from `SIM_PATCH` 30.
    */
   {
     const w = frame();

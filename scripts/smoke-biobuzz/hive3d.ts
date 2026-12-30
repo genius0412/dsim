@@ -25,7 +25,7 @@ import {
   newSettleClock,
   settleStep,
 } from '../../src/sim/settle';
-import { BALL_REST_SPEED, GRAVITY, SIM_DT } from '../../src/config';
+import { BALL_REST_SPEED, GRAVITY, POSSESSION_CONFIRM, SIM_DT } from '../../src/config';
 import {
   BB3_CELL_SEAT_DEPTH,
   BB3_HIVE_BALLAST,
@@ -944,8 +944,9 @@ export function hive3dChecks(check: Check): void {
     /** run a tip and report whether anything was tagged, how many G409 lines were written, and
      * the LOWEST z any element reached while it was still tagged (the tag's reach: see the
      * "survives the fall" check below). */
-    function tipWithRobot(under: boolean, seed: number): { tagged: number; g409: number; lowestTagged: number } {
+    function tipWithRobot(under: boolean, seed: number, set: (w: World) => void = () => {}, each: (w: World) => void = () => {}): { tagged: number; g409: number; lowestTagged: number } {
       const { world } = loaded(seed, 8, 0);
+      set(world);
       if (under) {
         /**
          * Park the robot under the mouth of the cell that IS UP — which is the cell about to go
@@ -974,6 +975,7 @@ export function hive3dChecks(check: Check): void {
       const before = world.events.length;
       for (let t = 0; t < 600; t++) {
         step3d(world, 1 / 60, new Map());
+        each(world);
         const spill = world.biobuzz!.spill ?? {};
         const n = Object.keys(spill).length;
         if (n > tagged) tagged = n;
@@ -997,11 +999,37 @@ export function hive3dChecks(check: Check): void {
       away.g409 === 0,
       `${away.g409} lines with the robot parked 60in away`,
     );
-    check(
-      'G409: a robot under the down CELL catches the spill and is billed',
-      beneath.g409 > 0,
-      `${beneath.g409} lines`,
-    );
+    const at29 = (w: World): void => stampReplayRules(w, [], 29);
+    const under29 = tipWithRobot(true, 871, at29);
+    check('G409 replay: a robot under the down CELL of a world stamped SIM_PATCH 29 is billed for every touch', under29.g409 > 1, `${under29.g409} lines`);
+    check('G409: ...and not for elements that only bounce off it', beneath.g409 === 0, `${beneath.g409} lines`);
+    /** the robot takes the first `n` it touches into its hopper */
+    const keeps = (n: number) => (w: World): void => {
+      const r = w.robots[0];
+      if (w.tick <= 1) r.hopper = [];
+      for (const id of Object.keys(w.biobuzz!.caught ?? {}).map(Number)) {
+        const b = w.balls.find((x) => x.id === id)!;
+        if (b.state.kind === 'held' || r.hopper.length >= n) continue;
+        b.state = { kind: 'held', robot: 0, slot: r.hopper.length, lx: 0, ly: 0, side: 0 };
+        r.hopper.push(b.color);
+      }
+    };
+    const two = tipWithRobot(true, 871, undefined, keeps(2));
+    check('G409: a robot is billed once for each spilled element it keeps', two.g409 === 2, `${two.g409} lines`);
+    /** the first one it touches is set down on its frame, still loose, and rides there */
+    const riding = tipWithRobot(true, 871, undefined, (w) => {
+      const id = Object.keys(w.biobuzz!.caught ?? {}).map(Number).sort((a, b) => a - b)[0];
+      if (id !== undefined) (w.biobuzz!.aboard ??= {})[`0:${id}`] = POSSESSION_CONFIRM;
+    });
+    check('G409: ...and for one that rides on its frame without going into the hopper', riding.g409 > 0, `${riding.g409} lines`);
+    const dummy = tipWithRobot(true, 871, (w) => (w.robots[0].passive = true), keeps(2));
+    check('G409: a practice dummy draws no warning', dummy.g409 === 0, `${dummy.g409} lines`);
+    for (const phase of ['transition', 'post'] as const) {
+      const set = (w: World): void => void ((w.match.phase = phase), (w.match.phaseTimeLeft = 99));
+      const off = tipWithRobot(true, 871, set, keeps(2));
+      const was = tipWithRobot(true, 871, (w) => (at29(w), set(w)));
+      check(`G409: nor does anyone while robots are off (${phase})`, off.g409 === 0 && was.g409 > 0, `${off.g409} lines, ${was.g409} at patch 29`);
+    }
     /**
      * ⚠️ **THE TAG HAS TO OUTLIVE THE TRAY, AND IT DID NOT.** `contacts3d.ts` expires a spill
      * tag when the element comes to rest — but an element still sitting in the cell it is

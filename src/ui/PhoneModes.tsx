@@ -27,7 +27,7 @@ export function PhoneModes({ onSignIn, ...props }: PlayProps & { onSignIn: () =>
         {list.map((m) => (
           <button
             key={m.id}
-            className="ds-tile"
+            className={`ds-tile${m.off ? ' off' : ''}`}
             aria-pressed={m === mode}
             // the search is already running: Ranked opens it
             onClick={() => (queued && m.id === 'ranked' ? onQueue() : choose(m.id))}

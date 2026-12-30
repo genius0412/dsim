@@ -285,7 +285,7 @@ export function RecordRun({
             START RUN
           </button>
           <button className="ds-cta secondary" onClick={onCancel}>
-            BACK TO HOME
+            BACK TO PLAY
           </button>
         </div>
       </>,
@@ -341,7 +341,7 @@ export function RecordRun({
             )
           )}
           <button className="ds-cta secondary" onClick={onCancel}>
-            BACK TO HOME
+            BACK TO PLAY
           </button>
         </div>
       </>,
@@ -367,7 +367,7 @@ export function RecordRun({
       </p>
       <div className="ds-actions">
         <button className="ds-cta secondary" onClick={onCancel}>
-          BACK TO HOME
+          BACK TO PLAY
         </button>
       </div>
     </>,

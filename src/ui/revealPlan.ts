@@ -108,3 +108,8 @@ export function revealTimes({ groups: n, finals, winner, brisk }: RevealShape): 
     bestHoldMs: 0,
   };
 }
+
+/** the cards line on a panel: `Red card · 2 yellow cards`, or ''. A yellow costs no points, so it is in no row of the table */
+export function cardsLine(red: boolean, yellow = 0): string {
+  return [red && 'Red card', yellow > 0 && (yellow > 1 ? `${yellow} yellow cards` : 'Yellow card')].filter(Boolean).join(' · ');
+}

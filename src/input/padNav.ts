@@ -229,9 +229,11 @@ const suspended = new Set<string>();
 
 export function suspendPadNav(reason: string): void {
   suspended.add(reason);
+  for (const fn of prefSubs) fn();
 }
 export function resumePadNav(reason: string): void {
   suspended.delete(reason);
+  for (const fn of prefSubs) fn();
 }
 export function padNavSuspended(): boolean {
   return suspended.size > 0;
@@ -313,6 +315,24 @@ export function padNavPrefs(): PadNavPrefs {
 export function subscribePadNavPrefs(fn: () => void): () => void {
   prefSubs.add(fn);
   return () => prefSubs.delete(fn);
+}
+
+/**
+ * THE MATCH MENU IS UP (`GameView`), and `fn` takes the buttons that are its own (the restart button). While it is
+ * set the layer works whatever "Controller menu navigation" says: a pad button opened that menu, so one must close it.
+ */
+let matchMenu: ((button: number) => boolean) | null = null;
+export function setPadMatchMenu(fn: ((button: number) => boolean) | null): void {
+  matchMenu = fn;
+  for (const f of prefSubs) f();
+}
+/** true when the match menu took this press */
+export function padMatchMenuTook(button: number): boolean {
+  return matchMenu?.(button) ?? false;
+}
+/** is the pad this layer's right now? */
+export function padNavActive(): boolean {
+  return !padNavSuspended() && (prefs.navEnabled || matchMenu !== null);
 }
 
 // ---- the on-screen keyboard's reducer -----------------------------------------------

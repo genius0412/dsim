@@ -42,12 +42,13 @@ function recomputeTotal(s: ScoreBreakdown): void {
 }
 
 /** award a Section 11 foul: `offender` committed it, so the points go to the
- * OTHER (victim) alliance and the offender's committed-foul count bumps. */
+ * OTHER (victim) alliance and the offender's committed-foul count bumps. `by` is the robot the line names. */
 export function awardFoul(
   world: World,
   offender: Alliance,
   severity: 'minor' | 'major',
   rule: string,
+  by?: RobotState,
 ): void {
   const victim = other(offender);
   const pts = severity === 'major' ? C.PTS_FOUL_MAJOR : C.PTS_FOUL_MINOR;
@@ -56,7 +57,7 @@ export function awardFoul(
   const tally = world.match.fouls[offender];
   if (severity === 'major') tally.major += 1;
   else tally.minor += 1;
-  world.events.push(foulEventText(severity, victim, pts, rule));
+  world.events.push(foulEventText(severity, victim, pts, rule, by && C.simPatchAtLeast(world, 30) ? cardSubject(by.spec, by.id) : undefined));
 }
 
 /**
@@ -88,7 +89,7 @@ export function awardCard(world: World, robot: RobotState, rule: string): CardCo
     tally.yellow += 1;
   }
   // `cardSubject` is the one formula, so the HUD's card signal can find this line again
-  const who = cardSubject(robot.spec, robot.id);
+  const who = cardSubject(robot.spec, robot.id, C.simPatchAtLeast(world, 30));
   world.events.push(cardEventText(colour, robot.alliance, who, rule));
   return colour;
 }

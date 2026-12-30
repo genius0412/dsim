@@ -7,6 +7,7 @@ import { fetchUserStats, type UserStats } from '../net/api';
 import { gameServerConfigured } from '../net/env';
 import { AwardList } from './AwardList';
 import { BadgeArt } from './BadgeMark';
+import { LoadFailed } from './LoadFailed';
 
 /**
  * ACHIEVEMENTS (`/records/achievements`): every badge there is, which ones this account holds and how
@@ -22,6 +23,7 @@ import { BadgeArt } from './BadgeMark';
 export function AchievementsPage({ myUserId, game }: { myUserId: string | null; game?: GameId }) {
   const [stats, setStats] = useState<UserStats | null>(null);
   const [state, setState] = useState<'idle' | 'loading' | 'error' | 'ok'>('idle');
+  const [retry, setRetry] = useState(0);
   const configured = gameServerConfigured();
 
   useEffect(() => {
@@ -42,7 +44,7 @@ export function AchievementsPage({ myUserId, game }: { myUserId: string | null; 
     return () => {
       alive = false;
     };
-  }, [configured, myUserId, game]);
+  }, [configured, myUserId, game, retry]);
 
   const counts = stats?.badgeCounts ?? {};
   const awards = stats?.awards ?? [];
@@ -64,10 +66,7 @@ export function AchievementsPage({ myUserId, game }: { myUserId: string | null; 
             Badges and awards belong to your account.
           </div>
         ) : state === 'error' ? (
-          <div className="ds-empty">
-            <div className="big">Couldn’t load your achievements</div>
-            Check your connection and reopen this page.
-          </div>
+          <LoadFailed what="your achievements" onRetry={() => setRetry((n) => n + 1)} />
         ) : state !== 'ok' ? (
           <div className="ds-loading">Loading achievements…</div>
         ) : (

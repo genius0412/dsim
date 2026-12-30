@@ -72,7 +72,7 @@ export function CareerView({
   const [type, setType] = useState<TypeFilter>('all');
   const [stats, setStats] = useState<UserStats | null>(null);
   const [status, setStatus] = useState<'loading' | 'ok' | 'error' | 'notfound'>('loading');
-  const [error, setError] = useState('');
+  const [retry, setRetry] = useState(0);
 
   useEffect(() => {
     let alive = true;
@@ -108,14 +108,13 @@ export function CareerView({
           setStatus('notfound');
         } else {
           console.warn('career: load failed', e);
-          setError(msg);
           setStatus('error');
         }
       });
     return () => {
       alive = false;
     };
-  }, [loadStats, season, hasNotFound]);
+  }, [loadStats, season, hasNotFound, retry]);
 
   const viewing = season ?? current;
   const info = seasons.find((s) => s.season === viewing);
@@ -129,7 +128,7 @@ export function CareerView({
       <div className="ph-over">
         <div className="ph-over-who">
           {head?.(stats)}
-          <CareerPanel stats={stats} status={status} error={error} name={name} archived={archived} phone />
+          <CareerPanel stats={stats} status={status} onRetry={() => setRetry((n) => n + 1)} name={name} archived={archived} phone />
           {seasons.length > 1 && (
             <PhonePick
               label="Period"
@@ -179,7 +178,7 @@ export function CareerView({
           <CareerPanel
             stats={stats}
             status={status}
-            error={error}
+            onRetry={() => setRetry((n) => n + 1)}
             name={name}
             archived={archived}
             headerAction={headerAction?.(stats)}

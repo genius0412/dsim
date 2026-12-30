@@ -13,6 +13,7 @@ import { SIM_DT } from '../config';
 import { fmtDay } from './fmtDate';
 import { PhoneRow, PhoneRows } from './PhoneRows';
 import { useLanEnabled } from './useLanEnabled';
+import { LoadFailed } from './LoadFailed';
 
 /**
  * SELF-HOSTED (LAN) MATCHES — the ones you hosted, on your own Career page.
@@ -120,6 +121,8 @@ export function LanReplays(props: LanReplaysProps) {
 function LanReplaysPanel({ signedIn, game, onWatchId, onWatchLocal, head, phone = false }: LanReplaysProps) {
   const [remote, setRemote] = useState<LanRun[]>([]);
   const [local, setLocal] = useState<LanRunMeta[]>([]);
+  const [failed, setFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
 
   const reload = (): void => setLocal(listLocalLanRuns());
 
@@ -128,12 +131,14 @@ function LanReplaysPanel({ signedIn, game, onWatchId, onWatchLocal, head, phone 
     if (!signedIn) return;
     let dead = false;
     void fetchLanRuns(game).then((runs) => {
-      if (!dead) setRemote(runs ?? []);
+      if (dead) return;
+      setRemote(runs ?? []);
+      setFailed(runs === null);
     });
     return () => {
       dead = true;
     };
-  }, [signedIn, game]);
+  }, [signedIn, game, retry]);
 
   const rows = mergeRuns(remote, local);
   const canWatch = (r: Row): boolean => !!(r.localId && loadLanReplay(r.localId)) || !!r.replayId;
@@ -160,10 +165,14 @@ function LanReplaysPanel({ signedIn, game, onWatchId, onWatchLocal, head, phone 
     return (
       <div className="ds-panel">
         <div className="ds-panel-h">{head}</div>
-        <div className="ds-empty">
-          <div className="big">No LAN matches</div>
-          Matches you host on a local network are kept here.
-        </div>
+        {signedIn && failed ? (
+          <LoadFailed what="your LAN matches" onRetry={() => setRetry((n) => n + 1)} />
+        ) : (
+          <div className="ds-empty">
+            <div className="big">No LAN matches</div>
+            Matches you host on a local network are kept here.
+          </div>
+        )}
       </div>
     );
   }

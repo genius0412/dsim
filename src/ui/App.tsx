@@ -101,6 +101,7 @@ import { ModeSelect, type PlayProps } from './ModeSelect';
 import { PlayRehearsal } from './PlayRehearsal';
 import { SoloSetup, type SetupTab } from './SoloSetup';
 import { isPhone, usePhonePages } from './device';
+import { tutorialSeen } from '../tutorial/flag';
 import { PhoneLobby } from './PhoneLobby';
 import { PhoneModes } from './PhoneModes';
 import { MenuStage, stageAtRest, usePhone, type StageView } from './MenuStage';
@@ -113,7 +114,7 @@ import { recordsViewOf } from './recordsPages';
 import { DEFAULT_BOARD_QUERY, boardQueryString, canonicalBoardQuery, parseBoardQuery, type BoardKey, type BoardQuery } from './recordsQuery';
 import { rememberBoard, rememberedBoard } from './boardMemory';
 import { crumbsFor } from './crumbs';
-import { arrive, pushRoute, replaceRoute } from './pageScroll';
+import { arrive, cameFrom, pushRoute, replaceRoute } from './pageScroll';
 import { addressMark, addressRoom, dropRoomAddress } from './roomLink';
 import type { AddressRoom } from './roomLinkRules';
 import { RoomLinkAsk } from './RoomLinkAsk';
@@ -150,7 +151,7 @@ import { CLIENT_CAPS, encodeMsg } from '../net/protocol';
 import { loadActiveGame, saveActiveGame, clearActiveGame, type ActiveGameRef } from '../net/activeGame';
 import { loadStagedMatch } from '../net/stagedMatch';
 import type { ResumedRoom } from './roomReturn';
-import { recordScore, type Replay, type ReplayResult } from '../sim/replay';
+import { type Replay, type ReplayResult } from '../sim/replay';
 import type { PaceCurve } from './pace/curve';
 import {
   savePracticeRun,
@@ -398,6 +399,15 @@ function pathFor(screen: Screen, a: RouteArgs, game: GameId): string {
   return `/${game}${screenSuffix(screen, a)}`;
 }
 
+/** a link's own part, decoded; as it stands when a stray % makes it no encoding at all */
+function decodePart(part: string): string {
+  try {
+    return decodeURIComponent(part);
+  } catch {
+    return part;
+  }
+}
+
 /** parse the screen (no game prefix) from a game-stripped path.
  *
  * ⚠️ A NEW UNPREFIXED ROUTE (or a new game id) NEEDS A REWRITE in vercel.json, or its links are a real
@@ -413,9 +423,9 @@ function parseScreen(rest: string): { screen: Screen } & RouteArgs {
   });
 
   const replay = rest.match(/^\/replay\/(.+)$/);
-  if (replay) return at('replay', { replayId: decodeURIComponent(replay[1]) });
+  if (replay) return at('replay', { replayId: decodePart(replay[1]) });
   const profile = rest.match(/^\/profile\/(.+)$/);
-  if (profile) return at('profile', { username: decodeURIComponent(profile[1]) });
+  if (profile) return at('profile', { username: decodePart(profile[1]) });
   // competitions: the play screen first, it is the more specific of the two
   const compPlay = rest.match(/^\/competitions\/([a-z0-9-]{3,48})\/play\/?$/);
   if (compPlay) return at('compmatch', { sub: compPlay[1] });
@@ -709,6 +719,8 @@ export function App() {
   // their own driver station instead of whichever alliance is first on the roster
   // (the camera flips a full 180° between alliances — see `replayViewpoint`).
   const [replayRobot, setReplayRobot] = useState<number | null>(null);
+  /** where that replay opens: the call pressed on the results screen, else its start */
+  const [replayTick, setReplayTick] = useState(0);
   /**
    * The MATCH a replay opened from a moderation surface belongs to, so the viewer can offer
    * the score editor beside it.
@@ -877,7 +889,13 @@ export function App() {
     }
     if (isWebHistory) {
       const url = urlFor(next, a, game) + (anchor ? `#${anchor}` : '');
-      if (window.location.pathname + window.location.search + (anchor ? window.location.hash : '') !== url) pushRoute(url);
+      if (window.location.pathname + window.location.search + (anchor ? window.location.hash : '') !== url) {
+        // a match that was left cannot be gone back to, so the page after it takes its place. Where that page is
+        // the one it was started from, stepping back is the same without listing it twice
+        if (screen !== 'game') pushRoute(url);
+        else if (cameFrom() === url) window.history.back();
+        else replaceRoute(url);
+      }
     }
     arrive(anchor, again);
   };
@@ -1342,10 +1360,13 @@ export function App() {
   // the winter decor, and the card that asks about it. ONE INVITATION A VISIT: a visit that opens with the
   // winter card owed leaves the Wrapped one for the next. Not in an activity, whose storage may not last.
   const winter = useWinter();
-  const winterAsk = useWinterUnasked() && !inActivity;
+  // ...AND NONE in a visit that opened with another first step (setup, a phone's tutorial offer), or while that offer is up
+  const offered = phonePages && !!moduleFor(settings.game).tutorial && !tutorialSeen(settings.game);
+  const [firstStep] = useState(setup || offered);
+  const winterAsk = useWinterUnasked() && !inActivity && !firstStep && !offered;
   const [winterFirst] = useState(() => winterUnasked() && !inActivity);
   const winterQuiet = useQuiet(screen === 'home' && winterAsk && !!winter);
-  const inviteQuiet = useQuiet(screen === 'home' && wrappedUi.invite && !winterFirst);
+  const inviteQuiet = useQuiet(screen === 'home' && wrappedUi.invite && !winterFirst && !firstStep && !offered);
 
   // load the account's display handle once per sign-in. Kept out of AccountSync's
   // effect on purpose: that one is guarded by a module-level `syncedUser` so settings
@@ -1790,15 +1811,11 @@ export function App() {
    * would make the offline mode depend on being online. The local copy is what the player
    * watches; the upload is what follows them to another device.
    *
-   * The score stored is the NET one — earned minus the fouls this robot itself committed —
-   * because that is what a solo run means everywhere else in the app (`recordScore`), and a
-   * practice figure that flattered you relative to a record run would be worse than useless
-   * for the one thing practice is for.
+   * The score stored is the one its results screen leads with (`practiceScore`): with nobody
+   * opposing, the NET one, earned minus the fouls this robot itself committed.
    */
   const keepPracticeRun = (replay: Replay, result: ReplayResult, pace?: PaceCurve): void => {
-    const alliance = replay.setups[0]?.alliance ?? 'blue';
-    const score = recordScore(result, alliance);
-    const kept = savePracticeRun(replay, { ...result, score: { ...result.score, [alliance]: score } });
+    const kept = savePracticeRun(replay, result);
     // the run's pace curve, made while it was played, under the key the pace looks it up by: a
     // new best is raced from the very next match instead of after a re-simulation. A dynamic
     // import because the store reaches the replay simulator (`replayFidelity`), which is not in
@@ -2607,8 +2624,9 @@ export function App() {
         onRestartRun={sessionKind === 'record' && !sessionCoop ? restartRun : undefined}
         recordMode={session && sessionKind === 'record' ? (sessionCoop ? 'duo' : 'solo') : undefined}
         userId={accountUserId}
-        onWatchReplay={(r) => {
+        onWatchReplay={(r, tick) => {
           setReplayObj(r);
+          setReplayTick(tick ?? 0);
           // capture the seat NOW: `session` is torn down on the way out of the game
           setReplayRobot(session?.localRobotId ?? null);
           navigate('replay');
@@ -2683,6 +2701,7 @@ export function App() {
         replayId={route.replayId ?? undefined}
         preloadReplay={replayObj ?? undefined}
         viewerRobotId={replayObj ? replayRobot : null}
+        startTick={replayObj ? replayTick : 0}
         volume={settings.audio.volume}
         adminMatchId={isAdmin ? replayMatch : null}
         onClose={() => navigate(replayObj || phonePages ? 'home' : 'records')}
@@ -3314,6 +3333,7 @@ export function App() {
             // a local practice log has no server id — hand the container straight to the
             // viewer, the same path the just-played run takes off the results screen
             setReplayObj(r);
+            setReplayTick(0);
             setReplayRobot(r.setups[0]?.id ?? null);
             navigate('replay');
           }}

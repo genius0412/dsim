@@ -1682,6 +1682,8 @@ button {
   flex-direction: column;
   gap: 8px;
   align-items: flex-start;
+  /* a line that names a robot wraps beside the field instead of running over it */
+  max-width: min(340px, 40vw);
 }
 
 .eventlog-line {
@@ -1718,15 +1720,45 @@ button {
    toast it must NOT fade: it stays exactly as long as `BiobuzzPinnedNotice` keeps rendering
    it. Same warning voice as `.chip.warn`, since it is one, just living in the log instead of
    the HUD card. */
+/* the controls on one line, for the first runs on a device (`ControlHint`) */
+.ctl-hint {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ds-s-1) var(--ds-s-2);
+  padding: var(--ds-s-1) var(--ds-s-2);
+  border: 1px solid var(--ds-hud-line);
+  border-radius: var(--ds-round-sm);
+  background: var(--ds-hud);
+  color: var(--ds-ink);
+  font-size: var(--ds-t-sm);
+  white-space: nowrap;
+}
+.ctl-hint kbd {
+  font-family: var(--ds-font-mono);
+  font-weight: 700;
+}
+.ctl-hint kbd + kbd {
+  margin-left: var(--ds-s-1);
+}
 .eventlog-pinned {
   color: var(--ds-warn);
   border-left-color: var(--ds-warn);
   animation: none;
 }
 
+/* LET ONE GO has 1.5 s to be seen and acted on, so it leaves the quiet corner for the top centre */
+.eventlog-over {
+  position: fixed;
+  top: 52px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 10;
+  font-size: var(--ds-t-lg);
+}
+
 /* the CONTROL 5+ MAJOR escalation — same slot as the plain warning, `--ds-red-ink` in place
    of `--ds-warn` (unfilled, like `.chip.desync`, since this line never fills like `.chip.bad`
-   does). A latch, not a held bump, so it stays this colour for the rest of the match. */
+   does). Held 3 s for each MAJOR. */
 .eventlog-pinned.bad {
   color: var(--ds-red-ink);
   border-left-color: var(--ds-red);

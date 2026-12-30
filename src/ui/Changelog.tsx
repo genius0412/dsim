@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
-import { fetchAnnouncements, type Announcement } from '../net/api';
+import { loadAnnouncements, type Announcement } from '../net/api';
 import { gameServerConfigured } from '../net/env';
 import { LINKS } from '../seasons';
 import { AnnouncementItem } from './Announcements';
+import { LoadFailed } from './LoadFailed';
 
 /**
  * Changelog — every published announcement (patch notes, new seasons, new
@@ -15,17 +16,24 @@ import { AnnouncementItem } from './Announcements';
 export function Changelog() {
   const configured = gameServerConfigured();
   const [items, setItems] = useState<Announcement[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
 
   useEffect(() => {
     if (!configured) return;
     let alive = true;
-    fetchAnnouncements(100).then((a) => {
-      if (alive) setItems(a);
-    });
+    setFailed(false);
+    loadAnnouncements(100)
+      .then((a) => alive && setItems(a))
+      .catch((e: unknown) => {
+        if (!alive) return;
+        console.warn('[changes] /api/announcements failed', e);
+        setFailed(true);
+      });
     return () => {
       alive = false;
     };
-  }, [configured]);
+  }, [configured, retry]);
 
   return (
     <>
@@ -59,6 +67,8 @@ export function Changelog() {
               </a>
               .
             </div>
+          ) : failed ? (
+            <LoadFailed what="the changes" onRetry={() => setRetry((n) => n + 1)} />
           ) : items === null ? (
             <div className="ds-loading">Loading…</div>
           ) : items.length === 0 ? (

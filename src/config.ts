@@ -410,7 +410,36 @@ export const SIM_VERSION = 7;
  *  29  BIOBUZZ: a FLOWER ramp counts toward R105's 24 in at its furthest out, on its way down (`BB_RAMP_SWING_OUT`), so a
  *      ramp robot may be up to 1.5 in shorter. NOT gated, as 26 is not. 2026-12-29, `alpha`.
  *
- *  LEDGER NOTES (comment only; the next patch is 30).
+ *  30  Fouls in all three games, and gameplay in DECODE and Chain Reaction, one release in parts; what each part changes is
+ *      listed here. 2026-12-30, `alpha`.
+ *      · OVER-POSSESSION: a loose artifact stops counting `POSSESSION_BRIDGE_S` after the robot leaves it, both games.
+ *        BIOBUZZ G407 gives a driver time to let one go (`overGrace`), one hold draws one MAJOR at most, and an
+ *        unbroken hold is a new instance every `BB_CONTROL_AGAIN_S`. DECODE G408 gives the same time, at the same price
+ *        as before, and one violation lasts until the robot has been within the limit for `PENALTY_CLEAR`. Neither game
+ *        counts a loose one an opponent is shoving the robot onto (`POSSESSION_SHOVED_STICK`).
+ *      · THE AUTO-TO-TELEOP BREAK, both games: a foul already billed at the buzzer is not billed again for the same
+ *        contact, and a count still running at the buzzer starts over (`holdEpisodes`).
+ *      · SHOVED THERE, both games: a robot an opponent shoved over the AUTO line pays no G402, and one shoved onto a
+ *        DECODE gate no G417 or G418, until it goes on that way itself, its partner moves it that way, or it stops short
+ *        (`putThere`).
+ *      · DECODE G418: nothing is billed while the gate's owner is pushing its own gate open.
+ *      · BIOBUZZ: G421 sees the HIVE frame bars (`bbPinPath`); G402 bills one crossing once however many robots it hits;
+ *        3D warns G409 for a spilled element a robot keeps, not one that bounces off it, and never a practice dummy or
+ *        a robot that is off (`bbSpillKept`).
+ *      · CHAIN REACTION G05 and G06: one contact is one MAJOR until the two have been apart for `PENALTY_CLEAR`, and a
+ *        robot that keeps driving at the other is billed again every `CHAIN_FOUL_REPEAT_S`. G06 bills nobody when both
+ *        are at home, and otherwise only a robot that goes for the other or stands in its half.
+ *      · THE FOUL LINE names the robot, without the control characters a typed name may hold (`cardSubject`).
+ *      · DECODE HUMAN PLAYER: stands down only for a robot of its own alliance with hopper room that is not parked in
+ *        BASE, and an opponent holds up a grab slot only by standing on it. A hand-loaded artifact gets an id of its
+ *        own (`allocBallId`).
+ *      · NOT GATED: in DECODE free drive auto fire now works only inside the launch zone (free drive is never
+ *        recorded).
+ *      · CHAIN REACTION, play: a standard robot that cannot clear a beam is put out the shortest way (`beamPushOut`); a
+ *        drum or dumper shot climbs for `CHAIN_LAUNCH_T_MAX` at most; the catapult's claw picks a ring up over its own
+ *        intake (`catalystGrabReach`); a robot out of its Lab Area as AUTO ends scores 5 (`leftLab`).
+ *
+ *  LEDGER NOTES (comment only; the next patch is 31).
  *  · THE IMPORT FOOT FIRST SHIPPED UNDER 14 (013dbfe3, 2026-12-09) and moved under 15. An import
  *    replay recorded on alpha between the two (3D) replays with the floor it had before the foot,
  *    so it does not replay exactly.
@@ -426,7 +455,7 @@ export const SIM_VERSION = 7;
  *    into alpha only). Any later change to `zeroPower.ts`, the coast branch of `updateRobot`,
  *    `DISABLED_CMD`/`ZERO_CMD` or `settleCoast` takes a `SIM_PATCH` gate (`docs/area/physics.md`).
  */
-export const SIM_PATCH = 29;
+export const SIM_PATCH = 30;
 
 /** does `world` run the rules of `SIM_PATCH` `n`? A live world (no `simPatch`) runs them all; a
  *  replay runs the ones it was recorded under. */
@@ -705,7 +734,8 @@ export const POSSESSION_CARRY_DIST = 5; // in — one artifact diameter, carried
  * shuffle within the pile, not to travel across it.
  */
 export const POSSESSION_DRIFT = 8; // in, in the ROBOT frame, from where the hold began
-/** grace before over-possession is fouled — seconds of control that have to ACCUMULATE, on
+/** (BEFORE `SIM_PATCH` 30 ONLY: from there `overGrace` and the three times below decide.)
+ * grace before over-possession is fouled — seconds of control that have to ACCUMULATE, on
  * TOP of the per-artifact POSSESSION_CONFIRM.
  *
  * The rule is meant to catch a robot taking a load around the field, not the ordinary
@@ -748,6 +778,54 @@ export const POSSESSION_GRACE = 0.2; // s
  */
 export const POSSESSION_LEAK = 0.1;
 /**
+ * HOW LONG AFTER LOSING CONTACT AN ESTABLISHED HOLD STILL COUNTS (`SIM_PATCH` 30).
+ *
+ * A herded artifact bounces off the bumper and is struck again, so a tick out of contact is not a release. The LEAK
+ * is not that test: it kept a robot "controlling" an artifact for up to 9 s after it had driven off. Measured over
+ * driven BIOBUZZ herds of 1 to 10 in five driving styles, 2D and 3D: four in five re-strikes come within 0.5 s.
+ */
+export const POSSESSION_BRIDGE_S = 0.5; // s
+/**
+ * HOW LONG A ROBOT WITH TOO MANY HAS TO LET ONE GO (`overGrace`, `SIM_PATCH` 30). Baron's ruling, 2026-12-30.
+ * None of these is in a manual.
+ */
+/** ...with the extra on the robot, or in a lowered intake and going with it. A driver who lets go 0.7 s after the cue
+ *  is never called; at 1 s that driver was */
+export const POSSESSION_TAKE_S = 1.5; // s
+/** ...with the extra in a lowered intake and trapped on a wall the driver is pushing into */
+export const POSSESSION_WALL_S = 2; // s
+/** ...where pushing means more stick than this toward the extra: less is a stick at rest */
+export const POSSESSION_WALL_STICK = 0.1;
+/** ...with the extra pushed along on any other face: this long or this far, whichever comes first. At full speed the
+ *  field runs out in under 2 s, so the time alone would make a full-length shove free. The ruling is 8 ft from the
+ *  first touch, and a push covers about 2 ft before the herd test counts it: 6 here is that 8 */
+export const POSSESSION_SHOVE_S = 3; // s
+export const POSSESSION_SHOVE_DIST = 72; // in
+/** an artifact in a lowered intake that has come this far with the robot is being taken along, however slowly: the
+ *  herd test never sees a push under `POSSESSION_HERD_SPEED` */
+export const POSSESSION_CREEP_DIST = 24; // in
+/** an opponent this close (in) and driving at this robot, and at the extra, with this much stick is shoving it onto the
+ *  extra. Not the robot's own doing... */
+export const POSSESSION_SHOVED_GAP = 1;
+export const POSSESSION_SHOVED_STICK = 0.25;
+/** ...unless its own driver is pushing at the extra with this much */
+export const POSSESSION_OWN_STICK = 0.5;
+/**
+ * WHEN A ROBOT WAS SHOVED OVER THE AUTO LINE OR ONTO A GATE (`putThere`, `SIM_PATCH` 30; a shove is the one above).
+ * None of these is in a manual.
+ */
+/** a robot being shoved is still going there itself with more stick than this. Not being shoved, any stick is */
+export const SHOVED_OWN_STICK = 0.1;
+/** a robot that let go of the stick this recently (s), and has not stopped (in/s), is rolling there on its own drive */
+export const SHOVED_COAST_S = 0.5;
+export const SHOVED_STILL = 3;
+/** how far from the line or the gate a robot's centre may be and still be watched (in) */
+export const SHOVED_NEAR = 36;
+/** a robot pushing within about 78 degrees of straight there is moving the other one there */
+export const SHOVED_ALONG_COS = 0.2;
+/** a robot shoved over the line may drive into an opponent on its way home: one within 45 degrees of straight back */
+export const SHOVED_HOME_COS = 0.7;
+/**
  * How often a CONTINUING over-possession is billed again.
  *
  * *** THIS IS A HOUSE RULE. G408 HAS NO CONTINUING CLAUSE. ***
@@ -785,8 +863,9 @@ export const POSSESSION_REBILL_S = 3;
  * clock is LEAKY rather than resetting, those repeated touches add up on the artifacts
  * themselves. Identity is the signal — which artifacts, not how many.
  *
- * TOTAL TIME-TO-FOUL IS WHAT MATTERS, and it is this plus POSSESSION_GRACE plus however long
- * POSSESSION_CARRY_DIST takes to cover. Reported as "I still almost never get penalties" while
+ * TOTAL TIME-TO-FOUL IS WHAT MATTERS, and it is this plus however long POSSESSION_CARRY_DIST takes to
+ * cover, plus the time a driver has to let one go (POSSESSION_TAKE_S and the others; POSSESSION_GRACE
+ * before `SIM_PATCH` 30, which is what the rest of this paragraph measured). Reported as "I still almost never get penalties" while
  * pushing about ten artifacts around — and measured, that push DID foul, but not until 1.43 s
  * of UNINTERRUPTED herding, which real driving (nudge, turn, adjust) rarely sustains. Trimmed
  * 0.65 -> 0.45 alongside GRACE 0.4 -> 0.2, taking the whole pipeline to 1.05 s with every

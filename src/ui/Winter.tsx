@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { setWinter } from '../winter';
 import { useEscape } from './useEscape';
+import { usePhonePages } from './device';
 import './winter.css';
 
 /**
@@ -69,12 +70,13 @@ export function WinterLights({ menu = false }: { menu?: boolean }) {
  */
 export function WinterCard() {
   const keep = useRef<HTMLButtonElement>(null);
+  const phone = usePhonePages();
   useEffect(() => keep.current?.focus({ preventScroll: true }), []);
   useEscape(() => setWinter(true));
   return (
     <section className="wx-card" role="dialog" aria-modal="false" aria-labelledby="wx-card-title">
       <h2 id="wx-card-title">Winter decorations are up</h2>
-      <p>You can change this in Configure.</p>
+      <p>You can change this in {phone ? 'Settings' : 'Configure'}.</p>
       <div className="wx-card-acts">
         <button className="ds-btn" onClick={() => setWinter(false)}>
           Turn them off

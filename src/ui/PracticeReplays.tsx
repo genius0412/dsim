@@ -13,8 +13,10 @@ import {
 } from '../net/practiceRuns';
 import { VerifyEmailInline } from './VerifyCodeForm';
 import { SIM_DT } from '../config';
-import { fmtDay } from './fmtDate';
+import { fmtRecent } from './fmtDate';
+import { moduleFor } from '../games';
 import { PhoneRow, PhoneRows } from './PhoneRows';
+import { LoadFailed } from './LoadFailed';
 
 /**
  * SOLO PRACTICE REPLAYS — your own offline matches, on your own Career page.
@@ -121,7 +123,12 @@ export function PracticeReplays({
   const [remote, setRemote] = useState<PracticeRun[]>([]);
   const [local, setLocal] = useState<PracticeRunMeta[]>([]);
   const [loading, setLoading] = useState(true);
+  /** the account's half did not load: what this device has still shows, and nothing says there are none */
+  const [failed, setFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
 
+  /** 2D or 3D is a question only in a game with a 3D field (`Configure`'s own test) */
+  const has3d = !!moduleFor(game ?? 'decode').scene;
   const reload = (): void => setLocal(listPracticeRuns());
   /** the account refused the last save for an unverified email — see `practiceRuns.ts` */
   const blocked = useSyncExternalStore(onPracticeUploadBlocked, practiceUploadBlocked);
@@ -131,6 +138,7 @@ export function PracticeReplays({
     // the cloud list belongs to one ACCOUNT and one GAME: a sign-out used to leave the previous
     // account's runs listed, and a game switch showed the old game's until the fetch landed
     setRemote([]);
+    setFailed(false);
     if (!signedIn) {
       setLoading(false);
       return;
@@ -138,7 +146,9 @@ export function PracticeReplays({
     let dead = false;
     fetchPracticeRuns(game)
       .then((runs) => {
-        if (!dead) setRemote(runs ?? []);
+        if (dead) return;
+        setRemote(runs ?? []);
+        setFailed(runs === null);
       })
       .finally(() => {
         if (!dead) setLoading(false);
@@ -146,9 +156,10 @@ export function PracticeReplays({
     return () => {
       dead = true;
     };
-  }, [signedIn, game]);
+  }, [signedIn, game, retry]);
 
-  const rows = mergeRuns(remote, local);
+  // the list is ONE GAME'S, this device's half as much as the account's
+  const rows = mergeRuns(remote, local.filter((m) => !game || m.game === game));
   const canWatch = (r: Row): boolean => !!(r.localId && loadPracticeReplay(r.localId)) || !!r.replayId;
   const watch = (r: Row): void => {
     // prefer the LOCAL log: it needs no round trip, and it is the copy
@@ -161,7 +172,7 @@ export function PracticeReplays({
      review 09-01). A local-only run never uploaded is gone for good, so the
      confirm names the run it is about to remove. */
   const remove = (r: Row): void => {
-    const what = `the ${fmtDay(r.at)} run (score ${r.score})`;
+    const what = `the ${fmtRecent(r.at)} run (score ${r.score})`;
     if (!window.confirm(`Remove ${what} from this device?`)) return;
     deletePracticeRun(r.localId!);
     reload();
@@ -172,6 +183,8 @@ export function PracticeReplays({
       <div className="ds-panel-h">{head ?? <span className="ds-panel-title">Practice replays</span>}</div>
       {loading && rows.length === 0 ? (
         <div className="ds-loading">Loading…</div>
+      ) : rows.length === 0 && failed ? (
+        <LoadFailed what="your practice runs" onRetry={() => setRetry((n) => n + 1)} />
       ) : rows.length === 0 ? (
         <div className="ds-empty">
           <div className="big">No practice runs yet</div>
@@ -187,16 +200,16 @@ export function PracticeReplays({
               {rows.map((r) => (
                 <PhoneRow
                   key={r.key}
-                  title={fmtDay(r.at)}
-                  sub={[runLength(r.ticks), r.physics && `${r.physics.toUpperCase()} physics`, r.autoOnly && 'Auto only', r.withRobots && 'With robots'].filter(Boolean).join(' · ')}
+                  title={fmtRecent(r.at)}
+                  sub={[runLength(r.ticks), has3d && r.physics && `${r.physics.toUpperCase()} physics`, r.autoOnly && 'Auto only', r.withRobots && 'With robots'].filter(Boolean).join(' · ')}
                   value={r.score}
                   actions={
                     <>
-                      <button className="ds-btn small ph-row-act" aria-label={`Watch the ${fmtDay(r.at)} run, score ${r.score}`} disabled={!canWatch(r)} onClick={() => watch(r)}>
+                      <button className="ds-btn small ph-row-act" aria-label={`Watch the ${fmtRecent(r.at)} run, score ${r.score}`} disabled={!canWatch(r)} onClick={() => watch(r)}>
                         <span aria-hidden="true">▶</span>
                       </button>
                       {r.localId && (
-                        <button className="ds-btn small ghost ph-row-act" aria-label={`Remove the ${fmtDay(r.at)} run, score ${r.score}, from this device`} onClick={() => remove(r)}>
+                        <button className="ds-btn small ghost ph-row-act" aria-label={`Remove the ${fmtRecent(r.at)} run, score ${r.score}, from this device`} onClick={() => remove(r)}>
                           <span aria-hidden="true">✕</span>
                         </button>
                       )}
@@ -217,8 +230,8 @@ export function PracticeReplays({
                       was WATCHED in answer different questions, and only the first one decides
                       whether the score means anything against ranked play (the note under the
                       table). One cell read "2D 3D VIEW". */}
-                  <th>Physics</th>
-                  <th>View</th>
+                  {has3d && <th>Physics</th>}
+                  {has3d && <th>View</th>}
                   <th className="r" />
                 </tr>
               </thead>
@@ -228,7 +241,7 @@ export function PracticeReplays({
                     {/* WITH ROBOTS: the score beside it was not made alone, so it is not a solo
                         number (owner, 2026-09-23) */}
                     <td>
-                      {fmtDay(r.at)}
+                      {fmtRecent(r.at)}
                       {r.autoOnly && (
                         <>
                           {' '}
@@ -247,20 +260,10 @@ export function PracticeReplays({
                     {/* ABSENT, not '2D'. A run kept before a tag existed genuinely does not
                         know, and writing a default would state something nobody measured —
                         the same reasoning migration 0039 gives for `practice_runs.view`. */}
-                    <td>
-                      {r.physics ? (
-                        <span className="ds-dt">{r.physics.toUpperCase()}</span>
-                      ) : (
-                        <span className="ds-muted">—</span>
-                      )}
-                    </td>
-                    <td>
-                      {r.view ? (
-                        <span className="ds-dt">{r.view.toUpperCase()}</span>
-                      ) : (
-                        <span className="ds-muted">—</span>
-                      )}
-                    </td>
+                    {has3d &&
+                      [r.physics, r.view].map((tag, i) => (
+                        <td key={i}>{tag ? <span className="ds-dt">{tag.toUpperCase()}</span> : <span className="ds-muted">—</span>}</td>
+                      ))}
                     {/* NOT `.num` — this cell holds buttons, and `.ds-btn` is
                         inline-block, so JSX stripping the whitespace between the two
                         of them left them touching at 0px. The flex wrapper owns the
@@ -278,7 +281,7 @@ export function PracticeReplays({
                           <button
                             className="ds-btn small ghost"
                             onClick={() => remove(r)}
-                            aria-label={`Remove the ${fmtDay(r.at)} run, score ${r.score}, from this device`}
+                            aria-label={`Remove the ${fmtRecent(r.at)} run, score ${r.score}, from this device`}
                           >
                             <span aria-hidden="true">✕</span>
                           </button>
@@ -311,7 +314,7 @@ export function PracticeReplays({
                 same field. Saying so here is what stops somebody reading a practice number as a
                 board number. The VIEW is deliberately not part of that sentence: it changes what
                 you see and nothing about what is simulated. */}
-            Only 3D-physics runs are comparable with ranked play.
+            {has3d && 'Only 3D-physics runs are comparable with ranked play.'}
           </p>
         </>
       )}

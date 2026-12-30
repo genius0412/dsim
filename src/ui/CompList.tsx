@@ -6,6 +6,7 @@ import { formatLabel, phaseLine } from '../competition/copy';
 import { seasonFor } from '../seasons';
 import { fmtDay } from './fmtDate';
 import { StatusBadge } from './CompParts';
+import { LoadFailed, showFailed } from './LoadFailed';
 
 const SCOPES: { id: ListScope; label: string }[] = [
   { id: 'live', label: 'Live' },
@@ -45,7 +46,8 @@ export function CompList({
   useListTop(scope, listRef);
   const [rows, setRows] = useState<CompetitionSummary[] | null>(null);
   const [more, setMore] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
+  const [err, setErr] = useState(false);
+  const [retry, setRetry] = useState(0);
   const [caps, setCaps] = useState<{ canCreate: boolean; admin: boolean } | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
 
@@ -68,7 +70,7 @@ export function CompList({
   useEffect(() => {
     let alive = true;
     setRows(null);
-    setErr(null);
+    setErr(false);
     fetchCompetitions(scope)
       .then((r) => {
         if (!alive) return;
@@ -85,24 +87,25 @@ export function CompList({
       .catch((e: unknown) => {
         if (!alive) return;
         console.warn('[competitions] list failed', e);
-        setErr('Check your connection and try again.');
+        setErr(true);
       });
     return () => {
       alive = false;
     };
     // `picked` only steers the first answer
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scope]);
+  }, [scope, retry]);
 
   const loadMore = (): void => {
     if (!rows) return;
     setLoadingMore(true);
+    setErr(false);
     fetchCompetitions(scope, null, rows.length)
       .then((r) => {
         setRows([...rows, ...r.competitions]);
         setMore(r.more);
       })
-      .catch(() => setErr('Couldn’t load more. Try again.'))
+      .catch(() => setErr(true))
       .finally(() => setLoadingMore(false));
   };
 
@@ -133,11 +136,8 @@ export function CompList({
       </nav>
 
       <div ref={listRef} className="ds-panel">
-        {err ? (
-          <div className="ds-empty">
-            <div className="big">Couldn’t load competitions</div>
-            {err}
-          </div>
+        {showFailed(err, rows) ? (
+          <LoadFailed what="competitions" onRetry={() => setRetry((n) => n + 1)} />
         ) : rows === null ? (
           <div className="ds-loading">Loading competitions…</div>
         ) : rows.length === 0 ? (
@@ -179,6 +179,11 @@ export function CompList({
                 <button className="ds-btn ghost" disabled={loadingMore} aria-busy={loadingMore} onClick={loadMore}>
                   Show more
                 </button>
+                {err && (
+                  <p className="ds-hint" role="alert">
+                    Couldn’t load more. Try again.
+                  </p>
+                )}
               </div>
             )}
           </>

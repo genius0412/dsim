@@ -56,7 +56,7 @@ import type { GameId } from '../games/types';
 import { GAME_IDS } from '../games/types';
 import type { KeyAction } from '../input/bindings';
 import { KEY_ACTIONS, actionUsedBy } from '../input/bindings';
-import type { InputManager } from '../input/input';
+import type { InputManager, VirtualInput } from '../input/input';
 import type { Alliance, ArtifactColor, MobileLayout, MobilePos, MobileTweak, RobotSpec } from '../types';
 import { HOPPER_CAPACITY } from '../config';
 import { DEFAULT_MOBILE_LAYOUT, TOUCH_KEEP } from '../settings';
@@ -64,6 +64,13 @@ import { BB_TOUCH } from '../games/biobuzz/mobile';
 import type { BiobuzzHud } from '../games/biobuzz/hudRobot';
 import { CHAIN_TOUCH } from '../games/chain/mobile';
 import { decodeShotSpecial } from '../sim/fixedShot';
+
+/** what one stick puts on the command, pushed `nx` right and `ny` down (-1..1). Its up and down is also the drive
+ *  of the wheels on its side of the screen, which only a tank on "One side each" reads (the pad's `leftY`/`rightY`). */
+export function stickInput(which: 'drive' | 'turn', nx: number, ny: number, rightDrive: boolean): Partial<VirtualInput> {
+  const side = (which === 'drive') === rightDrive ? 'rightDrive' : 'leftDrive';
+  return which === 'drive' ? { driveX: nx, driveY: -ny, [side]: -ny } : { rotate: -nx, [side]: -ny };
+}
 
 /** an action the pad HOLDS DOWN — one `VirtualInput` boolean, released on touch end. */
 export type TouchHoldField =
@@ -379,7 +386,9 @@ export function pressFromMenu(input: InputManager, b: TouchButton): void {
 
 /** the build half of `TouchCtx`, as the live match has it */
 export function touchBuildOf(hud: HudSnapshot, spec: RobotSpec): TouchBuild {
-  return { spec, autoIntake: hud.autoIntake, autoFire: hud.autoFire, fieldCentric: hud.fieldCentric, aimAssist: hud.aimAssist };
+  // DECODE's auto fire keeps to the launch zone in free drive and the button does not, so SHOOT stays
+  const autoFire = hud.autoFire && !(hud.game === 'decode' && hud.mode === 'free');
+  return { spec, autoIntake: hud.autoIntake, autoFire, fieldCentric: hud.fieldCentric, aimAssist: hud.aimAssist };
 }
 
 /** a control the editor can pick: a stick, or a button by its action */

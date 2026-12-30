@@ -1,4 +1,4 @@
-<!-- governs: src/ui/**, src/input/**, src/render/**, src/tutorial/**, src/settings.ts, src/theme.ts, src/winter.ts, src/audio.ts, src/penaltyFeed.ts, src/toastFeed.ts, src/main.tsx, src/optionalChunks.ts, src/seo.ts, src/download.ts, src/contributors.ts, src/desktop.ts, src/perfStats.ts -->
+<!-- governs: src/ui/**, src/input/**, src/render/**, src/tutorial/**, src/settings.ts, src/theme.ts, src/winter.ts, src/audio.ts, src/penaltyFeed.ts, src/toastFeed.ts, src/matchMenu.ts, src/main.tsx, src/optionalChunks.ts, src/seo.ts, src/download.ts, src/contributors.ts, src/desktop.ts, src/perfStats.ts -->
 # UI — controls, settings, audio, HUD, and the copy rules
 
 Rebindable controls, assists, persisted settings, HUD product rules, and the UI COPY house rules — which were settled by a measured audit, so read them before writing any user-visible string. `docs/ui-standard.md` is the CSS half.
@@ -394,6 +394,13 @@ that season has none) — then the bind panels —
   600 ms, cards never), and no weaker cue over a stronger one still sounding. A driver hears their
   own ALLIANCE's sanctions; a spectator, and a replay watched without a driver, hears both.
   Replays sound them on the frame playback steps past the line, at any speed; a seek is silent.
+- **LET ONE GO** (`overLine`, `src/penaltyFeed.ts`, 2026-12-30): `HOLDING 4 · LET ONE GO` in DECODE, from 5 in
+  BIOBUZZ, for as long as the count is over the limit, called or not (holding on is charged again), and for half a second
+  at least (`heldLine`), because a pulsed push passes the limit for under a tenth. Shared, not a game's slot: `EventLog` draws it as a
+  `.eventlog-pinned` line from `HudSnapshot.overLine`, which reads `world.penalties.over` for the LOCAL robot
+  against `GameSimModule.controlLimit`. So it is the same in 2D, 3D and on a phone, the "In-match messages"
+  toggle does not hide it (no pinned line is hidden), the log's polite live region reads it out, and it is
+  never a partner's or an opponent's. Watching a match shows none, and a replay has no event log.
 - **THE CARD SIGNAL** (`src/ui/CardSignal.tsx`, same day, owner: "The Y CARD UI looks very odd").
   It was a 12×16 tile holding a "Y" beside the word CARD in the `.sub-hud`: it read "Y CARD", wore
   the supporter gold and the alliance red, named no rule and no robot, showed only the local
@@ -444,21 +451,39 @@ that are hardest to test.
 ### The in-match contract
 
 **In a match the pad is the robot's.** `GameView` calls `suspendPadNav('match')` for its whole
-mount, so there are no focus moves and no synthetic clicks while somebody is driving. The
+mount except while the match menu is open, so there are no focus moves and no synthetic clicks while
+somebody is driving. A direction still held from the match when the menu opens moves nothing (`spent`). The
 Controls screen stands the layer down the same way while a rebind is armed
 (`suspendPadNav('capture')`) — without it, A-to-activate binds A to whatever row was just opened.
 
 - **A registry, not a boolean.** The two reasons OVERLAP (Controls is reachable from a match),
   and with a boolean the second release would undo the first.
-- ⚠️ **`GameView`'s effect is MOUNT-ONCE, with `onExit` in a ref.** It is a fresh arrow every
+- ⚠️ **`GameView`'s handler is MOUNT-ONCE, with `menuKey` in a ref.** `onExit` is a fresh arrow every
   render and `App` re-renders on its own every few seconds (the presence poll), so depending on
-  it would tear the suspension down and rebuild it mid-match — the same trap the capture effects
+  it would tear the handler down and rebuild it mid-match — the same trap the capture effects
   above document.
 - **The way back in is the MENU button**, watched even while the layer is suspended because it
   is the way back out. Default `PAD_MENU_BUTTON` (15, D-RIGHT): the one standard-mapping index
   no default bind uses, and `npm test` asserts that against `DEFAULT_BINDINGS` rather than
   trusting the comment, because a future default taking it would make the button that leaves a
   match also drive the robot.
+- **THE MATCH MENU IS ON EVERY DEVICE** (2026-12-30; ⚠️ Esc opening it awaits the owner's OK). While a run is
+  going (AUTO, transition, driver-controlled, the field settling, Free Drive), Esc, MENU, `?` and the pad's menu
+  button open the menu a phone already had, and Esc resumes. Everywhere else Esc still leaves at once: loading, the
+  start card, the countdown, the results, a dead link, watching. The rules are `src/matchMenu.ts`.
+  - ⚠️ **Esc never costs a run.** It does nothing while the link reconnects, under the turn screen, and for
+    `MENU_GRACE_MS` after the menu closed itself; in the button editor it is Done.
+  - **R / pad Back, RESET and NEW RUN open it on Start over from AUTO until the results are up** (`runToLose`);
+    R or pad Back again, Enter or pad A confirms. Space or Enter does not when it drives the robot (`pressIsRobots`). R
+    in a menu opened by Esc only moves there. The start card, Free Drive and a co-op vote stay instant.
+  - The pad works this menu even with "Controller menu navigation" off (`padNavActive`).
+  - Solo pauses. Online the match goes on and the robot gets no commands: `InputManager.setCovered` stands the
+    keyboard and pad down (so Enter and Space work the menu's buttons), and a press or a held key from before or
+    under the menu counts only once pressed again. In the menu too: `heldKeyGuard`, in every `useDialog`.
+  - It closes itself for the results, a dropped link and a rematch's countdown. Losing the window leaves it open.
+  - `ControlsTable` (first-time setup's) lists the live binds, wherever there is a keyboard or a pad.
+  - **THE CONTROLS LINE** (`ControlHint`): the first 10 s of a device's first three runs, on the device in use, never
+    in the tutorial. It is in the event log's column under the pinned notices, so it covers none of them.
 - ⚠️ **EDGE CONSUMPTION.** The press that opens the menu must not also drive, and the press that
   closes it must not fire a shot. `maskPadButtons(held)` records everything held at that instant;
   `GamepadInput.sample` runs `applyPadMask` over the held list **before the chord resolver sees
@@ -1127,6 +1152,8 @@ names a setpoint wheel's speed (and preset) and READY / SPIN UP.
   the card (`queueShrink.ts`, owner: obvious that you are in the queue): a copy of the panel travels to
   the bar's box over `--ds-dur-shrink` as the bar fades in. Only a bar mounting right after a popup
   unmounted plays it; not the overlay chip, not a reload, not under `prefers-reduced-motion`.
+- **Leaving a match replaces its `/play` history entry**, or steps back when the page before it is the one it goes to
+  (`cameFrom`), so Back never lands on a match that is gone.
 - Visible MENU/RESET buttons on the game screen (don't rely on Esc/R knowledge); "MATCH
   BEGINS IN" text lead-in before the 3-2-1 digits.
 - END GAME at 20 s left (`ENDGAME_START` / `CHAIN_ENDGAME_S`): warning cue + HUD label/tint.
@@ -1184,7 +1211,8 @@ names a setpoint wheel's speed (and preset) and READY / SPIN UP.
   phone — three of its own handoffs recorded that and none of them could fail a build.
   **Two questions, on two clocks.** `present(ctx)` asks whether a press could EVER act for this
   build and these assists, which only the menu can change. A button that can't is not drawn:
-  INTAKE under auto intake, SHOOT under auto fire, FLIP in field-centric drive. Each of those
+  INTAKE under auto intake, SHOOT under auto fire (but not in DECODE free drive, where the button shoots
+  outside the launch zone and auto fire does not), FLIP in field-centric drive. Each of those
   is checked by STEPPING THE SIM with the button held and released, not by reading the table
   back. The exception is Chain Reaction's drum and dumper with aim assist on, where a held
   SHOOT steers the chassis onto the goal (`chainAimAssist`) and so keeps its button (the
@@ -1229,7 +1257,8 @@ names a setpoint wheel's speed (and preset) and READY / SPIN UP.
   the field has been framed around it (`framed`, two frames), then fades. It used to leave ~240 ms before the
   first HUD, and over the 2D view it flashed from dark to the light page: `.flat` is that view's themed ground.
 - **THE START CARD** (solo practice, before the countdown; `.pre-card`): the side as a filled band, robot,
-  auto and motif as label and value rows, then START MATCH, MENU and RESET as buttons that carry their key.
+  auto and motif as label and value rows, then START MATCH, MENU and RESET as buttons that carry their key, or the
+  pad's button while one is connected.
   The mouse can start a match now. The field behind it is not blurred. Free Drive has no card: it is drivable
   from tick 0.
 - **`data-hud-band` goes on the thing that covers the field, not on its wrapper.** It is on
@@ -1280,6 +1309,9 @@ same arguments are not had again:
 - **Errors are plain language.** The raw text ("Failed to fetch", "HTTP 502", a server
   message) goes to `console.warn` with a `[area]` prefix; the screen says `Couldn’t …` and
   what to do next.
+- **A page or list that did not load is `LoadFailed`** (`src/ui/LoadFailed.tsx`: "Couldn’t load {what}", what to do,
+  Try again), on every page, and the empty text shows only for an answer that was empty. Never "reload the page": a
+  saved phone app has no reload. One that polls says "Trying again every few seconds." and keeps the button.
 - **`.ds-empty` for an empty list** (`.big` headline, no period, then one sentence with
   one), **`.ds-loading` for a loading state** (9/10 already did).
 - **A name always gets `SupporterBadge`, as a SIBLING** — see the badge rules above — and
@@ -1295,7 +1327,7 @@ same arguments are not had again:
 - **No padding**: simply / just / please note / be sure to / feel free to. **No helper text
   that restates its own label** — a hint under a button that already says what it does is
   the most common form of it here.
-- **Foul lines name the ACT, not the place** (`G424 contact in the gate zone`, not
+- **Foul lines name the ACT, not the place, and then the robot** (`G424 contact in the gate zone · #4239`, not
   `G424 gate zone`), because a driver reads them mid-match; CR's `G05`/`G06` used to be
   bare rule ids. ⚠️ Those strings live in `src/sim/` and `src/games/chain/`, so **changing
   them is a SERVER change and needs a deploy.**
@@ -1323,6 +1355,13 @@ next step **REBUILDS** the world and stages that one, exactly as `startMatch`/`r
   so none is kept. ⚠️ **DECODE's penalty engine DOES run in `freeplay`** (`src/sim/penalties.ts`
   says so), so a DECODE step staged near the gate can bill the player; the TUTORIAL lane asserts
   every scripted run ends with zero fouls.
+- ⚠️ **AUTO FIRE AND AUTO INTAKE ARE OFF WHILE A STEP IS UP, and only then** (`tutorialAssists`,
+  `src/tutorial/runner.ts`; `GameController.makeWorld` applies it, nothing saves it). Left on, DECODE's
+  pick-up step fired each artifact as it arrived and never ended, and its scoring step finished with
+  nobody at the controls. It also puts INTAKE and SHOOT on a phone's pad, so the card names buttons that
+  exist. The player's own come back with the finished card, and the TUTORIAL lane builds its robots
+  through the same helper, on the assists each build loads with. A 3D physics chunk that fails to load
+  keeps the run's settings (`effectiveSettings`), so the tutorial stays the tutorial.
 - **It is not a `GameSettings` field.** A run is not a preference: settings persist to
   localStorage and sync to Postgres per account, so a "in the tutorial right now" bit would follow
   the account to another machine and survive a reload onto a screen with no idea what was staged.
@@ -1346,7 +1385,7 @@ next step **REBUILDS** the world and stages that one, exactly as `startMatch`/`r
   they press what it says, nothing happens, and the step they are stuck on is the one that was
   meant to teach them the control. A connected pad names the BUTTON instead.
   **Compose them with the `say` template tag** (`src/tutorial/hints.ts`):
-  `` say`Hold ${control(c, 'fire', 'fire')}. The turret aims for you.` ``. A hint is a list of
+  `` say`Hold ${control(c, 'fire', 'fire')}. Your robot aims for you.` ``. A hint is a list of
   parts: prose, and controls that `TutorialCard` renders as `.ds-key.fixed` keycaps with the
   key's spoken name in a `.ds-sr` span (an `aria-label` on a `<kbd>` may be ignored). **An
   unbound control collapses the WHOLE hint** to "Shoot has no key. Bind one in Controls." via
@@ -1354,20 +1393,25 @@ next step **REBUILDS** the world and stages that one, exactly as `startMatch`/`r
   nested `driveHint` would collapse mid-sentence. The TUTORIAL lane holds the prose: **≤ 25
   words** on every device, opens with a capital, **game nouns lowercase** in hint prose (the
   caps belong to the HUD chips; a keycap part keeps its own), and aim assist worded once, the
-  same in both games: "The turret aims for you."
+  same in both games: "Your robot aims for you." (a fixed launcher has no turret; the chassis turns)
 - **The finished card** reads eyebrow "Tutorial complete", title "Try a Solo practice match",
   hint "Open MENU and pick Solo practice for a full scored match." (sentence case, matching the
-  mode tile) — a next action, not a sign-off.
+  mode tile) — a next action, not a sign-off. With an assist on, the hint says what it will do in a match
+  and that Configure changes it.
 - **A step may not apply to a build.** `TutorialStep.applies(spec)` is resolved once, when the
   runner is constructed, so the card numbers the steps that are actually going to be asked for.
   BIOBUZZ's two FLOWER steps are exactly complementary (place a NECTAR needs a Box Tube *and* a
   launcher that carries NECTAR; retrieve a POLLEN needs neither), and the lane asserts every build
-  is offered exactly one of them.
+  is offered exactly one of them. The retrieve step lends side rollers to a sweeper build only; a
+  FLOWER ramp keeps its ramp, and its hint names the ramp's own button. A hint reads the player's own
+  build off `TutorialHintCtx.spec`, because the robot on the field may be wearing the lent part.
 - **The card is a `data-hud-band` element, never an overlay** — no popups over the field, per the
   HUD rules above, and a step card is up for the whole of a step. `data-hud-band` is load-bearing:
   `GameController.refreshHudInsets` measures it so the 3D camera reframes the field above it, and
   `.game-root.view-3d [data-hud-band]` is what gives it the fixed dark scrim a lit 3D background
-  needs. Its CSS is `src/ui/tutorial.css`, imported last from `main.tsx`
+  needs. The 2D camera does not reframe, so there the card stands BESIDE the field wherever a mouse
+  window has the room (8:5 or wider from 576px tall, 3:2 from 700px, 7:5 from 880px), and only a smaller or
+  squarer window keeps it at the bottom, over the robot's own end. Its CSS is `src/ui/tutorial.css`, imported last from `main.tsx`
   as its own file so its additive rules merge without conflicts.
 - **Surfaces**: the first-run card on the Modes page (hidden once THIS game's flag is set), and a
   permanent "{Season} tutorial" row with a Start button in Controls ▸ All games (`activeGame`), running the
@@ -1579,7 +1623,11 @@ phone: `docs/mobile-ui-guidelines.md`.
   The pictures are `public/setup/<game>-game.webp` and one for each camera (`-auto`, `-driver`, `-chase`), from
   real matches: retake them when a field changes.
 - **THE EVENT LOG SHOWS ONE FOUL LINE, on every device** (`src/toastFeed.ts`, owner 2026-12-26: "foul/penalty
-  notifications flood the screen"): your own side first, then the most serious, and a repeat counts up in place. Three
+  notifications flood the screen"): a foul or card before any plain warning, and in each of those your own side
+  first, then the most serious (narrowed 2026-12-30 from "your own side first": a warning of yours worth nothing hid
+  the opponent's +20. ⚠️ Awaiting the owner's OK). It says the act, not only the code, and names the robot unless it is
+  yours: `YOUR MAJOR G421 PINNING · +20 BLUE`, `BLUE #4239 MAJOR G421 PINNING · +20 YOU`. A repeat by the same robot
+  counts up in place. Three
   lines in all, two on a phone, pinned ones included and never cut. A screen reader hears it once. The foul chip, the
   results and the replay log still hold every foul.
 - **The access banner** (you are in because you test or run the site) is on Home only (`BannerStack.tsx`).
@@ -1767,10 +1815,15 @@ phone: `docs/mobile-ui-guidelines.md`.
     (owner: "the scores in the middle are very close to the slanted lines"). A new row gets it by being in the lean;
     `resultsaudit`'s `gap` check measures every one. Upright the edge is 3 degrees across and the type stands.
   - **The panels carry who and what**: the word, the total (`--n-own` digits wide, so it never shifts as it counts),
-    each driver with team number and rating. The player's own rating change is the large one, counts from the old
+    each driver by name (`matchStart.drivers`) with their robot, team number and rating (with no room, the robot). The player's own rating change is the large one, counts from the old
     value once, and stays. The winner's panel is lit and wide, the other in shade; a tie is two halves alike.
+  - **A run with nobody opposing leads with its NET score**, practice like a record, and `practiceScore`
+    (`net/practiceRuns.ts`) saves the same number: the screen, Practice replays and the best agree. Against bots it is
+    the total in all three. A practice dummy is nobody.
   - **PENALTIES is a line like any other, 0 included, for every alliance**, under the game's own rows. A run with no
-    opponent shows what its own fouls gave away (taken off a record's net). A red card adds a RED CARD line that
+    opponent shows what its own fouls took off its net. Under it is a line per side and act (`foulTally`, `toastFeed.ts`,
+    in the toasts' words) with the count and the points; a press opens the replay two seconds before the first call.
+    Where the calls seen do not add up to the points (a driver who rejoined), the game's own rows stand. A red card adds a RED CARD line that
     takes the points away, so the lines still reach the 0.
   - One row of numbers comes from the game's `resultsRows` per SECTION with its rows under it; a section of one row
     names it without repeating the figure. Nothing here knows a game.
@@ -1795,8 +1848,8 @@ phone: `docs/mobile-ui-guidelines.md`.
     practice against bots 2.7 s, a run alone 2.6 s, a best 3.2 s. The first number of a match and the total of a run
     land on the strike in `match_result.wav` (1.35 s).
   - ⚠️ **It says only what is true.** The bright chord is the viewer's own win (or a watcher's). PERSONAL BEST in
-    practice is `practiceBestBefore` (`net/practiceRuns.ts`): net points, same game, physics, run length and sim. The
-    first run of a kind beats nothing and says nothing. A 0 says MATCH OVER, with no hit, light or sound.
+    practice is `practiceBestBefore` (`net/practiceRuns.ts`): net points, same game, physics, run length and sim,
+    and only runs whose clock ran out. The first run of a kind beats nothing and says nothing. A 0 says MATCH OVER, with no hit, light or sound.
   - ⚠️ **It never hides anything on a clock.** The room's countdown and a rematch vote show in its corner, and
     with the room under 12 s from closing (`REVEAL_ROOM_MS`) the screen opens at rest.
   - ⚠️ **The press that skips it is only a skip** (`revealSkip.ts`). Keys are taken in the capture phase with their
@@ -1986,6 +2039,6 @@ Snow, a string of lights, a snow drift with firs, and settled snow on a few thin
 - **No flake group is seen twice.** The snow tiles of the three larger sizes are wider than 1920 and taller than 1080, and no two layers share a size. A smaller tile saves bytes and shows as a pattern.
 - **The snow layers move by `transform` and `translate`, the glow by `opacity`,** and nothing else. They pause under a dialog, whose scrim blurs what is behind it. Reduced motion stops them all.
 - **One snowfall across screens:** `useSharedClock` starts a new scene's animations where the boot screen's were, so flakes do not jump at the handover.
-- **The first-visit card** (`WinterCard`) is asked once per device, on Home, after everything else has had its turn (`useQuiet`). A visit that opens with it owed does not show the Wrapped invitation; that waits for the next visit. Not shown in a Discord activity, where storage may not last.
+- **The first-visit card** (`WinterCard`) is asked once per device, on Home, after everything else has had its turn (`useQuiet`). A visit that opens with it owed does not show the Wrapped invitation; that waits for the next visit. Neither is asked in a visit that opened with setup or a phone’s tutorial offer, nor while that offer is up: one prompt at a time. Not shown in a Discord activity, where storage may not last.
 - **The sponsor's marks are never covered or dressed.** The card sits above Home's footer for that reason.
 - **Audits run with it off** (`decodesim.winter` = `off` in `shiftaudit`, `shots`, `firstload` and the importer drivers), so a December run compares with a June one. `DSIM_WINTER=on` turns it on in `shiftaudit` and `firstload`.

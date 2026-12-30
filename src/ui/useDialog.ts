@@ -27,6 +27,24 @@ export function useOpenDialogs(): number {
 }
 
 /**
+ * A KEY HELD FROM BEFORE THE DIALOG IS NOT A PRESS ON ITS BUTTONS. A button is clicked by Space's keyup and by
+ * every Enter keydown, repeats too, so a driver holding fire as a dialog opened pressed the control it focused.
+ * And a held Escape is one press: its repeat must not close the dialog it opened, or the one below.
+ */
+export function heldKeyGuard(): (e: Pick<KeyboardEvent, 'type' | 'key' | 'repeat' | 'preventDefault'>) => void {
+  const fresh = new Set<string>();
+  return (e) => {
+    if (e.key === 'Escape') {
+      if (e.type === 'keydown' && e.repeat) e.preventDefault();
+    } else if (e.key === ' ' || e.key === 'Enter') {
+      if (e.type === 'keydown' && !e.repeat) fresh.add(e.key);
+      else if (!fresh.has(e.key)) e.preventDefault();
+      if (e.type === 'keyup') fresh.delete(e.key);
+    }
+  };
+}
+
+/**
  * The ONE dialog behaviour (design review C07): attach the returned ref to the element that
  * carries `role="dialog" aria-modal="true" aria-labelledby=…` and the hook
  *
@@ -92,6 +110,10 @@ export function useDialog<T extends HTMLElement = HTMLDivElement>(onClose?: () =
         }
       }
     };
+    // capture, so it has judged the key before `onKey` and the controls see it
+    const guard = heldKeyGuard();
+    document.addEventListener('keydown', guard, true);
+    document.addEventListener('keyup', guard, true);
     document.addEventListener('keydown', onKey);
     // CLICK OFF TO CLOSE. The press must START and END on the scrim itself: a `click` alone also
     // fires there for a drag out of the card (text selection, a slider) or into it. `target` is the
@@ -121,6 +143,8 @@ export function useDialog<T extends HTMLElement = HTMLDivElement>(onClose?: () =
       scrim?.removeEventListener('pointerdown', onDown);
       scrim?.removeEventListener('pointerup', onUp);
       scrim?.removeEventListener('click', onClick);
+      document.removeEventListener('keydown', guard, true);
+      document.removeEventListener('keyup', guard, true);
       document.removeEventListener('keydown', onKey);
       stack.splice(stack.indexOf(el), 1);
       bumpDialogs(-1);

@@ -32,9 +32,12 @@ export function ResultsHost(props: ResultsProps) {
     const { hud } = props;
     const red = hud.alliance === 'red' ? hud.score.total : hud.oppTotal;
     const blue = hud.alliance === 'red' ? hud.oppTotal : hud.score.total;
+    // a run with nobody opposing is one net score, as the results say it
+    const single = props.recordRun || (props.canRematch && !props.setups?.some((s) => !s.passive && s.alliance !== hud.alliance));
+    const score = single ? `Final score: ${Math.max(0, hud.score.total - hud.oppScore.foulPoints)}.` : `Final score: red ${red}, blue ${blue}.`;
     return (
       <OverlayDialog title="The results did not load">
-        <p className="overlay-sub">{props.final ? `Final score: red ${red}, blue ${blue}.` : 'Check your connection.'}</p>
+        <p className="overlay-sub">{props.final ? score : 'Check your connection.'}</p>
         <div className="overlay-buttons">
           <button className="secondary" onClick={props.onExit}>
             MENU

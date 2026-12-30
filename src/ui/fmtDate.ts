@@ -41,3 +41,9 @@ export function fmtDayTime(at: Date | number | string): string {
   const d = asDate(at);
   return d ? d.toLocaleString(undefined, DAY_TIME) : '';
 }
+
+/** `fmtDayTime` for the last 7 days, `fmtDay` before that: a list where ten rows share an evening */
+export function fmtRecent(at: Date | number | string, now = Date.now()): string {
+  const d = asDate(at);
+  return d && now - d.getTime() < 7 * 86_400_000 ? fmtDayTime(d) : fmtDay(at);
+}

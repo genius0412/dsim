@@ -12,8 +12,9 @@ import {
   padBackButton,
   padConfirmButton,
   padFamily,
+  padMatchMenuTook,
+  padNavActive,
   padNavPrefs,
-  padNavSuspended,
   pickNav,
   repeatDueMs,
   subscribePadNavPrefs,
@@ -151,6 +152,10 @@ interface Held {
 
 export function PadNavLayer(): JSX.Element | null {
   const prefs = useSyncExternalStore(subscribePadNavPrefs, padNavPrefs, padNavPrefs);
+  // read as state, so the button legend goes as a match menu closes
+  const active = useSyncExternalStore(subscribePadNavPrefs, padNavActive, padNavActive);
+  /** on for the player, or for the match menu alone */
+  const navOn = prefs.navEnabled || active;
   const [connected, setConnected] = useState(false);
   const [family, setFamily] = useState<PadFamily>('generic');
   /** is a PAD the active input right now? drives the focus ring and the legend, so a mouse user
@@ -191,13 +196,13 @@ export function PadNavLayer(): JSX.Element | null {
   }, [padActive]);
 
   useEffect(() => {
-    const on = padActive && connected && prefs.navEnabled;
+    const on = padActive && connected && navOn;
     if (on) document.documentElement.dataset.padnav = 'on';
     else delete document.documentElement.dataset.padnav;
     return () => {
       delete document.documentElement.dataset.padnav;
     };
-  }, [padActive, connected, prefs.navEnabled]);
+  }, [padActive, connected, navOn]);
 
   const closeOsk = useCallback((commit: boolean) => {
     const t = oskTarget.current;
@@ -214,10 +219,14 @@ export function PadNavLayer(): JSX.Element | null {
   oskRef.current = osk;
 
   useEffect(() => {
-    if (!connected || !prefs.navEnabled) return;
+    if (!connected) return;
     let raf = 0;
     const held = new Map<string, Held>();
     let prevButtons: boolean[] = [];
+    /** the match had the pad: a direction still held from it (the D-RIGHT that opened its menu) moves nothing */
+    let spent = false;
+    /** ...and so does a button: the press that opened the menu is not one on it, whichever loop saw it first */
+    let stoodDown = false;
     /** the slot of the pad `prevButtons` describes */
     let padSlot = -1;
 
@@ -384,7 +393,7 @@ export function PadNavLayer(): JSX.Element | null {
       // THE MENU BUTTON is watched even while the layer is suspended for a match — it is the
       // way back out. Its press is MASKED so the drive path never sees it (`padNav.ts`).
       const menuBtn = prefs.menuButton;
-      if (rising(menuBtn) && menuHandler) {
+      if (prefs.navEnabled && rising(menuBtn) && menuHandler) {
         const down: number[] = [];
         for (let i = 0; i < pad.buttons.length; i++) if (btn(i)) down.push(i);
         maskPadButtons(down);
@@ -394,10 +403,17 @@ export function PadNavLayer(): JSX.Element | null {
         return;
       }
 
-      if (padNavSuspended()) {
+      if (!padNavActive()) {
         held.clear();
+        spent = stoodDown = true;
         prevButtons = pad.buttons.map((_, i) => btn(i));
         return;
+      }
+      if (stoodDown) {
+        stoodDown = false;
+        prevButtons = pad.buttons.map((_, i) => btn(i));
+        // a pad opened it, so the ring shows which button A would press
+        if (prevButtons.some(Boolean)) setPadActive(true);
       }
 
       const std = pad.mapping === 'standard';
@@ -410,10 +426,14 @@ export function PadNavLayer(): JSX.Element | null {
         return Math.abs(v) < 0.5 ? 0 : v;
       };
       // D-pad on a standard pad, left stick everywhere
-      const left = (std && btn(14)) || ax(0) < 0;
-      const right = (std && btn(15)) || ax(0) > 0;
-      const up = (std && btn(12)) || ax(1) < 0;
-      const down = (std && btn(13)) || ax(1) > 0;
+      let left = (std && btn(14)) || ax(0) < 0;
+      let right = (std && btn(15)) || ax(0) > 0;
+      let up = (std && btn(12)) || ax(1) < 0;
+      let down = (std && btn(13)) || ax(1) > 0;
+      if (spent) {
+        spent = left || right || up || down;
+        left = right = up = down = false;
+      }
 
       const target = document.activeElement as HTMLElement | null;
       const slider = isRange(target) ? target : null;
@@ -446,7 +466,9 @@ export function PadNavLayer(): JSX.Element | null {
         acted = true;
         back();
       }
-      if (std) {
+      if (!acted && pad.buttons.some((_, i) => rising(i) && padMatchMenuTook(i))) {
+        acted = true;
+      } else if (std) {
         if (rising(4)) {
           acted = true;
           sectionStep(-1);
@@ -481,7 +503,7 @@ export function PadNavLayer(): JSX.Element | null {
     return () => cancelAnimationFrame(raf);
   }, [connected, prefs.navEnabled, prefs.menuButton, family, closeOsk]);
 
-  if (!connected || !prefs.navEnabled) return null;
+  if (!connected || !navOn) return null;
   const g = PAD_GLYPHS[family];
   return createPortal(
     <>
@@ -501,7 +523,7 @@ export function PadNavLayer(): JSX.Element | null {
           onDone={() => closeOsk(true)}
         />
       )}
-      {padActive && !padNavSuspended() && !osk && (
+      {padActive && active && !osk && (
         <div className="ds-padhint" role="note" aria-live="off">
           <span className="ds-key fixed">{g.confirm}</span> Select
           <span className="ds-key fixed">{g.back}</span> Back

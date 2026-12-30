@@ -12,6 +12,7 @@ import { PracticeReplays } from './PracticeReplays';
 import { LanReplays } from './LanReplays';
 import { useLanEnabled } from './useLanEnabled';
 import type { BoardKey } from './recordsQuery';
+import { LoadFailed } from './LoadFailed';
 
 /** what the history list can show: the server's four kinds, and the two lists this device keeps */
 type HistoryType = TypeFilter | 'practice' | 'lan';
@@ -145,6 +146,7 @@ function MyRecordsBody({ nav, userId }: { nav: MyRecordsNav; userId: string }) {
   }
   const [stats, setStats] = useState<UserStats | null>(null);
   const [status, setStatus] = useState<'loading' | 'ok' | 'error'>('loading');
+  const [retry, setRetry] = useState(0);
   const [type, setType] = useState<HistoryType>('all');
 
   useEffect(() => {
@@ -178,7 +180,7 @@ function MyRecordsBody({ nav, userId }: { nav: MyRecordsNav; userId: string }) {
     return () => {
       alive = false;
     };
-  }, [userId, season, game]);
+  }, [userId, season, game, retry]);
 
   const fetchPage = useCallback((opts: MatchHistoryOpts) => fetchUserMatches(userId, { ...opts, game }), [userId, game]);
 
@@ -262,10 +264,7 @@ function MyRecordsBody({ nav, userId }: { nav: MyRecordsNav; userId: string }) {
           {!nav.phone && standing}
         </div>
         {status === 'error' ? (
-          <div className="ds-empty">
-            <div className="big">Couldn’t load your records</div>
-            Check your connection and reload the page.
-          </div>
+          <LoadFailed what="your records" onRetry={() => setRetry((n) => n + 1)} />
         ) : (
           <div className="ds-panel-body">
             {/* each tile is a door: that board, opened at your row. Dashes while loading, so the panel

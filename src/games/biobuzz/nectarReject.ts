@@ -217,7 +217,7 @@ export function bbOnCapture(world: World, r: RobotState, ball: Artifact, mouth: 
   if (world.match.phase === 'auto' && !r.passive && simPatchAtLeast(world, 10)) {
     const er = ball.r ?? BB_POLLEN_R;
     const across = r.alliance === 'red' ? ball.pos.x > er : ball.pos.x < -er;
-    if (across) bbAwardFoul(world, r.alliance, 'major', 'G402 taking a SCORING ELEMENT from the opponent’s half in AUTO');
+    if (across) bbAwardFoul(world, r.alliance, 'major', 'G402 taking a SCORING ELEMENT from the opponent’s half in AUTO', r);
   }
   if (!isNectar(ball.color) || ball.color === r.alliance || !bbAutoSorts(r.spec)) return;
   const delay = bbNectarRejectOf(r.spec) === 'reverse' ? BB_SORT_DETECT_S : BB_SORT_PASS_S;

@@ -280,6 +280,8 @@ export interface BiobuzzState {
   sortRev?: Record<number, number>;
   /** G408 instances this match (CONTROL of the opponent's NECTAR), per robot id (`penalties.ts`). */
   g408?: Record<number, number>;
+  /** G407 MAJORs this match, per robot id: what the HUD's line counts (`penalties.ts`). Absent until one. */
+  g407?: Record<number, number>;
   /**
    * G408 INSTANCES IN PROGRESS, keyed `<robot id>:<element id>` (`penalties.ts`, `SIM_PATCH` 13):
    * when the instance began (`at`), the last tick the robot controlled the element (`last`), and
@@ -348,6 +350,9 @@ export interface BiobuzzState {
    * the 2D pipeline is byte-identical, exactly as it is for `physics` itself.
    */
   spill?: Record<number, Alliance>;
+  /** A SPILLED ELEMENT A ROBOT TOUCHED FIRST, by element id (3D only, `SIM_PATCH` 30): the robot, the alliance whose HIVE
+   * spilled it and when. G409 warns if that robot keeps it (`bbSpillKept`). Absent unless one is being watched. */
+  caught?: Record<number, { by: number; from: Alliance; at: number }>;
   /** the four FLOWERS, in `BB_FLOWERS` order (F1…F4). A fixed-length tuple because there are
    * exactly four and the index IS the id everywhere else — a variable-length array would let
    * a bug produce a fifth flower that renders and scores. DRAFT. */

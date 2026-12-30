@@ -1,6 +1,7 @@
 import type { Alliance, World } from '../../../types';
+import { simPatchAtLeast } from '../../../config';
 import { BB3_REST_SPEED } from '../config';
-import { bbBillG409 } from '../penalties';
+import { bbBillG409, bbSpillKept, bbTouchSpill } from '../penalties';
 import { GROUP_TRAY } from './bodies';
 import type { Engine3d } from './engineImpl';
 import type { Rapier3d } from './engine';
@@ -52,6 +53,7 @@ function groupsOf(collider: { collisionGroups(): number }): number {
 export function hiveContactPass(world: World, engine: Engine3d): void {
   const bb = world.biobuzz;
   if (!bb) return;
+  bbSpillKept(world);
 
   // ── G409: a spilled element's FIRST non-tray contact ──────────────────────────────────────
   const spill = bb.spill;
@@ -119,7 +121,10 @@ export function hiveContactPass(world: World, engine: Engine3d): void {
     const el = world.balls.find((b) => b.id === key);
     const atRest = el ? Math.abs(el.vel.x) + Math.abs(el.vel.y) + Math.abs(el.vz) < BB3_REST_SPEED : true;
     if (!touched && (onTray || !atRest)) continue;
-    if (caughtBy !== null) bbBillG409(world, alliance, caughtBy);
+    if (caughtBy !== null) {
+      if (simPatchAtLeast(world, 30)) bbTouchSpill(world, key, alliance, caughtBy);
+      else bbBillG409(world, alliance, caughtBy);
+    }
     delete spill[key];
   }
   if (Object.keys(spill).length === 0) delete bb.spill;

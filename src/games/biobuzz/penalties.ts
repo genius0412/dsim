@@ -1,12 +1,13 @@
 import type { Alliance, Artifact, RobotCommand, RobotState, Vec2, World } from '../../types';
 import { dcos, dsin, hyp } from '../../math';
-import { PIN_END_S, PIN_ESCAPE_DIST, PIN_SECONDS, PIN_STUCK_SPEED, POSSESSION_CONFIRM, POSSESSION_CONTROL_MARGIN, POSSESSION_LEAK, POSSESSION_MOVE_MIN, simPatchAtLeast } from '../../config';
+import { PIN_END_S, PIN_ESCAPE_DIST, PIN_SECONDS, PIN_STUCK_SPEED, POSSESSION_CONFIRM, POSSESSION_CONTROL_MARGIN, POSSESSION_LEAK, POSSESSION_MOVE_MIN, SHOVED_NEAR, simPatchAtLeast } from '../../config';
 import { closestPointOnRobot, driveIntent, robotCorners, robotExtents, robotHullWorld, robotPointVelocity } from '../../sim/physics';
 import { polyFeature, polyGap, polySatGap } from '../../sim/imported';
-import { foulEventText, warningEventText } from '../../sim/penaltyLog';
+import { cardSubject, foulEventText, warningEventText } from '../../sim/penaltyLog';
+import { robotsEnabled } from '../../sim/match';
 import { awardCard } from '../../sim/scoring';
-import { type ControlGeometry, controlKeyLive, controlledArtifacts, isPinning } from '../../sim/penalties';
-import { bbPinSolid } from './colliders';
+import { type ControlGeometry, controlKeyLive, controlledArtifacts, holdEpisodes, isPinning, type OverRule, overGrace, putThere, ramsAcross } from '../../sim/penalties';
+import { bbPinPath, bbPinSolid } from './colliders';
 import {
   BB_FLOWER_UNLOCK_S,
   BB_FOUL_SLOP,
@@ -18,8 +19,10 @@ import {
 } from './config';
 import { bbInGarden, bbKindOf } from './score';
 import { bbImportSolids } from './importMech';
+import { BB_STAGE_DOWN } from './intakeStage';
 import { bbIntakeAccepts } from './mechs';
 import { bbSorterTakes } from './nectarReject';
+import { bbMouths } from './robot';
 import { biobuzzPhysics } from './state';
 
 /**
@@ -41,7 +44,7 @@ import { biobuzzPhysics } from './state';
  * repeat clauses are counted in VIOLATIONS, not in seconds (§10.6).
  *
  * ── KEYS NAME THE INSTANCE, NOT THE RULE ────────────────────────────────────
- * `g402-<offender>-<victim>`, `g410-<element id>`, `g407-<robot>`. Two simultaneous
+ * `g402-<offender>-<victim>` (and `g402-<offender>`: one crossing is one foul), `g410-<element id>`, `g407-<robot>`. Two simultaneous
  * violations of one rule must be two keys or they collapse into one award, and a violation
  * that moves from one victim to another must re-fire.
  *
@@ -110,11 +113,13 @@ export function bbAwardFoul(
   offender: Alliance,
   severity: 'minor' | 'major' | 'warning',
   rule: string,
+  by?: RobotState,
 ): void {
+  const who = by && simPatchAtLeast(world, 30) ? cardSubject(by.spec, by.id) : undefined;
   // A WARNING IS NOT A FOUL. No points, no tally — it leaves the score exactly where it was,
   // which is the whole difference between the owner's G407 ruling and the cap it replaced.
   if (severity === 'warning') {
-    world.events.push(warningEventText(offender, rule));
+    world.events.push(warningEventText(offender, rule, who));
     return;
   }
   const victim: Alliance = offender === 'red' ? 'blue' : 'red';
@@ -123,7 +128,7 @@ export function bbAwardFoul(
   const tally = world.match.fouls[offender];
   if (severity === 'major') tally.major += 1;
   else tally.minor += 1;
-  world.events.push(foulEventText(severity, victim, pts, rule));
+  world.events.push(foulEventText(severity, victim, pts, rule, who));
 }
 
 /**
@@ -140,7 +145,8 @@ export function bbAwardFoul(
  * `offender` is the alliance whose HIVE spilled the element, and the ROBOT is what the line
  * names — a robot may perfectly well catch the OPPONENT's spill, and the rule does not care
  * whose hive it fell out of. Billed once PER ELEMENT, by construction: `contacts3d.ts` deletes
- * the tag in the same breath, and an element has exactly one first contact.
+ * the tag in the same breath, and an element has exactly one first contact. From `SIM_PATCH` 30 only
+ * for an element the robot KEEPS: `bbTouchSpill`, `bbSpillKept`.
  *
  * ⚠️ 3D ONLY. The 2D pipeline hands a spill straight to the tiles (`spillPoses`), so there is no
  * flight and no first contact to catch — `penalties.ts` has always recorded G409 as "not
@@ -149,7 +155,38 @@ export function bbAwardFoul(
 export function bbBillG409(world: World, spilledBy: Alliance, robotId: number): void {
   const robot = world.robots.find((r) => r.id === robotId);
   if (!robot) return;
-  bbAwardFoul(world, robot.alliance, 'warning', `G409 caught ${spilledBy.toUpperCase()}'s spilling SCORING ELEMENT`);
+  bbAwardFoul(world, robot.alliance, 'warning', `G409 caught ${spilledBy.toUpperCase()}'s spilling SCORING ELEMENT`, robot);
+}
+
+/** HOW LONG AFTER THE FIRST TOUCH A ROBOT KEEPING A SPILLED ELEMENT HAS CAUGHT IT (s). `APPROX`: ours */
+export const BB_G409_KEEP_S = 1.5;
+
+/**
+ * G409 IS FOR AN ELEMENT THE ROBOT KEEPS, NOT ONE THAT BOUNCES OFF IT (`SIM_PATCH` 30). Of 51 first touches in four 3D
+ * bot matches, 5 were kept. Kept is in the hopper, or riding on or under the frame (`bbAboard`), within `BB_G409_KEEP_S`
+ * of the touch. Practice dummies draw nothing, and neither does anyone while robots are off.
+ *
+ * The recommended answer, awaiting the owner's OK (the manual says "catch or deflect"): in `bbSpillKept`,
+ * delete `st`, `kept` and the test of `kept`, and every first touch warns again, dummies and robots that are off aside.
+ */
+export function bbTouchSpill(world: World, id: number, from: Alliance, by: number): void {
+  if (!robotsEnabled(world) || world.robots.find((r) => r.id === by)?.passive) return;
+  (world.biobuzz!.caught ??= {})[id] = { by, from, at: world.time };
+}
+
+/** ...and the warning, once, when the robot that touched it turns out to have kept it. Every 3D tick. */
+export function bbSpillKept(world: World): void {
+  const bb = world.biobuzz!;
+  if (!bb.caught) return;
+  for (const id of Object.keys(bb.caught).map(Number).sort((a, b) => a - b)) {
+    const c = bb.caught[id];
+    const st = world.balls.find((b) => b.id === id)?.state;
+    const kept = (st?.kind === 'held' && st.robot === c.by) || (bb.aboard?.[`${c.by}:${id}`] ?? 0) >= POSSESSION_CONFIRM;
+    if (robotsEnabled(world) && kept) bbBillG409(world, c.from, c.by);
+    else if (robotsEnabled(world) && world.time - c.at <= BB_G409_KEEP_S) continue;
+    delete bb.caught[id];
+  }
+  if (Object.keys(bb.caught).length === 0) delete bb.caught;
 }
 
 /**
@@ -350,6 +387,19 @@ export const BB_CONTROL_REARM_S = 1; // APPROX, s
  * manual prints.
  */
 export const BB_G407_REPEAT_N = 3;
+
+/**
+ * AN UNBROKEN G407 HOLD IS A NEW INSTANCE AFTER THIS LONG, AND AGAIN EVERY TIME (s, `SIM_PATCH` 30). Baron's ruling,
+ * 2026-12-30: one instance draws one MAJOR at most, so without this the first was the price of keeping five all match.
+ */
+export const BB_CONTROL_AGAIN_S = 10;
+
+/** G407 as `overGrace` reads it: four, the mouths that are not lifted or folded, and this field's solids */
+const BB_OVER: OverRule = {
+  limit: BB_CONTROL_LIMIT,
+  mouths: (r) => bbMouths(r.spec).filter((_, i) => (r.bbStage?.[2 * i] ?? BB_STAGE_DOWN) === BB_STAGE_DOWN),
+  solid: bbPinSolid,
+};
 
 /**
  * HOW FAST AN ELEMENT MAY SLIP AGAINST A FRAME AND STILL BE RIDING IT (in/s), for `bbAboard`.
@@ -646,7 +696,7 @@ function bbSweepPlow(world: World): void {
 function bbG408Open(world: World, r: RobotState): void {
   const bb = world.biobuzz!;
   const n = ((bb.g408 ??= {})[r.id] = (bb.g408[r.id] ?? 0) + 1);
-  bbAwardFoul(world, r.alliance, 'warning', `G408 CONTROL of the opponent’s NECTAR`);
+  bbAwardFoul(world, r.alliance, 'warning', `G408 CONTROL of the opponent’s NECTAR`, r);
   if (n >= 2) bbG408Card(world, r, 'G408 REPEATED CONTROL of the opponent’s NECTAR');
 }
 
@@ -772,10 +822,12 @@ function bbG408(
 /** G407's STRATEGIC sanction: the MAJOR (every instance, owner ruling 2026-09-22) and, from
  * `SIM_PATCH` 13, the YELLOW CARD once per MATCH. */
 function bbG407Strategic(world: World, r: RobotState, v13: boolean, rule: string): void {
-  const latch = (world.biobuzz!.held[r.id] ??= {});
-  // a HUD marker, not a gate: `hud.ts` reads it for the `controlMajor` chip.
+  const bb = world.biobuzz!;
+  const latch = (bb.held[r.id] ??= {});
+  // HUD markers, not gates: `hud.ts` counts `g407` for `controlMajor`, and a client from before it reads the flag.
   latch.g407billed = true;
-  bbAwardFoul(world, r.alliance, 'major', rule);
+  if (simPatchAtLeast(world, 30)) (bb.g407 ??= {})[r.id] = (bb.g407[r.id] ?? 0) + 1;
+  bbAwardFoul(world, r.alliance, 'major', rule, r);
   if (!v13 || latch.g407card) return;
   latch.g407card = true;
   awardCard(world, r, rule);
@@ -841,26 +893,40 @@ export function updateBiobuzzPenalties(
     // No fouls outside the PLAYED periods (pre / transition / post), and the memory
     // is CLEARED rather than kept: a condition that was true at the buzzer must not count as
     // "already fired" when play resumes, or the first real instance of it goes unbilled.
-    bb.foulEdge = {};
+    //
+    // ⚠️ NOT ACROSS THE AUTO-TO-TELEOP BREAK (`SIM_PATCH` 30): robots are frozen for it, so what was already
+    // billed at the buzzer is the same instance when play resumes. Forgetting it billed a NECTAR in a FLOWER, a
+    // pile and a held opponent NECTAR all over again on the first tick of TELEOP.
+    const v30 = simPatchAtLeast(world, 30);
+    if (v30 && phase === 'transition') {
+      holdEpisodes(world);
+      // a held opponent NECTAR keeps its WARNING, and its `BB_MOMENTARY_S` to eject runs from TELEOP
+      for (const i of Object.values(bb.g408i ?? {})) if (world.time - i.last <= BB_CONTROL_REARM_S) i.at = i.last = world.time;
+    } else {
+      bb.foulEdge = {};
+      // ...and the RE-ARM CLOCKS (G402, G407) with it, for the same reason
+      world.penalties.episodes = {};
+      delete bb.g408i;
+    }
+    if (v30) {
+      // what was still being counted is forgotten: G407's two streaks, its grace and the herd test's clocks
+      const pen = world.penalties;
+      pen.controlHeld = {};
+      pen.possession = {};
+      pen.ballHold = {};
+      pen.ballAnchor = {};
+      pen.ballCarry = {};
+      delete pen.over;
+      delete pen.put;
+    }
     /**
-     * ...and G402's RE-ARM CLOCKS with it. `pen.episodes` has one user on a BIOBUZZ world (the
-     * G402 window below), so the whole map goes: a crossing that was live at the AUTO buzzer
-     * must not still be counted as "the same instance" if AUTO ever resumes.
-     */
-    world.penalties.episodes = {};
-    /**
-     * ...and the PIN CLOCKS go with it, which is a DELIBERATE DIVERGENCE from DECODE: its
-     * `updatePenalties` returns from this same guard without touching `pen.pins`, so a pin
-     * live at the AUTO buzzer resumes at the TELEOP one with 2.9 s already on it and bills a
-     * MAJOR on the first tick of TELEOP for a hold that happened across the freeze. Robots are
-     * DISABLED through the transition — nothing that happens in it is anybody's foul — and
-     * this file's own rule is that the memory is forgotten outside the played periods. The
-     * same reasoning DECODE applies to G408's clocks four lines further down, applied here.
+     * ...and the PIN CLOCKS go with it (DECODE's too, from `SIM_PATCH` 30), or a pin live at the
+     * AUTO buzzer resumes at the TELEOP one with 2.9 s already on it and bills a MAJOR on the
+     * first tick of TELEOP for a hold that happened across the freeze. Robots are DISABLED
+     * through the transition: nothing that happens in it is anybody's foul.
      */
     world.penalties.pins = {};
-    // ...and the G408 instances and the ride-along clocks, for the same reason (`SIM_PATCH` 13;
-    // both are absent on every older world, so this is a no-op there).
-    delete bb.g408i;
+    // ...and the push and ride-along clocks, for the same reason (absent on older worlds)
     delete bb.g408p;
     delete bb.aboard;
     return;
@@ -918,6 +984,13 @@ export function updateBiobuzzPenalties(
    * G204 excuse, the 1-s re-arm, G407's YELLOW CARD and its escalation on the third instance.
    */
   const v13 = simPatchAtLeast(world, 13);
+  /** `SIM_PATCH` 30: G407 gives a driver time to let one go, and one instance is one clock and one bill */
+  const v30 = simPatchAtLeast(world, 30);
+  /** is this robot's G407 instance still running? */
+  const g407open = (r: RobotState): boolean => {
+    const last = world.penalties.episodes[`g407-${r.id}`];
+    return last !== undefined && world.time - last <= BB_CONTROL_REARM_S;
+  };
 
   // ── CONTROL, ONCE PER ROBOT — what G408 and G407 both read ────────────────
   /**
@@ -951,6 +1024,11 @@ export function updateBiobuzzPenalties(
       if (ids?.has(id)) continue;
       ids?.add(id);
       controlled++;
+    }
+    if (v30 && ids && !r.passive) {
+      // (storage caps at four, so only a hand-built world has a hopper over the limit: nothing loose to let go, so no grace)
+      const open = r.hopper.length > BB_CONTROL_LIMIT || g407open(r);
+      controlled = overGrace(world, r, dt, commands, ids, open, BB_OVER, geom, aboard?.get(r.id));
     }
     counts.set(r.id, controlled);
     if (ids) loose.set(r.id, ids);
@@ -991,7 +1069,7 @@ export function updateBiobuzzPenalties(
       const key = `g408-${holder.id}-${b.id}`;
       if (!bb.foulEdge[key]) {
         const n = ((bb.g408 ??= {})[holder.id] = (bb.g408[holder.id] ?? 0) + 1);
-        bbAwardFoul(world, holder.alliance, 'warning', `G408 CONTROL of the opponent’s NECTAR`);
+        bbAwardFoul(world, holder.alliance, 'warning', `G408 CONTROL of the opponent’s NECTAR`, holder);
         const latch = (bb.held[holder.id] ??= {});
         if (n >= 2 && !latch.g408card) {
           latch.g408card = true;
@@ -1054,8 +1132,8 @@ export function updateBiobuzzPenalties(
    * `controlHeld` (DECODE's own clause-B 5+/MOMENTARY clock) for the 5+ streak, and
    * `possession` (DECODE's G408 leaky clock) repurposed for the 6+ streak. Same argument as the
    * pin clocks: a second copy on the state bag would be a `state.ts` edit to store what the
-   * world already stores. None of the three is cleared at a phase boundary — a clock is live
-   * state and a tally is history, and the HUD chip counts the match.
+   * world already stores. The tally is history and lasts the match; the two clocks are live state, and
+   * from `SIM_PATCH` 30 they start over at the AUTO-to-TELEOP break.
    *
    * ── EVERY STRATEGIC INSTANCE BILLS (owner ruling 2026-09-22) ─────────────
    * The MAJOR used to sit behind a per-robot LATCH, `bb.held[robot].g407billed`, read off "MAJOR
@@ -1064,13 +1142,25 @@ export function updateBiobuzzPenalties(
    * each 5+ instance from the second onward, is its own MAJOR. (The card, above, is per MATCH,
    * and whether the MAJOR should be too is still the owner's call — see HANDOFF 2026-11-01.)
    *
-   * Nothing debounces it, because nothing needs to: `qualified5`/`qualified6` are the single
+   * Before `SIM_PATCH` 30 nothing debounced it: `qualified5`/`qualified6` are the single
    * tick a streak CROSSES `BB_MOMENTARY_S`, so a held pile qualifies once and then has to drop
-   * below the count and climb back to qualify again. The flag is still SET, as a HUD marker —
-   * `hud.ts`'s `controlMajor` chip reads it to show the escalation — but nothing reads it here.
+   * below the count and climb back to qualify again. The flag is still SET, beside
+   * the count `hud.ts`'s `controlMajor` reads (`bb.g407`), but nothing reads either here.
+   *
+   * ── TIME TO LET ONE GO, AND ONE BILL AN INSTANCE (`SIM_PATCH` 30, Baron's ruling 2026-12-30) ──
+   * The count this loop reads is `overGrace`'s, so a loose fifth counts here only once the driver has had
+   * the time to drop it. And a dip did have to be debounced: one tick at four restarted both clocks, so one
+   * hold qualified twice and drew the MAJOR, or never reached MOMENTARY at all. A dip inside the re-arm window
+   * now stops the clocks instead of zeroing them, an instance draws one MAJOR at most (`g407rep`), and an
+   * unbroken one is a new instance every `BB_CONTROL_AGAIN_S`.
    */
   for (const r of world.robots) {
     const controlled = counts.get(r.id) ?? 0;
+    // From `SIM_PATCH` 30 a dip that does not end the instance stops its clocks rather than zeroing them, and one
+    // still going after `BB_CONTROL_AGAIN_S` opens again from zero.
+    const open = v30 && g407open(r);
+    const again = open && controlled > BB_CONTROL_LIMIT && (pen.controlHeld[r.id] ?? 0) >= BB_CONTROL_AGAIN_S;
+    const streak = (over: boolean, prev: number): number => (over ? prev + dt : open ? prev : 0);
 
     // THE 5+ STREAK — rule (B)'s underlying instance count. One continuous stretch of
     // controlling 5+; the INSTANCE is counted the tick the stretch crosses MOMENTARY, exactly
@@ -1078,17 +1168,20 @@ export function updateBiobuzzPenalties(
     // — "reversed quickly" — resets to 0 without ever incrementing the count, which is what
     // keeps it from ever billing.
     const five = controlled >= BB_CONTROL_LIMIT + 1;
-    const prev5 = pen.controlHeld[r.id] ?? 0;
-    const now5 = five ? prev5 + dt : 0;
+    const fresh = again || (v30 && !open); // a new instance starts its clocks from zero
+    const prev5 = fresh ? 0 : pen.controlHeld[r.id] ?? 0;
+    const now5 = streak(five, prev5);
     pen.controlHeld[r.id] = now5;
-    const qualified5 = five && prev5 < BB_MOMENTARY_S && now5 >= BB_MOMENTARY_S;
+    // (`g407long`, `SIM_PATCH` 30: this instance was already a long one, before the break to TELEOP)
+    const qualified5 = five && prev5 < BB_MOMENTARY_S && now5 >= BB_MOMENTARY_S && !bb.held[r.id]?.g407long;
+    if (qualified5 && v30) (bb.held[r.id] ??= {}).g407long = true;
     if (qualified5) pen.possessionBilled[r.id] = (pen.possessionBilled[r.id] ?? 0) + 1;
 
     // THE 6+ STREAK — rule (A). A second, independent clock: 6+ can open and close inside a
     // longer 5+ episode, and rule (A) asks about 6+ ALONE, sustained on its own past MOMENTARY.
     const six = controlled >= BB_CONTROL_LIMIT + 2;
-    const prev6 = pen.possession[r.id] ?? 0;
-    const now6 = six ? prev6 + dt : 0;
+    const prev6 = fresh ? 0 : pen.possession[r.id] ?? 0;
+    const now6 = streak(six, prev6);
     pen.possession[r.id] = now6;
     const qualified6 = six && prev6 < BB_MOMENTARY_S && now6 >= BB_MOMENTARY_S;
 
@@ -1098,6 +1191,7 @@ export function updateBiobuzzPenalties(
     const strategic = !billedAtOpen && (qualified6 || (qualified5 && (pen.possessionBilled[r.id] ?? 0) >= 2));
     if (!r.passive && strategic) {
       bbG407Strategic(world, r, v13, `G407 STRATEGIC CONTROL of ${BB_CONTROL_LIMIT + 1}+ elements`);
+      if (v30) bb.held[r.id].g407rep = true; // that is this instance's one MAJOR
     }
 
     if (r.passive) continue;
@@ -1106,7 +1200,7 @@ export function updateBiobuzzPenalties(
       const key = `g407-${r.id}`;
       if (!bb.foulEdge[key]) {
         pen.controlInstances[r.id] = (pen.controlInstances[r.id] ?? 0) + 1;
-        bbAwardFoul(world, r.alliance, 'warning', `G407 CONTROL of ${BB_CONTROL_LIMIT + 1}+ elements`);
+        bbAwardFoul(world, r.alliance, 'warning', `G407 CONTROL of ${BB_CONTROL_LIMIT + 1}+ elements`, r);
       }
       seen[key] = true;
       continue;
@@ -1116,9 +1210,10 @@ export function updateBiobuzzPenalties(
     const ek = `g407-${r.id}`;
     const last = pen.episodes[ek];
     pen.episodes[ek] = world.time;
-    if (last !== undefined && world.time - last <= BB_CONTROL_REARM_S) continue;
+    if (last !== undefined && world.time - last <= BB_CONTROL_REARM_S && !again) continue;
+    if (bb.held[r.id]) delete bb.held[r.id].g407long;
     const n = (pen.controlInstances[r.id] = (pen.controlInstances[r.id] ?? 0) + 1);
-    bbAwardFoul(world, r.alliance, 'warning', `G407 CONTROL of ${BB_CONTROL_LIMIT + 1}+ elements`);
+    bbAwardFoul(world, r.alliance, 'warning', `G407 CONTROL of ${BB_CONTROL_LIMIT + 1}+ elements`, r);
     if (n >= BB_G407_REPEAT_N) {
       (bb.held[r.id] ??= {}).g407rep = true;
       bbG407Strategic(world, r, v13, `G407 REPEATED CONTROL of ${BB_CONTROL_LIMIT + 1}+ elements`);
@@ -1134,6 +1229,13 @@ export function updateBiobuzzPenalties(
   // ⚠️ THE PHASE TEST COMES FIRST. It used to sit AFTER `bbRobotsContact`, so every opposing pair
   // paid two `robotCorners` allocations and a four-axis SAT on every tick of the two-minute
   // TELEOP for an answer the next line threw away. G421 asks the same question for itself.
+  const put = new Set<number>(); // the robots an opponent shoved over
+  if (isAuto && v30) {
+    for (const r of world.robots) {
+      const want = r.alliance === 'red' ? 1 : -1;
+      if (putThere(world, r, `g402-${r.id}`, r.pos.x * want > -SHOVED_NEAR, bbIntrusion(r) > BB_G402_CROSS_IN, { x: want, y: 0 }, commands)) put.add(r.id);
+    }
+  }
   for (let i = 0; isAuto && i < world.robots.length; i++) {
     for (let j = i + 1; j < world.robots.length; j++) {
       const A = world.robots[i];
@@ -1213,17 +1315,28 @@ export function updateBiobuzzPenalties(
          * likely not be penalized", and the subject of the rule is a TEAM disrupting AUTO — a
          * robot bulldozed into the opponent's half by the opponent disrupted nothing. It is
          * asked here rather than above so the window records CROSSINGS only: an excused tick
-         * must not refresh the clock, or a shove that turns into a genuine drive-in a second
-         * later is swallowed by the shove.
+         * must not START the clock, or a shove that turns into a genuine drive-in a second
+         * later is swallowed by the shove. From `SIM_PATCH` 30 it does keep one that is running:
+         * it is still the contact that was billed.
          *
          * Measured before this: blue driving a parked, command-less red 30 in into blue's
          * own half billed RED a MAJOR at tick 51, on top of blue's own (correct) one.
+         *
+         * `bbShovedAcross` asks about this tick's stick alone, so letting go of the victim handed it the
+         * foul. From `SIM_PATCH` 30 `putThere` remembers the shove.
          */
-        if (bbShovedAcross(x, y, commands)) continue;
         const key = `g402-${x.id}-${y.id}`;
         const last = pen.episodes[key];
-        if (last === undefined || world.time - last > BB_G402_REARM_S) {
-          bbAwardFoul(world, x.alliance, 'major', 'G402 crossing into the opponent’s half in AUTO');
+        if ((put.has(x.id) && !ramsAcross(world, x, y, { x: x.alliance === 'red' ? -1 : 1, y: 0 }, commands)) || bbShovedAcross(x, y, commands)) {
+          if (v30 && last !== undefined && world.time - last <= BB_G402_REARM_S) pen.episodes[key] = world.time;
+          continue;
+        }
+        // ONE CROSSING INTO TWO ROBOTS IS ONE FOUL (`SIM_PATCH` 30): this crosser paid within the window. The
+        // recommended answer, awaiting the owner's OK: `const paid = undefined` bills one for each robot it hits.
+        const paid = v30 ? pen.episodes[`g402-${x.id}`] : undefined;
+        if ((last === undefined || world.time - last > BB_G402_REARM_S) && (paid === undefined || world.time - paid > BB_G402_REARM_S)) {
+          if (v30) pen.episodes[`g402-${x.id}`] = world.time;
+          bbAwardFoul(world, x.alliance, 'major', 'G402 crossing into the opponent’s half in AUTO', x);
         }
         pen.episodes[key] = world.time;
       }
@@ -1336,8 +1449,8 @@ function bbUpdatePins(world: World, dt: number, commands: Map<number, RobotComma
           // classifier channels, which on this field are open floor in two corners and say
           // nothing about the FLOWER feet and HIVE frame bars a robot is actually held
           // against — and a victim wrongly read as cornered is read as ESCAPING, so the pin
-          // it is in bills nothing. See `bbPinSolid`.
-          bbPinSolid,
+          // it is in bills nothing. See `bbPinSolid`. (The end point alone before `SIM_PATCH` 30.)
+          simPatchAtLeast(world, 30) ? bbPinPath : (_from, to) => bbPinSolid(to),
         ),
       );
     }
@@ -1436,7 +1549,7 @@ function bbUpdatePins(world: World, dt: number, commands: Map<number, RobotComma
       // tick, and a pin is not cheaper for having been stepped at 10 Hz.
       while (st.seconds >= PIN_SECONDS * (st.billed + 1)) {
         st.billed += 1;
-        bbAwardFoul(world, pinner.alliance, 'major', 'G421 PINNING an opponent for more than 3 s');
+        bbAwardFoul(world, pinner.alliance, 'major', 'G421 PINNING an opponent for more than 3 s', pinner);
         pen.pinFouls[pinner.id] = (pen.pinFouls[pinner.id] ?? 0) + 1;
       }
     }

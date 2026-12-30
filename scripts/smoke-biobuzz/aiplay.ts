@@ -15,7 +15,9 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Alliance, RobotSpec } from '../../src/types';
-import { coerceSpec } from '../../src/sim/spawn';
+import { SIM_DT } from '../../src/config';
+import { startMatch } from '../../src/sim/match';
+import { DEFAULT_ASSISTS, coerceSpec } from '../../src/sim/spawn';
 import { DEFAULT_SPEC } from '../../src/sim/specDefaults';
 import { BIOBUZZ_SIM } from '../../src/games/biobuzz/sim';
 import { BB_BOT_BUILD_KEYS, BIOBUZZ_BOT, bbBotBuild, bbBotBuildByKey } from '../../src/games/biobuzz/ai';
@@ -209,5 +211,37 @@ export function aiPlayChecks(check: Check): void {
     check('an EASY bot still scores (over 30 in a full 2D match, seed 7004)', row.alliances.blue.total >= 30, `${row.alliances.blue.total} pts, ${stuckLine(row)}`);
     check(`…is never stuck for more than ${MAX_STUCK_RUN_S} s`, b.maxStuckS <= MAX_STUCK_RUN_S, stuckLine(row));
     check('…and is not standing idle for most of it (under 40 s)', b.idleS < 40, `${b.idleS}s`);
+  }
+
+  /**
+   * A 2D DUMPER DOES NOT PARK OUT OF RANGE. Its band ran to 45.5 in, where a 2D dump stops landing at about 42, and
+   * a bot in between held its fire until something moved it: 25 to 26 s in six of six 1v1 matches. MEASURED since:
+   * 1 to 3 s over the same six.
+   */
+  {
+    const seats = (['blue', 'red'] as const).map((alliance, id) => ({
+      id,
+      alliance,
+      spec: bbBotBuildByKey(id ? 'harvester' : 'forager', 'hard'),
+      assists: { ...DEFAULT_ASSISTS },
+      startIndex: 0,
+    }));
+    const w = BIOBUZZ_SIM.createWorld('match', 1, seats, undefined, '2d');
+    startMatch(w);
+    const bots = seats.map((s) => BIOBUZZ_BOT.create(w, s.id, 'hard', 7 + s.id));
+    const r = w.robots[0];
+    let at = { x: 0, y: 0, h: 0, held: 0 };
+    let still = 0;
+    let longest = 0;
+    while (w.match.phase !== 'post') {
+      BIOBUZZ_SIM.step(w, SIM_DT, new Map(bots.map((b, i) => [i, b.step(w)])));
+      if (w.match.phase !== 'auto' && w.match.phase !== 'teleop') continue;
+      if (Math.hypot(r.pos.x - at.x, r.pos.y - at.y) > 2 || Math.abs(r.heading - at.h) > 0.1 || r.hopper.length !== at.held) {
+        at = { x: r.pos.x, y: r.pos.y, h: r.heading, held: r.hopper.length };
+        still = 0;
+      } else longest = Math.max(longest, ++still * SIM_DT);
+    }
+    for (const b of bots) b.dispose?.();
+    check('a 2D DUMPER bot never stands still for 8 s in a whole 1v1', longest < 8, `${longest.toFixed(1)}s, ${w.biobuzz!.hives.blue.tips} tips`);
   }
 }

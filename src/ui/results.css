@@ -266,9 +266,9 @@
   background: var(--ds-on-field);
   color: var(--ds-stage-bg);
 }
-/* a narrow panel gives the name the whole line */
+/* a narrow panel gives the name the whole line, and so does a driver whose robot is named too */
 @media (min-aspect-ratio: 1/1) {
-  .lose .rv-seat {
+  .rv-seat:is(.lose *, .named) {
     grid-template-columns: minmax(0, 1fr);
   }
 }
@@ -282,6 +282,8 @@
 .rv-team {
   font-size: max(12px, 0.75em);
   font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .rv-rate {
   grid-column: 1 / -1;
@@ -545,6 +547,28 @@
 .rv:not(.single) :is(.rv-l, .rv-line.note) {
   text-align: center;
 }
+/* a foul: its rule's own words, on two lines where they need them, and pressed to watch it */
+.rv-call {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: inherit;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+  text-underline-offset: 0.2em;
+  white-space: normal;
+}
+.rv-call:hover,
+.rv-call:focus-visible {
+  color: var(--ds-on-field);
+}
+.rv-line:has(.rv-call) {
+  height: auto;
+  min-height: calc(var(--ru) * 2.8);
+}
 .rv-line.note {
   display: block;
   font-size: calc(var(--ru) * 1.35);
@@ -655,7 +679,8 @@
 }
 @media (pointer: coarse) {
   .rv-bar button,
-  .rv-corner button {
+  .rv-corner button,
+  .rv-call {
     min-height: 44px;
   }
 }
@@ -708,6 +733,12 @@
   }
   .rv-group + .rv-group {
     margin-top: calc(var(--ru) * 0.7);
+  }
+  .single .rv-who {
+    width: var(--inner);
+  }
+  .single .rv-seat {
+    grid-template-columns: auto minmax(0, 1fr);
   }
   .rv-line {
     height: calc(var(--ru) * 1.9);

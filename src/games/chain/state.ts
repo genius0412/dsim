@@ -1,6 +1,6 @@
 import type { Alliance, ChainMountPos, RobotSpec, RobotState, StartPose, Vec2, World } from '../../types';
 import type { Rect } from '../../sim/field';
-import { INTAKE_PRESETS } from '../../config';
+import { INTAKE_PRESETS, simPatchAtLeast } from '../../config';
 import {
   CHAIN_HALF_X,
   CHAIN_HALF_Y,
@@ -15,7 +15,7 @@ import {
   CHAIN_DEFAULT_INTAKE,
 } from './config';
 import { type ChainEdge, MOUNT_ANGLE, RAIL_DIR, catalystMountOf, catalystMountPositions, catalystSwingOf, intakeMountEdges, intakeMountOf, isEdgePos, mountOrigin } from './mounts';
-import { CHAIN_CATALYST_NEAR, CHAIN_DEFAULT_CATALYST, CHAIN_TRACK_APPROACH, chainCatalystGeom } from './config';
+import { CHAIN_CATALYST_NEAR, CHAIN_CATAPULT_GRAB_EXTRA, CHAIN_DEFAULT_CATALYST, CHAIN_TRACK_APPROACH, chainCatalystGeom } from './config';
 import { datan2, dcos, dsin, hyp, rot, wrapAngle } from '../../math';
 import { chainCatalystImportOrigin, chainImportMouths, chainImportRailHalf } from './importMech';
 import { rotatedPolyBounds } from '../../sim/imported';
@@ -147,6 +147,9 @@ export interface ChainState {
   /** robot ids that have EARNED the auto descent (came down off their Ring Stand during
    * auto = 100 pt). Latched, so the recomputed alliance total keeps the points all match. */
   descended: Record<number, boolean>;
+  /** robot ids that were out of their Lab Area as AUTO ended (5 pt, latched). Absent before
+   * `SIM_PATCH` 30 and until the first one leaves. */
+  leftLab?: Record<number, boolean>;
   /** last catalyst-button state per robot id (for edge-triggered pick/place) */
   catalystHeld: Record<number, boolean>;
   /** world.time each robot's catalyst mechanism may next act — the per-archetype CYCLE
@@ -408,6 +411,24 @@ export function catalystCanReach(rob: RobotState, target: Vec2, radius: number):
     if (Math.abs(wrapAngle(datan2(dy, dx) - facing)) <= cone) return true;
   }
   return false;
+}
+
+/**
+ * How far this robot's claw picks up a ring that is NOT on a hook (placing one, and taking one off a hook, use the
+ * mechanism's own `reach`).
+ *
+ * THE CATAPULT'S SHORT CLAW REACHES OVER ITS OWN INTAKE (`SIM_PATCH` 30). Its 5 in is measured from the chassis edge,
+ * and a sweeper on that same edge holds the robot 3 to 5 in off, so a front claw over a front intake never got a
+ * ring. `CHAIN_CATAPULT_GRAB_EXTRA` is for the widest frames, which cannot tuck a middle mount into a corner.
+ * Every mount the builder offers reaches a ring on its stand; a mount clear of the intake gains only that inch.
+ */
+export function catalystGrabReach(spec: RobotSpec, world: { simPatch?: number }): number {
+  const g = chainCatalystGeom(spec);
+  if (!g.fling || !simPatchAtLeast(world, 30)) return g.reach;
+  const pos = catalystMountOf(spec);
+  // (an import's mouth is already on the outside of its hull)
+  const over = !spec.imported && isEdgePos(pos) && intakeMountEdges(intakeMountOf(spec)).includes(pos);
+  return g.reach + CHAIN_CATAPULT_GRAB_EXTRA + (over ? INTAKE_PRESETS[spec.intake].reach : 0);
 }
 
 /**

@@ -105,14 +105,21 @@
   left: 50%;
   transform: translateX(-50%);
   align-items: center;
+  text-align: center;
   width: max-content;
-  max-width: 100%;
+  /* between the sponsor's button and the chips on the right */
+  max-width: min(320px, 38vw);
+}
+/* the log is already top centre here */
+.ph-match .eventlog-over {
+  position: static;
+  transform: none;
 }
 /* two lines at most here, pinned ones counted (see `.eventlog` in styles.css) */
 .ph-match .eventlog > :nth-child(n + 3 of .eventlog-line):not(.eventlog-pinned) {
   display: none;
 }
-/* ---- THE MATCH MENU, on every touch screen (`GameView.tsx`) ---- */
+/* ---- THE MATCH MENU, on every device (`GameView.tsx`) ---- */
 .overlay-panel.ph-match-menu {
   box-sizing: border-box;
   width: min(500px, 100%);
@@ -175,6 +182,11 @@
   .ph-menu-grid.end {
     margin-top: 0;
   }
+}
+
+/* the pad's button legend sat on a row of the menu's controls */
+body:has(.ph-match .ph-match-menu) .ds-padhint {
+  display: none;
 }
 
 /* ---- THE BUTTON EDITOR (`MobileLayoutEditor.tsx`, which places the panel) ---- */

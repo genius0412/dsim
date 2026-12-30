@@ -180,9 +180,17 @@ import {
   POWER_DRAW_SWERVE,
   POSSESSION_HERD_SPEED,
   POSSESSION_PUSH_MIN,
+  POSSESSION_BRIDGE_S,
   POSSESSION_CONFIRM,
+  POSSESSION_LIMIT,
+  PENALTY_CLEAR,
+  MOMENTARY_S,
   POSSESSION_GRACE,
   POSSESSION_REBILL_S,
+  POSSESSION_SHOVE_DIST,
+  POSSESSION_SHOVE_S,
+  POSSESSION_TAKE_S,
+  POSSESSION_WALL_S,
   POSSESSION_CARRY_DIST,
   PTS_FOUL_MAJOR,
   MAX_SAVED_STARTS,
@@ -240,6 +248,7 @@ import {
   storageKeysIn,
   THEME_KEY,
   WINTER_KEY,
+  PRACTICE_BEST_KEY,
 } from '../src/storageKeys';
 import { winterSeason } from '../src/winter';
 import { analyticsAllowed, setAnalyticsAllowed } from '../src/analyticsPref';
@@ -314,7 +323,9 @@ import {
   allTouchButtons,
   packTouchControls,
   touchStage,
+  stickInput,
   withDriveThumb,
+  touchBuildOf,
   touchButtonsFor,
   touchCoverageGaps,
   touchLiveOf,
@@ -410,6 +421,7 @@ import {
   cardSubject,
   foulEventText,
   parsePenaltyEvent,
+  type PenaltyLine,
   warningEventText,
 } from '../src/sim/penaltyLog';
 import {
@@ -427,10 +439,13 @@ import {
   cueLoudness,
   pinViews,
   ruleCode,
+  heldLine,
+  overLine,
+  OVER_HOLD_MS,
   strongestCue,
   type PenaltyCue,
 } from '../src/penaltyFeed';
-import { FOUL_TOAST_MS, TOAST_MS, ToastFeed } from '../src/toastFeed';
+import { FOUL_TOAST_MS, foulTally, selfIn, TOAST_MS, ToastFeed } from '../src/toastFeed';
 import { bbAwardFoul } from '../src/games/biobuzz/penalties';
 import { EMPTY_ACTIVITY, averageMatch, playtimeLong, playtimeText } from '../src/playtime';
 import { routeTarget } from '../server/routing';
@@ -464,7 +479,8 @@ import { rememberStandardRobot, sameBuild, standardRobotChoices, standardRobotFo
 import * as IMPGATE from '../src/net/imported';
 import { keepImportActive as gateKeepImportActive, withoutImport as gateWithoutImport } from '../src/settings';
 import { SETTINGS_KEEPS_IMPORTS, keepImportsFromOlderClient, keepNewerFieldsFromOlderClient, keepsImports, sameButDropped } from '../src/net/settingsKeep';
-import { pendingPracticeUploads, savePracticeRun } from '../src/net/practiceRuns';
+import { firstPracticeRun, listPracticeRuns, pendingPracticeUploads, practiceBestBefore, savePracticeRun } from '../src/net/practiceRuns';
+import { fmtDay, fmtDayTime, fmtRecent } from '../src/ui/fmtDate';
 import { pendingLanUploads, saveLanRunLocal } from '../src/net/lanRuns';
 import { sanitizeReplay } from '../src/net/sanitize';
 import { maintenanceBiting, lockdownPasses } from '../server/db/repo';
@@ -514,7 +530,7 @@ import {
 import type { ServerMsg, QueueMode } from '../src/net/protocol';
 import { dsin, dcos, dtan, datan2, hyp, rot, wrapAngle, clamp } from '../src/math';
 import { initPhysics } from '../src/sim/physicsEngine';
-import { DECODE_KIT_HOOD_DEG, FLY_EXIT_EFFICIENCY, FLY_FEED_MIN_FRAC, TURRET_OFFSET_FRAC } from '../src/config';
+import { GRAVITY, DECODE_KIT_HOOD_DEG, FLY_EXIT_EFFICIENCY, FLY_FEED_MIN_FRAC, TURRET_OFFSET_FRAC } from '../src/config';
 import { decodeFixedAim, decodeFixedAimErr, decodeFixedAimTol, decodeFixedRelease } from '../src/sim/fixedShot';
 import { coerceFlywheel, flyExitSpeedAt } from '../src/sim/flywheelSpec';
 import { flyReady, flySetpoint } from '../src/sim/flywheel';
@@ -532,6 +548,7 @@ import { Renderer } from '../src/render/renderer';
 import type { GameScene } from '../src/games/module';
 import { decodeColliders } from '../src/games/decode/colliders';
 import { createChainWorld } from '../src/games/chain/spawn';
+import { driveHint, hintText } from '../src/tutorial/hints';
 import {
   MATCH_SETTLE_HOLD_S,
   MATCH_SETTLE_MAX_S,
@@ -565,7 +582,7 @@ import {
   CHAIN_PTS,
   chainArmReach,
 } from '../src/games/chain/config';
-import { CHAIN_HOOKS_PER_GOAL, accelSide, accelMultiplier, catalystRailHalf, catalystRailTarget, catalystMouth, catalystTrackTarget, chainEvalStart, chainFitAnchor, chainStartExtents, chainHeadingFits, chainNearestFittingHeading, chainSnapStartPose, chainIntakeMouths, chainMirrorStart, chainSnapStart, chainStartLegal, hookPos, labAreas, onRingStand, ringStandBoxes, ringStands } from '../src/games/chain/state';
+import { CHAIN_HOOKS_PER_GOAL, accelSide, accelMultiplier, catalystRailHalf, catalystRailTarget, catalystGrabReach, catalystMouth, catalystTrackTarget, chainEvalStart, chainFitAnchor, chainStartExtents, chainHeadingFits, chainNearestFittingHeading, chainSnapStartPose, chainIntakeMouths, chainMirrorStart, chainSnapStart, chainStartLegal, hookPos, labAreas, onRingStand, ringStandBoxes, ringStands } from '../src/games/chain/state';
 import {
   CHAIN_CATALYSTS,
   CHAIN_CATALYST_TYPES,
@@ -740,10 +757,21 @@ const GOLDEN: Record<number, Record<string, string[]>> = {
     'chain 2v2': ['d2cde2f99ed4705e', 'b99cb7d8dbe6bb93', '1c35d03be5729213', '8b62e7b72a8758aa', 'a87422c57eb9ed68', '14894c2c59b82e12'],
   },
   7: {
-    'decode solo': ['2d126b8eff58a52e', '69880a216f5edbfc', '43fec73b03b36692', 'be59a3d52ce6c79c', 'a366239b68377195', '523dd1a09e25d9a6'],
-    'decode 2v2': ['d3022bac45c08d85', '27a27dbacf93a19e', '30957503e8bb1ace', '0a9156d4ac7e7195', 'f239c0530136017d', 'deab4f9a69fa97a2'],
-    'decode endgame': ['3b9d810c02bd3914', '1c20b9abda179361', '36656dec80993361', '0e6f99892e5fa0bb'],
-    'chain 2v2': ['cf5f39a500d7f3d5', 'e092c89d2d413cfa', 'fbd9baa5385dd445', '12ded1338c9f7637', 'a6749d8218e78654', 'e7af9771737af2ff'],
+    // `SIM_PATCH` 30 (2026-12-30), all three: G408 gives a driver time to let one go, an artifact the robot has left stops
+    // counting, and a pin starts over in TELEOP. Only penalty state and the points it gives move. Stamped 29, each scene
+    // still lands on the row it had. The 2v2 also keeps who shoved whom at the line and the gates (`putThere`).
+    // And the human player no longer waits for an opponent or a robot parked in BASE (the 2v2's last checkpoint, the
+    // endgame), which moves the artifacts it stages.
+    'decode solo': ['2d126b8eff58a52e', '69880a216f5edbfc', '43fec73b03b36692', 'be59a3d52ce6c79c', 'c70c1ba6c1062f1f', '523dd1a09e25d9a6'],
+    'decode solo @ patch 29': ['2d126b8eff58a52e', '69880a216f5edbfc', '43fec73b03b36692', 'be59a3d52ce6c79c', 'a366239b68377195', '523dd1a09e25d9a6'],
+    'decode 2v2': ['4dd22a434e8d7a43', 'f051428adffd5fbf', '16b7ae90179c6d71', 'e80adbcc059b36e4', '5e1d600544c6ff02', 'cf36b3a635be3d44'],
+    'decode 2v2 @ patch 29': ['d3022bac45c08d85', '27a27dbacf93a19e', '30957503e8bb1ace', '0a9156d4ac7e7195', 'f239c0530136017d', 'deab4f9a69fa97a2'],
+    'decode endgame': ['2030f1c53bbe3ce9', 'c68e9735bc4fd453', 'a614d4d07fd4daf9', '11c733b7b39413c7'],
+    'decode endgame @ patch 29': ['3b9d810c02bd3914', '1c20b9abda179361', '36656dec80993361', '0e6f99892e5fa0bb'],
+    // (2026-12-30, `SIM_PATCH` 30: G06's calls, and the robot in the foul line, and 5 for each robot out of
+    // its Lab Area as AUTO ends. Robots and particles do not move)
+    'chain 2v2': ['7812f1564d90b2fe', '629eb8e1d65e2a65', 'a5e607c7b0ebe3f1', 'fcb5db6de2d81f66', 'ff354e8c13a11633', '419eddb44b3d776e'],
+    'chain 2v2 @ patch 29': ['cf5f39a500d7f3d5', 'e092c89d2d413cfa', 'fbd9baa5385dd445', '12ded1338c9f7637', 'a6749d8218e78654', 'e7af9771737af2ff'],
   },
 };
 const goldenArmed = (w: World): World => {
@@ -771,21 +799,23 @@ const goldenScore = (w: World): number => w.match.scores.red.total + w.match.sco
   // one driven robot through the countdown, AUTO, the transition and into DRIVER-CONTROLLED with
   // the human player restocking: the ground-artifact solve, intake, shooter, basin, rail, gate
   // and scoring all run
-  const w = goldenCheck({
+  const scene: GoldenScene = {
     name: 'decode solo',
     game: 'decode',
     build: () => goldenArmed(createWorld('match', 20260927, [goldenSetup(0, 'blue', 0, {})])),
     step,
     ticks: 2700,
     every: 450,
-  });
+  };
+  const w = goldenCheck(scene);
+  goldenCheck({ ...scene, name: 'decode solo @ patch 29', patch: 29 });
   check('golden: decode solo is not vacuous (it reached DRIVER-CONTROLLED and scored)', w.match.phase === 'teleop' && goldenScore(w) > 0, `${w.match.phase} · ${goldenScore(w)} pts`);
 }
 
 {
   // four drivetrains and all three intakes, so robot-robot contact, the pin rounds and the
   // penalty engine run too (tank and butterfly steer through leftDrive/rightDrive)
-  const w = goldenCheck({
+  const scene: GoldenScene = {
     name: 'decode 2v2',
     game: 'decode',
     build: () =>
@@ -800,13 +830,15 @@ const goldenScore = (w: World): number => w.match.scores.red.total + w.match.sco
     step,
     ticks: 2400,
     every: 400,
-  });
+  };
+  const w = goldenCheck(scene);
+  goldenCheck({ ...scene, name: 'decode 2v2 @ patch 29', patch: 29 });
   check('golden: decode 2v2 is not vacuous (it scored)', goldenScore(w) > 0, `${goldenScore(w)} pts`);
 }
 
 {
   // the end of a match: ENDGAME, the buzzer, and the post-match settle scoring
-  const w = goldenCheck({
+  const scene: GoldenScene = {
     name: 'decode endgame',
     game: 'decode',
     build: () => {
@@ -818,7 +850,9 @@ const goldenScore = (w: World): number => w.match.scores.red.total + w.match.sco
     step,
     ticks: 1800,
     every: 450,
-  });
+  };
+  const w = goldenCheck(scene);
+  goldenCheck({ ...scene, name: 'decode endgame @ patch 29', patch: 29 });
   check('golden: decode endgame is not vacuous (it reached the post-match settle)', w.match.phase === 'post', w.match.phase);
 }
 
@@ -826,7 +860,7 @@ const goldenScore = (w: World): number => w.match.scores.red.total + w.match.sco
   // Chain Reaction: the pre-match fling, 300 particles, all four scoring archetypes, the catalyst
   // mechanisms and the accelerator loop
   const chain = simModuleFor('chain');
-  const w = goldenCheck({
+  const scene: GoldenScene = {
     name: 'chain 2v2',
     game: 'chain',
     build: () =>
@@ -841,7 +875,9 @@ const goldenScore = (w: World): number => w.match.scores.red.total + w.match.sco
     step: chain.step,
     ticks: 2400,
     every: 400,
-  });
+  };
+  const w = goldenCheck(scene);
+  goldenCheck({ ...scene, name: 'chain 2v2 @ patch 29', patch: 29 });
   check('golden: chain 2v2 is not vacuous (it scored)', goldenScore(w) > 0, `${goldenScore(w)} pts`);
 }
 
@@ -976,6 +1012,73 @@ const goldenScore = (w: World): number => w.match.scores.red.total + w.match.sco
   check('ball ids: the placed artifact does NOT reuse the collected one\'s id', !!placed && placed.id !== strayId && !w.balls.some((b) => b.id === strayId), `placed #${placed?.id}, collected #${strayId}`);
   const ids = w.balls.map((b) => b.id);
   check('ball ids: every id on the field is distinct', new Set(ids).size === ids.length);
+}
+
+// ---- the human player stands down for its own robot only (`SIM_PATCH` 30) --------------------------
+{
+  // any robot within 20 in of the LOADING ZONE used to stop it, and BASE is inside that: a partner parked early
+  // ended the recycling, and so did an opponent standing outside the zone
+  const z = loadZone('blue');
+  const slots = loadSlots('blue');
+  const run = (alliance: Alliance, pos: { x: number; y: number }, opts: { patch?: number; hopper?: ArtifactColor[]; ticks?: number; speed?: number } = {}): { box: number; staged: number } => {
+    const w = createWorld('match', 7, [{ id: 0, alliance, spec: DEFAULT_SPEC, assists: DEFAULT_ASSISTS, startIndex: 0 }]);
+    if (opts.patch) w.simPatch = opts.patch;
+    w.match.phase = 'teleop';
+    w.match.phaseTimeLeft = 110;
+    w.balls = [];
+    w.humanPlayers.blue.box = [];
+    w.humanPlayers.red.box = [];
+    const r = w.robots[0];
+    r.pos = { ...pos };
+    r.vel = { x: opts.speed ?? 0, y: 0 };
+    r.hopper = opts.hopper ?? [];
+    for (let i = 0; i < 6; i++) {
+      w.balls.push({ id: 600 + i, color: 'purple', state: { kind: 'ground' }, pos: { x: z.x0 + 4 + (i % 2) * 6, y: z.y0 + 12 + (i >> 1) * 5.2 }, vel: { x: 0, y: 0 }, z: 0, vz: 0 });
+    }
+    for (let i = 0; i < (opts.ticks ?? 300); i++) {
+      w.time += SIM_DT;
+      updateHumanPlayers(w);
+    }
+    return { box: w.humanPlayers.blue.box.length, staged: slots.filter((s) => w.balls.some((b) => b.pos.x === s.x && b.pos.y === s.y)).length };
+  };
+  const works = (x: { box: number; staged: number }): boolean => x.box === 3 && x.staged === 3;
+  const BASE = { x: 33, y: -39 };
+  const scenes: [string, Alliance, { x: number; y: number }][] = [
+    ['its own robot parked in BASE', 'blue', BASE],
+    ['its own robot half in BASE, centre 1 in outside', 'blue', { x: 43, y: -39 }],
+    ['an opponent parked in that BASE', 'red', BASE],
+    ['an opponent 18 in outside the zone', 'red', { x: 31, y: -60 }],
+    ['an opponent just outside the zone, by a grab slot', 'red', { x: 37, y: -63 }],
+  ];
+  for (const [name, a, pos] of scenes) {
+    const now = run(a, pos);
+    const old = run(a, pos, { patch: 29 });
+    check(`human player: works on with ${name}, and stood down before patch 30`, works(now) && old.box === 0 && old.staged === 0, `${JSON.stringify(now)} / ${JSON.stringify(old)}`);
+  }
+  check('human player: still stands down for its own robot at the zone with room', run('blue', { x: 55, y: -45 }).box === 0);
+  check('human player: ...but not for one that is full', run('blue', { x: 55, y: -45 }, { hopper: ['purple', 'green', 'purple'] }).box > 0);
+  check('human player: ...and still stands down for one driving through BASE to the zone', run('blue', BASE, { ticks: 6, speed: 50 }).box === 0);
+
+  // a hand-loaded artifact took `max(id) + 1`, the id of the newest one if that had just left the field
+  const handId = (patch?: number): { got: number; left: number } => {
+    const w = createWorld('match', 7, [{ id: 0, alliance: 'blue', spec: coerceSpec({ ...DEFAULT_SPEC, intake: 'none' }), assists: DEFAULT_ASSISTS, startIndex: 0 }]);
+    if (patch) w.simPatch = patch;
+    w.match.phase = 'teleop';
+    w.time = 5;
+    const left = allocBallId(w); // handed out, then gone from the field
+    const r = w.robots[0];
+    r.pos = { x: 56, y: -55 };
+    r.vel = { x: 0, y: 0 };
+    r.hopper = [];
+    w.humanPlayers.blue.box = ['purple'];
+    w.humanPlayers.red.nextPlaceAt = 1e9;
+    const had = new Set(w.balls.map((b) => b.id));
+    updateHumanPlayers(w);
+    return { got: w.balls.find((b) => !had.has(b.id))?.id ?? -1, left };
+  };
+  const id = handId();
+  const idOld = handId(29);
+  check('ball ids: a hand-loaded artifact does not take the id of one that left', id.got > id.left && idOld.got === idOld.left, `${JSON.stringify(id)} / ${JSON.stringify(idOld)}`);
 }
 
 // ---- untrusted-input edges that must not move a valid input ----------------
@@ -6554,6 +6657,29 @@ function queueTenth(w: World): void {
   check('auto fire launched without pressing fire', g.classifiedCount + g.overflowCount >= 1, `entered=${g.classifiedCount + g.overflowCount}`);
 }
 
+// ---- FREE DRIVE: auto fire keeps to the launch zone, the fire button does not -----------------
+// A default robot used to empty its hopper from wherever it stood, so nobody could practise carrying.
+{
+  const drive = (spec: Partial<RobotSpec>, pos: Vec2, autoFire: boolean, fire: boolean): { left: number; zone: boolean } => {
+    const w = createWorld('free', 5, [{ id: 0, alliance: 'blue', spec: { ...DEFAULT_SPEC, ...spec }, assists: { ...PLAYER_ASSISTS, autoFire }, startIndex: 0 }]);
+    const r = w.robots[0];
+    r.pos = pos;
+    const zone = robotInLaunchZone(r);
+    run(w, cmd({ fire }), 5);
+    return { left: r.hopper.length, zone };
+  };
+  const out: Vec2 = { x: 34, y: -22 };
+  const inside: Vec2 = { x: 20, y: 30 };
+  for (const [name, spec] of [['turret', {}], ['fixed hood', { hoodDeg: 55 }]] as const) {
+    const carry = drive(spec, out, true, false);
+    check(`free drive, ${name}: auto fire keeps the hopper full outside the launch zone`, !carry.zone && carry.left === 3, JSON.stringify(carry));
+    const shoot = drive(spec, inside, true, false);
+    check(`free drive, ${name}: ...and empties it inside`, shoot.zone && shoot.left === 0, JSON.stringify(shoot));
+    const button = drive(spec, out, false, true);
+    check(`free drive, ${name}: the fire button shoots from anywhere`, !button.zone && button.left < 3, JSON.stringify(button));
+  }
+}
+
 // ---- auto fire must NOT fire before the match starts ------------------------------
 {
   const w = mkWorld('match', 'blue', 13);
@@ -8062,6 +8188,7 @@ function ramOffCentreSamples(
   const ZERO = cmd({ leftDrive: 0, rightDrive: 0 });
   const FULL = cmd({ driveY: 1, leftDrive: 1, rightDrive: 1 });
   const COAST: Partial<RobotSpec> = { zeroPower: 'coast' };
+  let zpPatch: number | undefined; // the rules the pinned scenes run under
   const zpWorld = (g: GameId | 'bb3d', specs: Partial<RobotSpec>[]) => {
     const mod = simModuleFor(g === 'bb3d' ? 'biobuzz' : g);
     const w = mod.createWorld(
@@ -8077,6 +8204,7 @@ function ramOffCentreSamples(
       undefined,
       g === 'biobuzz' ? '2d' : g === 'bb3d' ? '3d' : undefined,
     ) as World;
+    if (zpPatch) w.simPatch = zpPatch;
     w.balls.length = 0;
     return { w, st: (c: Map<number, RobotCommand>) => mod.step(w, SIM_DT, c) };
   };
@@ -8123,7 +8251,7 @@ function ramOffCentreSamples(
   // and these scenes (the stop from top speed, and a tank shoving an idle robot head-on and
   // side-on) land on exactly the hash and distance they had. The four-game standard-robot pins
   // (`IMP_STANDARD_PINS`) hold the same thing for the chase scenes.
-  const BRAKE_PINS: Record<string, string> = {
+  const BRAKE_PINS_29: Record<string, string> = {
     'stop mecanum': '2529714645 12.17', 'stop tank': '4183663842 12.55', 'stop swerve': '47113628 10.32',
     'stop xdrive': '356902229 15.13', 'stop butterfly': '2538575459 12.63',
     'push-fwd mecanum': '1478392048 70.01', 'push-fwd tank': '3793689136 43.81', 'push-fwd swerve': '1687532168 56.34',
@@ -8131,17 +8259,25 @@ function ramOffCentreSamples(
     'push-side mecanum': '2831089631 8.48', 'push-side tank': '2754807622 3.34', 'push-side swerve': '674164345 3.54',
     'push-side xdrive': '2019590497 11.08', 'push-side butterfly': '2341718357 7.05',
   };
+  // `SIM_PATCH` 30 (2026-12-30): the human player no longer waits for an opponent, so these worlds stage other artifacts.
+  // The hash moves with them and the distance does not. Stamped 29, every scene still lands on the row it had.
+  const BRAKE_PINS: Record<string, string> = {
+    ...BRAKE_PINS_29,
+    'stop mecanum': '1939188261 12.17', 'stop tank': '898028178 12.55', 'stop swerve': '4211918532 10.32',
+    'stop xdrive': '882246101 15.13', 'stop butterfly': '3742546706 12.63',
+  };
   const brakeGot: string[] = [];
-  for (const dt of DTS) {
+  for (const [patch, pins] of [[29, BRAKE_PINS_29], [undefined, BRAKE_PINS]] as const) for (const dt of DTS) {
+    zpPatch = patch;
     const s = zpStop('decode', { drivetrain: dt });
     const f = zpPush('decode', { drivetrain: dt }, false);
     const sd = zpPush('decode', { drivetrain: dt }, true);
     for (const [k, v] of [[`stop ${dt}`, s], [`push-fwd ${dt}`, f], [`push-side ${dt}`, sd]] as const) {
       const got = `${v.hash} ${v.d.toFixed(2)}`;
-      if (got !== BRAKE_PINS[k]) brakeGot.push(`${k}: ${got} (pinned ${BRAKE_PINS[k]})`);
+      if (got !== pins[k]) brakeGot.push(`${k}${patch ? ` @ patch ${patch}` : ''}: ${got} (pinned ${pins[k]})`);
     }
   }
-  check('zero power: BRAKE (no field) stops and is shoved exactly as before the setting existed, every drivetrain (hash + distance)', brakeGot.length === 0, brakeGot.join('; ') || '15 scenes');
+  check('zero power: BRAKE (no field) stops and is shoved exactly as before the setting existed, every drivetrain (hash + distance)', brakeGot.length === 0, brakeGot.join('; ') || '15 scenes, twice');
   const bb3dBrake = zpStop('bb3d', { drivetrain: 'mecanum' });
   check('zero power: ...and in BIOBUZZ 3D', `${bb3dBrake.hash} ${bb3dBrake.d.toFixed(2)}` === '2708904990 11.79', `${bb3dBrake.hash} ${bb3dBrake.d.toFixed(2)}`);
 
@@ -8409,7 +8545,7 @@ function ramOffCentreSamples(
 
   // ---- THE COAST NUMBERS, pinned (2026-11-04): hash + distance (in) or degrees -------------
   // 300 rpm / 30 lb so every roll fits the field diagonal; spins from 6 rad/s at the default build
-  const COAST_PINS: Record<string, string> = {
+  const COAST_PINS_29: Record<string, string> = {
     'roll mecanum': '2702007345 25.99', 'strafe mecanum': '1851512076 8.18', 'spin mecanum': '993971154 61.70',
     'roll tank': '910241960 39.62', 'spin tank': '556929212 13.87',
     'roll swerve': '957659362 29.53', 'spin swerve': '253156530 16.92',
@@ -8417,28 +8553,36 @@ function ramOffCentreSamples(
     'roll butterfly': '3497420616 23.45', 'spin butterfly': '1120454965 66.94',
     'push-side mecanum': '4066368451 63.51', 'reverse-100ms mecanum': '1976094312 15.91', 'reverse-100ms tank': '3349082702 17.57',
   };
+  // (`SIM_PATCH` 30, as `BRAKE_PINS`: the hashes move, the distances do not)
+  const COAST_PINS: Record<string, string> = {
+    ...COAST_PINS_29,
+    'strafe mecanum': '1159908644 8.18', 'roll tank': '1014179496 39.62', 'roll xdrive': '1960953767 16.43',
+    'strafe xdrive': '561540913 16.43', 'reverse-100ms mecanum': '1350940520 15.91',
+  };
   const coastGot: string[] = [];
   const pinned = (k: string, hash: number, v: number) => {
     const got = `${hash} ${v.toFixed(2)}`;
-    if (got !== COAST_PINS[k]) coastGot.push(`'${k}': '${got}'`);
+    if (got !== (zpPatch ? COAST_PINS_29 : COAST_PINS)[k]) coastGot.push(`${zpPatch ? '@29 ' : ''}'${k}': '${got}'`);
   };
-  for (const dt of DTS) {
-    const s = { drivetrain: dt, driveRpm: 300, massLb: 30, ...COAST } as Partial<RobotSpec>;
-    const top = driveParams(coerceSpec({ ...DEFAULT_SPEC, ...s })).maxSpeed;
-    const f = zpRoll(s, top, false);
-    pinned(`roll ${dt}`, f.hash, f.d);
-    if (dt === 'mecanum' || dt === 'xdrive') {
-      const l = zpRoll(s, top * driveParams(coerceSpec({ ...DEFAULT_SPEC, ...s })).strafeMult, true);
-      pinned(`strafe ${dt}`, l.hash, l.d);
+  for (zpPatch of [29, undefined]) {
+    for (const dt of DTS) {
+      const s = { drivetrain: dt, driveRpm: 300, massLb: 30, ...COAST } as Partial<RobotSpec>;
+      const top = driveParams(coerceSpec({ ...DEFAULT_SPEC, ...s })).maxSpeed;
+      const f = zpRoll(s, top, false);
+      pinned(`roll ${dt}`, f.hash, f.d);
+      if (dt === 'mecanum' || dt === 'xdrive') {
+        const l = zpRoll(s, top * driveParams(coerceSpec({ ...DEFAULT_SPEC, ...s })).strafeMult, true);
+        pinned(`strafe ${dt}`, l.hash, l.d);
+      }
+      const sp = zpRoll({ drivetrain: dt, ...COAST }, 0, false, 6);
+      pinned(`spin ${dt}`, sp.hash, sp.deg);
     }
-    const sp = zpRoll({ drivetrain: dt, ...COAST }, 0, false, 6);
-    pinned(`spin ${dt}`, sp.hash, sp.deg);
-  }
-  const sideCoast = zpPush('decode', { drivetrain: 'mecanum', ...COAST }, true, undefined, true);
-  pinned('push-side mecanum', sideCoast.hash, sideCoast.d);
-  for (const dt of ['mecanum', 'tank'] as const) {
-    const rv = zpReverse({ drivetrain: dt, ...COAST }, 6);
-    pinned(`reverse-100ms ${dt}`, rv.hash, rv.d);
+    const sideCoast = zpPush('decode', { drivetrain: 'mecanum', ...COAST }, true, undefined, true);
+    pinned('push-side mecanum', sideCoast.hash, sideCoast.d);
+    for (const dt of ['mecanum', 'tank'] as const) {
+      const rv = zpReverse({ drivetrain: dt, ...COAST }, 6);
+      pinned(`reverse-100ms ${dt}`, rv.hash, rv.d);
+    }
   }
   check('zero power: COAST stops, strafes, spins down and is shoved at its pinned numbers', coastGot.length === 0, coastGot.join(', '));
 
@@ -12397,16 +12541,16 @@ function inGate(w: World, robotIdx: number, gate: 'red' | 'blue'): void {
  * How long a HAND-DRIVEN G408 scene has to run for one artifact to clear every acquisition
  * gate, given the speed the scene is carrying it at: the artifact must first be carried
  * POSSESSION_CARRY_DIST in the push direction, then held for POSSESSION_CONFIRM, and only then
- * does the per-robot POSSESSION_GRACE start. Derived rather than hard-coded so that tuning any
- * of the three does not silently turn these checks into assertions about the clock.
+ * does the driver's time to let one go start: POSSESSION_SHOVE_S, the longest there is. Derived
+ * rather than hard-coded so that tuning any of the three does not silently turn these checks into assertions about the clock.
  */
 const acquireSecs = (speed: number): number =>
-  POSSESSION_CARRY_DIST / speed + POSSESSION_CONFIRM + POSSESSION_GRACE;
+  POSSESSION_CARRY_DIST / speed + POSSESSION_CONFIRM + POSSESSION_SHOVE_S;
 const acquireTicks = (speed: number): number => Math.round(acquireSecs(speed) / (1 / 60)) + 4;
 
 // ---- G408 over-possession / plowing (MINOR) --------------------------------
 // A robot CONTROLLING more than POSSESSION_LIMIT artifacts (hopper + herded
-// loose balls) past POSSESSION_GRACE draws a MINOR foul on its own alliance.
+// loose balls) past the time it has to let one go draws a MINOR foul on its own alliance.
 {
   const w = foulWorld();
   const r = w.robots[0]; // blue
@@ -12509,6 +12653,525 @@ const acquireTicks = (speed: number): number => Math.round(acquireSecs(speed) / 
     w4.match.fouls.blue.minor === 0,
     `blueMinor=${w4.match.fouls.blue.minor}`,
   );
+}
+
+// ---- a pushed artifact stops counting once the robot has left it (`POSSESSION_BRIDGE_S`, `SIM_PATCH` 30) ----
+{
+  /** three aboard, one pushed up the floor until it is called, then left: how long it still counted, and what it cost */
+  const left = (patch?: number): { counted: number; pts: number } => {
+    const w = foulWorld();
+    if (patch !== undefined) stampReplayRules(w, [], patch);
+    const r = w.robots[0];
+    r.pos = { x: 0, y: -40 };
+    r.heading = 0;
+    r.hopper = ['green', 'green', 'green'];
+    const v = POSSESSION_HERD_SPEED + 5;
+    const b = { id: 9001, color: 'purple' as const, state: { kind: 'ground' as const }, pos: { x: 2, y: -32 }, vel: { x: v, y: 0 }, z: 0, vz: 0 };
+    w.balls = [b];
+    r.vel = { x: v, y: 0 };
+    let t = 0;
+    const tick = (): void => {
+      t += 1 / 60;
+      w.time = t;
+      updatePenalties(w, 1 / 60, new Map());
+    };
+    for (let i = 0; i < acquireTicks(v); i++) tick();
+    r.pos = { x: -50, y: -40 }; // the robot is gone, and stays gone, though still driving this way
+    let counted = 0;
+    let before = w.penalties.possession[0] ?? 0;
+    for (let i = 0; i < 600; i++) {
+      tick();
+      const now = w.penalties.possession[0] ?? 0;
+      if (now > before) counted += 1 / 60;
+      before = now;
+    }
+    return { counted, pts: w.match.scores.red.foulPoints };
+  };
+  const now = left();
+  const old = left(29);
+  check('an artifact the robot has driven away from stops counting within POSSESSION_BRIDGE_S', now.pts === 5 && now.counted > 0 && now.counted <= POSSESSION_BRIDGE_S + 0.02, `${now.counted.toFixed(2)} s, ${now.pts} points`);
+  check('replay: ...where a world stamped SIM_PATCH 29 counts it for seconds more and bills it again', old.counted > 3 && old.pts > 5, `${old.counted.toFixed(2)} s, ${old.pts} points`);
+}
+
+// ---- G408 gives a driver time to let one go (`overGrace`, `SIM_PATCH` 30; Baron's ruling, 2026-12-30) ----
+{
+  type Side = 'front' | 'rear';
+  interface Scene { hopper?: number; n?: number; side?: Side; x?: number; patch?: number; assists?: Partial<AssistConfig> }
+  /** one blue robot at `x` driving +x with `side` first, `hopper` aboard and `n` artifacts in a row on that side */
+  const scene = ({ hopper = 3, n = 1, side = 'front', x = -58, patch, assists = {} }: Scene): World => {
+    const w = createWorld('match', 7, [{ id: 0, alliance: 'blue', spec: { ...DEFAULT_SPEC }, assists: { ...DEFAULT_ASSISTS, ...assists }, startIndex: 0 }]);
+    if (patch !== undefined) stampReplayRules(w, [], patch);
+    w.match.phase = 'teleop';
+    w.match.phaseTimeLeft = 110;
+    for (const a of ['red', 'blue'] as const) w.humanPlayers[a].box = [];
+    const r = w.robots[0];
+    r.fieldCentric = false;
+    r.pos = { x, y: -30 };
+    r.heading = side === 'front' ? 0 : Math.PI;
+    r.hopper = Array.from({ length: hopper }, () => 'green' as const);
+    const e = footprintExtents(r.spec);
+    w.balls = [];
+    for (let i = 0; i < n; i++) lay(w, x + (side === 'front' ? e.front : e.rear) + BALL_RADIUS + 0.5, -30 + (i - (n - 1) / 2) * 5.2);
+    return w;
+  };
+  const lay = (w: World, x: number, y: number): void => {
+    w.balls.push({ id: 900 + w.balls.length, color: 'purple', state: { kind: 'ground' }, pos: { x, y }, vel: { x: 0, y: 0 }, z: BALL_RADIUS, vz: 0 });
+  };
+  /** drive +x at `stick` (robot-centric, whichever way it faces) until `done`, or `max` seconds; how long it took */
+  const go = (w: World, stick: number, max: number, done: () => boolean = () => false): number => {
+    const fwd = Math.abs(w.robots[0].heading) < 1 ? stick : -stick;
+    let t = 0;
+    for (; t < max - 1e-9 && !done(); t += SIM_DT) step(w, SIM_DT, new Map([[0, cmd({ driveY: fwd })]]));
+    return t;
+  };
+  const minors = (w: World): number => w.match.fouls.blue.minor;
+  const over = (w: World): boolean => (w.penalties.over?.[0]?.n ?? 0) > POSSESSION_LIMIT;
+  const near = (a: number, b: number): boolean => Math.abs(a - b) < 0.15;
+
+  for (const n of [1, 2]) {
+    const w = scene({ n });
+    const start = go(w, 0.4, 3, () => over(w));
+    const t = go(w, 0.4, 3, () => minors(w) > 0);
+    check(`G408 grace: a full robot taking ${n} along in its intake is called POSSESSION_TAKE_S after it is over, a MINOR each`, near(t, POSSESSION_TAKE_S) && minors(w) === n, `over at ${start.toFixed(2)} s, called ${t.toFixed(2)} s later, ${minors(w)} MINOR`);
+  }
+  {
+    const old = scene({ patch: 29 });
+    const t = go(old, 0.4, 3, () => minors(old) > 0);
+    check('replay: ...where a world stamped SIM_PATCH 29 calls it inside 1.1 s, bump or not', t < 1.1 && old.penalties.over === undefined, `${t.toFixed(2)} s`);
+  }
+  for (const speed of [12, 20]) {
+    // the stick creeps up to whatever holds the speed
+    const creep = (patch?: number): World => {
+      const w = scene({ patch });
+      let u = 0;
+      while (w.robots[0].pos.x < 2 && w.time < 9) go(w, (u = clamp(u + (speed - w.robots[0].vel.x) * 0.002, 0, 1)), SIM_DT);
+      return w;
+    };
+    const now = creep();
+    const old = creep(29);
+    check(`G408 creeping: one taken 60 in at ${speed} in/s in a full robot's intake is called`, minors(now) === 1, `${minors(now)} MINOR`);
+    check(`replay: ...which a world stamped SIM_PATCH 29 never calls`, minors(old) === 0, `${minors(old)} MINOR`);
+  }
+  {
+    // already on the wall when the robot arrives
+    const e = footprintExtents(DEFAULT_SPEC);
+    const wall = (side: Side): World => {
+      const w = scene({ side, n: 0, x: FIELD_HALF - 2 * BALL_RADIUS - (side === 'front' ? e.front : e.rear) - 0.5 });
+      lay(w, FIELD_HALF - BALL_RADIUS, -30);
+      return w;
+    };
+    const held = wall('front');
+    const t = go(held, 0.5, 4, () => minors(held) > 0);
+    check('G408 wall: one held on the wall in the intake with the stick in is called after POSSESSION_WALL_S', near(t, POSSESSION_WALL_S), `${t.toFixed(2)} s`);
+    const off = wall('front');
+    go(off, 0.5, 0.6);
+    go(off, 0, 15);
+    const flat = wall('rear');
+    go(flat, 0.5, 15);
+    check('G408 wall: ...but not with hands off, nor on a flat side', minors(off) === 0 && minors(flat) === 0, `${minors(off)} hands off, ${minors(flat)} flat side`);
+  }
+  {
+    const bump = (patch?: number): World => {
+      const w = scene({ side: 'rear', patch });
+      go(w, 1, 1.2);
+      go(w, -1, 1);
+      go(w, 0, 10);
+      return w;
+    };
+    const [now, old] = [bump(), bump(29)];
+    check('G408 flat side: one pushed for 1.2 s and left draws nothing', minors(now) === 0, `${minors(now)} MINOR`);
+    check('replay: ...where a world stamped SIM_PATCH 29 bills it, and again with nothing near the robot', minors(old) === 2, `${minors(old)} MINOR`);
+    const w = scene({ side: 'rear' });
+    // (slower than POSSESSION_SHOVE_DIST in POSSESSION_SHOVE_S, so it is the time that runs out)
+    go(w, 0.255, 3, () => over(w));
+    const from = w.robots[0].pos.x;
+    const t = go(w, 0.255, 4, () => minors(w) > 0);
+    check('G408 flat side: ...and pushed on, it is called at POSSESSION_SHOVE_S', near(t, POSSESSION_SHOVE_S) && w.robots[0].pos.x - from < POSSESSION_SHOVE_DIST, `${t.toFixed(2)} s, ${(w.robots[0].pos.x - from).toFixed(0)} in`);
+  }
+  {
+    const third = (patch?: number): World => {
+      const w = scene({ hopper: 2, patch });
+      go(w, 1, 1.2);
+      go(w, -1, 1);
+      w.robots[0].hopper.push('green');
+      go(w, 0, 10);
+      return w;
+    };
+    const [now, old] = [third(), third(29)];
+    check('G408: holding two, pushing one, leaving it and taking a third is three, not four', minors(now) === 0 && minors(old) > 0, `${minors(now)} MINOR, ${minors(old)} under SIM_PATCH 29`);
+  }
+  for (const stick of [0.3, 1]) {
+    const w = scene({});
+    go(w, stick, 3, () => over(w));
+    const shown = over(w);
+    go(w, stick, 0.7);
+    go(w, -1, 1);
+    go(w, 0, 10);
+    check(`G408 grace: a driver at ${stick} throttle who lets go 0.7 s after going over is not called, then or later`, shown && minors(w) === 0, `${minors(w)} MINOR`);
+  }
+  {
+    const w = scene({ n: 0 });
+    for (let i = 0; i < 18; i++) lay(w, -40 + (i * 37) % 90, -52 + (i * 23) % 44);
+    const from = w.balls.map((b) => ({ ...b.pos }));
+    go(w, 1, 4, () => w.robots[0].pos.x > 46);
+    const hit = w.balls.filter((b, i) => hyp(b.pos.x - from[i].x, b.pos.y - from[i].y) > 6).length;
+    check('G408: a full robot crossing a littered field at full speed is not called', minors(w) === 0 && hit >= 3, `${minors(w)} MINOR, ${hit} knocked about`);
+  }
+  for (const stick of [0.3, 0.5, 1]) {
+    const w = scene({ hopper: 0, n: 0, assists: { autoIntake: true, autoFire: true, aimAssist: true } });
+    for (let i = 0; i < 9; i++) lay(w, -20 + Math.floor(i / 3) * 5.1, -35.1 + (i % 3) * 5.1);
+    go(w, stick, 5, () => w.robots[0].pos.x > -18);
+    go(w, 0, 4);
+    check(`G408: an auto-intake robot noses into a pile of nine at ${stick} throttle and eats, uncalled`, minors(w) === 0 && w.robots[0].hopper.length > 0, `${minors(w)} MINOR, hopper ${w.robots[0].hopper.length}`);
+  }
+  {
+    const w = scene({ n: 0 });
+    for (let i = 0; i < 9; i++) lay(w, -34 + Math.floor(i / 3) * 5.1, -35.1 + (i % 3) * 5.1);
+    go(w, 0.5, 6);
+    check('G408: herding nine across the field with a full robot still costs 25 points or more, and a card', minors(w) >= 5 && w.match.cards?.blue.yellow === 1, `${minors(w)} MINOR, ${JSON.stringify(w.match.cards?.blue)}`);
+  }
+
+  // by hand from here: one carried along on the flank at `v`, so the count is exactly known
+  const hand = (v: number): { w: World; tick: (s: number) => void } => {
+    const w = foulWorld();
+    const r = w.robots[0];
+    r.pos = { x: -60, y: -30 };
+    r.heading = 0;
+    r.vel = { x: v, y: 0 };
+    r.hopper = ['green', 'green', 'green'];
+    const b: Artifact = { id: 900, color: 'purple', state: { kind: 'ground' }, pos: { x: -58, y: -22 }, vel: { x: v, y: 0 }, z: 0, vz: 0 };
+    w.balls = [b];
+    return {
+      w,
+      tick: (s) => {
+        for (let i = 0; i < Math.round(s * 60); i++) {
+          w.time += 1 / 60;
+          r.pos.x += v / 60;
+          b.pos.x += v / 60;
+          updatePenalties(w, 1 / 60, new Map());
+        }
+      },
+    };
+  };
+  {
+    // POSSESSION_SHOVE_DIST, by hand: the field is too short to go over and then drive it in one straight line
+    const { w, tick } = hand(60);
+    while (!over(w) && w.time < 9) tick(1 / 60);
+    const from = w.robots[0].pos.x;
+    while (minors(w) === 0 && w.time < 9) tick(1 / 60);
+    const far = w.robots[0].pos.x - from;
+    check('G408 flat side: a fast shove is called on distance', Math.abs(far - POSSESSION_SHOVE_DIST) < 4, `${far.toFixed(0)} in`);
+  }
+  {
+    const { w, tick } = hand(30);
+    while (minors(w) === 0 && w.time < 9) tick(1 / 60);
+    // the count flickers for 2.5 s: half a second at three, half a second at four
+    for (let i = 0; i < 5; i++) {
+      w.robots[0].hopper = i % 2 ? ['green', 'green', 'green'] : ['green', 'green'];
+      tick(0.5);
+    }
+    check('G408: a count that flickers inside one violation is not billed again', minors(w) === 1 && w.penalties.possessionBilled[0] === 1, `${minors(w)} MINOR`);
+    w.robots[0].hopper = ['green', 'green', 'green'];
+    tick(3);
+    check('G408: ...it is still the same one, and goes on being charged', minors(w) === 2 && w.penalties.controlInstances[0] === 1, `${minors(w)} MINOR, ${w.penalties.controlInstances[0]} instance`);
+    w.robots[0].hopper = ['green', 'green'];
+    tick(PENALTY_CLEAR + 0.1);
+    w.robots[0].hopper = ['green', 'green', 'green'];
+    tick(1);
+    const fresh = minors(w);
+    tick(POSSESSION_SHOVE_S - 0.8);
+    check('G408: a full second within the limit ends it, and the next has its own time to let go', fresh === 2 && minors(w) === 3, `${fresh} then ${minors(w)} MINOR`);
+  }
+  {
+    // the break: what was billed stays billed though the herd is re-established inside the clear window
+    const { w, tick } = hand(60);
+    while (minors(w) === 0 && w.time < 9) tick(1 / 60);
+    w.match.phase = 'transition';
+    tick(1);
+    w.match.phase = 'teleop';
+    tick(1.5);
+    check('BREAK: an over-possession billed at the AUTO buzzer is not billed again when TELEOP starts', minors(w) === 1, `${minors(w)} MINOR`);
+  }
+  {
+    // clause B: one hold, already longer than MOMENTARY in AUTO, held on for longer than MOMENTARY in TELEOP
+    const { w, tick } = hand(60);
+    while (minors(w) === 0 && w.time < 9) tick(1 / 60);
+    tick(MOMENTARY_S + 0.2);
+    const before = w.penalties.controlInstances[0];
+    w.match.phase = 'transition';
+    tick(1);
+    w.match.phase = 'teleop';
+    tick(MOMENTARY_S + 1.5);
+    check('BREAK: one long hold on both sides of the break is one instance toward the card, not two', before === 1 && w.penalties.controlInstances[0] === 1, `${before} then ${w.penalties.controlInstances[0]}`);
+  }
+  {
+    /** a full robot with three at its intake and an opponent behind it, for 4 s: its stick, and the opponent's */
+    const rammed = (own: number, theirs: number): World => {
+      const w = createWorld('match', 7, (['blue', 'red'] as const).map((alliance, id) => ({ id, alliance, spec: { ...DEFAULT_SPEC }, assists: { ...DEFAULT_ASSISTS }, startIndex: 0 })));
+      w.match.phase = 'teleop';
+      w.match.phaseTimeLeft = 110;
+      for (const a of ['red', 'blue'] as const) w.humanPlayers[a].box = [];
+      const e = footprintExtents(DEFAULT_SPEC);
+      for (const r of w.robots) {
+        r.fieldCentric = false;
+        r.heading = 0;
+        r.pos = { x: r.id ? -41 - e.front - e.rear : -40, y: -30 };
+        r.hopper = r.id ? [] : ['green', 'green', 'green'];
+      }
+      w.balls = [];
+      for (let i = 0; i < 3; i++) lay(w, -40 + e.front + BALL_RADIUS + 0.5, -30 + (i - 1) * 5.2);
+      for (let t = 0; t < 4; t += SIM_DT) step(w, SIM_DT, new Map([[0, cmd({ driveY: own })], [1, cmd({ driveY: theirs })]]));
+      return w;
+    };
+    for (const own of [0, 0.2]) {
+      const w = rammed(own, 1);
+      check(`G408: a full robot at ${own} throttle, rammed from behind onto three, is not called for it`, minors(w) === 0 && !w.penalties.carded[0] && w.robots[0].pos.x > 20, `${minors(w)} MINOR, x ${w.robots[0].pos.x.toFixed(0)}`);
+    }
+    const herd = [0, 0.35, 1].map((theirs) => rammed(1, theirs));
+    check('G408: ...but one herding them at full throttle is, with an opponent touching it, following it or pushing it', herd.every((w) => minors(w) >= 2), herd.map(minors).join(' '));
+  }
+}
+
+// ---- THE AUTO-TO-TELEOP BREAK: billed once, and a count starts over (`holdEpisodes`, `SIM_PATCH` 30) ----
+{
+  /** blue on red's gate arm, and part way into a pin, from AUTO across the break into TELEOP */
+  const across = (patch?: number): World => {
+    const w = foulWorld();
+    if (patch !== undefined) stampReplayRules(w, [], patch);
+    const gz = gateZone('red');
+    w.robots[0].pos = { x: (gz.x0 + gz.x1) / 2, y: (gz.y0 + gz.y1) / 2 };
+    let t = 0;
+    const play = (phase: World['match']['phase'], s: number): void => {
+      w.match.phase = phase;
+      for (let i = 0; i < Math.round(s * 60); i++) {
+        t += 1 / 60;
+        w.time = t;
+        updatePenalties(w, 1 / 60, new Map());
+      }
+    };
+    play('auto', 0.5);
+    w.penalties.pins['0-1'] = { seconds: 2.9, ox: 0, oy: 20, pox: 0, poy: 0, px: 0, py: 20, billed: 0, sepFor: 0, awayFor: 0 };
+    play('transition', 8);
+    play('teleop', 0.5);
+    return w;
+  };
+  const now = across();
+  const old = across(29);
+  check('BREAK: an opponent gate touched at the AUTO buzzer is one G417, not another when TELEOP starts', now.match.fouls.blue.major === 1, `${now.match.fouls.blue.major}`);
+  check('BREAK: ...its episode key is kept, which the ranking-point facts read', Object.keys(now.penalties.episodes).some((k) => k.startsWith('G417:red:')), JSON.stringify(now.penalties.episodes));
+  check('BREAK: ...and a pin still being counted at the buzzer starts over', now.penalties.pins['0-1'] === undefined, JSON.stringify(now.penalties.pins));
+  check('BREAK replay: a world stamped SIM_PATCH 29 bills the gate twice and carries the pin across', old.match.fouls.blue.major === 2 && old.penalties.pins['0-1'] !== undefined, `${old.match.fouls.blue.major} ${JSON.stringify(old.penalties.pins)}`);
+}
+
+// ---- SHOVED THERE (`putThere`), and a gate its owner is draining (`SIM_PATCH` 30) ----
+{
+  /** blue 0 and red 1 (red's gate and home are at +x), then partners 2 and 3 out of the way; nine on red's ramp */
+  const scene = (phase: 'auto' | 'teleop', blue: [number, number], red: [number, number], patch?: number): World => {
+    const w = createWorld('match', 7, [0, 1, 2, 3].map((id) => setup(id, id % 2 ? 'red' : 'blue', {}, id >> 1)));
+    if (patch !== undefined) stampReplayRules(w, [], patch);
+    w.match.phase = phase;
+    w.match.phaseTimeLeft = phase === 'auto' ? 28 : 110;
+    w.balls = [];
+    for (const a of ['red', 'blue'] as const) w.humanPlayers[a].box = [];
+    const at = [blue, red, [-50, -55], [50, -55]];
+    for (const r of w.robots) {
+      r.pos = { x: at[r.id][0], y: at[r.id][1] };
+      r.heading = 0;
+      r.vel = { x: 0, y: 0 };
+      r.fieldCentric = r.autoIntake = r.autoFire = false;
+      r.hopper = [];
+    }
+    for (let i = 0; phase === 'teleop' && i < 9; i++) {
+      const s = GATE_STOP_S + i * RAIL_PITCH;
+      w.balls.push({ id: 500 + i, color: 'purple', state: { kind: 'rail', goal: 'red', s, v: 0, overflow: false }, pos: railPos('red', s), vel: { x: 0, y: 0 }, z: RAMP_SURFACE_Z, vz: 0 });
+    }
+    return w;
+  };
+  /** `s` seconds with these sticks, in the FIELD frame, by robot */
+  const drive = (w: World, s: number, sticks: Record<number, [number, number, number?]>): void => {
+    for (let t = 0; t < s - 1e-9; t += SIM_DT) {
+      step(w, SIM_DT, new Map(w.robots.map((r) => {
+        const v = rot({ x: sticks[r.id]?.[0] ?? 0, y: sticks[r.id]?.[1] ?? 0 }, -r.heading);
+        return [r.id, cmd({ driveY: v.x, driveX: -v.y, leftDrive: v.x, rightDrive: v.x, rotate: sticks[r.id]?.[2] ?? 0 })];
+      })));
+    }
+  };
+  /** the points each alliance has PAID */
+  const paid = (w: World): { blue: number; red: number } => ({ blue: w.match.scores.red.foulPoints, red: w.match.scores.blue.foulPoints });
+  const g417 = (w: World): boolean => Object.keys(w.penalties.episodes).some((k) => k.startsWith('G417:red:'));
+
+  const brush = (patch?: number): World => {
+    const w = scene('teleop', [54, -12], [54, 8], patch);
+    drive(w, 0.25, { 1: [1, 0] });
+    drive(w, 0.4, { 0: [0.6, 0.5], 1: [1, 0] });
+    drive(w, 5, { 0: [-1, -1], 1: [1, 0] });
+    return w;
+  };
+  check('G418: brushing a gate its owner is holding open costs the touch, not the drain', paid(brush()).blue === 15, `${paid(brush()).blue}`);
+  check('G418 replay: ...where a world stamped SIM_PATCH 29 bills the whole ramp', paid(brush(29)).blue > 100, `${paid(brush(29)).blue}`);
+  {
+    const w = scene('teleop', [54, -14], [54, 8]);
+    drive(w, 0.1, { 1: [1, 0] });
+    const open = w.goals.red.gatePos > 0;
+    w.robots[1].pos = { x: 20, y: 40 };
+    w.robots[0].pos = { x: 54, y: 0.5 };
+    drive(w, 4, { 0: [1, 0] });
+    check('G418: ...and an owner that taps its gate and leaves gives nobody a free drain: the opponent holding it open pays', open && paid(w).blue >= 100, `${paid(w).blue}`);
+  }
+
+  for (const [how, own] of [['idle', 0], ['driving away', -1]] as const) {
+    const w = scene('teleop', [50, 0.5], [26, 0.5]);
+    w.robots[1].spec = { ...w.robots[1].spec, massLb: 42, drivetrain: 'tank', driveRpm: 300 };
+    w.robots[0].heading = Math.PI / 2;
+    w.robots[1].vel.x = 50;
+    drive(w, 2, { 0: [own, 0], 1: [1, 0] });
+    check(`G417: a robot ${how} that is shoved onto the opponent's gate pays G424 alone, and awards no ranking point`, paid(w).blue === 5 && !g417(w), `${paid(w).blue} ${JSON.stringify(w.penalties.episodes)}`);
+  }
+  {
+    const w = scene('teleop', [50, 0.5], [28, 0.5]);
+    w.robots[0].heading = Math.PI / 2;
+    drive(w, 1.5, { 1: [1, 0] });
+    const free = paid(w).blue;
+    drive(w, 6, { 0: [0.09, 0], 1: [-1, 0] });
+    check('G417: ...once it is let go, a stick resting toward the gate is its own act: the touch and the drain', free === 5 && paid(w).blue > 100, `${free} then ${paid(w).blue}`);
+  }
+  {
+    const w = scene('teleop', [50, 0.5], [28, 0.5]);
+    w.robots[0].heading = Math.PI / 2;
+    drive(w, 1.5, { 1: [1, 0] });
+    drive(w, 0.8, { 1: [-1, 1] });
+    w.robots[2].pos = { x: 20, y: w.robots[0].pos.y };
+    drive(w, 2, { 2: [1, 0] });
+    check('G417: ...and so is being pushed at it by its own partner', g417(w) && paid(w).blue >= 20, `${paid(w).blue}`);
+  }
+  /** tapped toward the gate, let go, a second's rest, then its partner behind it */
+  const tapped = (blueX: number, partnerV: number): World => {
+    const w = scene('teleop', [blueX, 0.5], [blueX - 19, 0.5]);
+    drive(w, 0.15, { 1: [1, 0] });
+    drive(w, 1, { 1: [-1, 0] });
+    drive(w, 0.6, { 1: [-1, 1] });
+    drive(w, 1, {});
+    check('G417: a robot that stopped short of the gate is no longer kept as shoved there', w.penalties.put === undefined, JSON.stringify(w.penalties.put));
+    w.robots[2].pos = { x: w.robots[0].pos.x - 20, y: w.robots[0].pos.y };
+    w.robots[2].vel.x = partnerV;
+    return w;
+  };
+  for (const stick of [0.1, 0.24]) {
+    const w = tapped(45, 0);
+    const free = paid(w).blue;
+    drive(w, 12, { 2: [stick, 0] });
+    check(`G417: a robot tapped short of the gate that its partner then eases into it at ${stick} pays for the touch and the drain`, free <= 5 && paid(w).blue >= 150, `${free} then ${paid(w).blue}`);
+  }
+  {
+    const w = tapped(47, 85);
+    const free = paid(w).blue;
+    drive(w, 4, {});
+    check('G417: ...and so does one its partner rams into it and lets go', free <= 5 && g417(w), `${free} then ${paid(w).blue}`);
+  }
+  {
+    const w = scene('teleop', [43, 0.5], [24, 0.5]);
+    drive(w, 0.2, { 1: [1, 0] });
+    w.robots[1].pos = { x: -40, y: 50 };
+    w.robots[2].pos = { x: w.robots[0].pos.x - 18.5, y: w.robots[0].pos.y };
+    w.robots[2].vel.x = 40;
+    drive(w, 5, { 2: [0.24, 0] });
+    check('G417: ...and so does one still rolling from the tap when its partner takes over', paid(w).blue === 150, `${paid(w).blue}`);
+  }
+  /** shoved onto the gate and left there for `rest` seconds, then `by` leans on it gently */
+  const leanedOn = (rest: number, by: 1 | 2): [number, number, boolean] => {
+    const w = scene('teleop', [50, 0.5], [28, 0.5]);
+    w.robots[0].heading = Math.PI / 2;
+    drive(w, 1.5, { 1: [1, 0] });
+    w.robots[1].pos = { x: -40, y: 50 };
+    drive(w, rest, {});
+    const free = paid(w).blue;
+    w.robots[by].pos = { x: w.robots[0].pos.x - 20, y: w.robots[0].pos.y };
+    drive(w, 4, { [by]: [0.15, 0] });
+    return [free, paid(w).blue, g417(w)];
+  };
+  for (const rest of [0, 3]) {
+    const [free, then, billed] = leanedOn(rest, 2);
+    check(`G417: a robot left on the gate for ${rest} s pays nothing for standing there, and pays once its partner leans on it`, free === 5 && billed, `${free} then ${then}`);
+    const [, red, blamed] = leanedOn(rest, 1);
+    check(`G417: ...and not when an opponent leans on it, however gently (${rest} s)`, red <= 10 && !blamed, `${red}`);
+  }
+  {
+    const w = scene('teleop', [46, 0.5], [26, 0.5]);
+    for (const r of [0, 1]) w.robots[r].vel.x = 50;
+    drive(w, 0.05, { 0: [1, 0], 1: [1, 0] });
+    drive(w, 2, { 1: [1, 0] });
+    check('G417: a robot that drives at the gate and lets go just short of it pays, opponent behind it or not', g417(w) && paid(w).blue >= 20, `${paid(w).blue}`);
+  }
+
+  const over = (patch?: number): World => {
+    const w = scene('auto', [22, 20], [2, 20], patch);
+    drive(w, 1, { 0: [-1, 0] });
+    return w;
+  };
+  {
+    const w = over();
+    const x = w.robots[1].pos.x;
+    drive(w, 0.5, {}); // lets go of it
+    drive(w, 1.5, { 0: [1, 0] });
+    drive(w, 1.5, { 0: [-1, 0] }); // and rams it again
+    check('G402: a robot shoved over the AUTO line pays nothing, though its attacker lets go, backs off and rams it again', x < -9 && paid(w).red === 0 && paid(w).blue === 15, `x ${x.toFixed(0)}, red ${paid(w).red}, blue ${paid(w).blue}`);
+    check('G402 replay: ...where a world stamped SIM_PATCH 29 bills it', paid(over(29)).red === 15, `${paid(over(29)).red}`);
+    w.match.phaseTimeLeft = SIM_DT;
+    drive(w, 0.2, {});
+    check('G402: ...and what was kept about the line goes when AUTO ends', w.match.phase === 'transition' && !Object.keys(w.penalties.put ?? {}).some((k) => k.startsWith('G402')), JSON.stringify(w.penalties.put));
+  }
+  for (const [how, lean, letGo] of [['leaning a little toward home', 0.12, false], ['letting go of the stick just before the hit', 0.12, true]] as const) {
+    const w = over();
+    const r = w.robots[1];
+    w.robots[2].pos = { x: r.pos.x + 4, y: -22 };
+    const free = paid(w).red;
+    for (let t = 0; t < 2; t += SIM_DT) drive(w, SIM_DT, { 0: [1, 0], 1: letGo && r.pos.y - w.robots[2].pos.y < 22 ? [0, 0] : [lean, -1] });
+    check(`G402: a robot shoved over that then rams a second opponent pays for it, ${how}`, free === 0 && paid(w).red === 15, `${free} then ${paid(w).red}`);
+  }
+  {
+    const w = over();
+    drive(w, 0.5, { 0: [1, 0] });
+    drive(w, 1, {});
+    const free = paid(w).red;
+    w.robots[2].pos = { x: w.robots[1].pos.x, y: w.robots[1].pos.y - 21 };
+    drive(w, 2, { 1: [0, 0, 1] });
+    check('G402: ...and for spinning into one', free === 0 && paid(w).red === 15, `${free} then ${paid(w).red}`);
+  }
+  {
+    // its attacker hits it off centre and spins it: that spin is not its own
+    const w = scene('auto', [25, 32], [5, 20]);
+    w.robots[1].heading = 0.4;
+    drive(w, 1, { 0: [-1, 0] });
+    drive(w, 1, {});
+    drive(w, 1, { 0: [1, 0] });
+    drive(w, 2, { 0: [-1, 0] });
+    check('G402: ...but not for the spin its attacker gave it', paid(w).red === 0, `${paid(w).red}`);
+  }
+  {
+    const w = over();
+    drive(w, 0.5, { 0: [1, 0] });
+    w.robots[2].pos = { x: w.robots[1].pos.x, y: w.robots[1].pos.y - 24 };
+    drive(w, 0.6, { 1: [0.05, -0.6] });
+    const one = paid(w).red;
+    drive(w, 1.6, { 2: [0, 0.4] });
+    const stillOn = w.rrContacts.some((c) => c.a + c.b === 3);
+    drive(w, 0.5, { 1: [0.05, -1], 2: [0, 0.4] });
+    check('G402: one contact that never breaks is billed once, though the robot stops pushing for a while', one === 15 && stillOn && paid(w).red === 15, `${one} then ${paid(w).red}`);
+  }
+  {
+    const w = scene('auto', [42, 20], [20, 20]);
+    drive(w, 0.3, { 0: [-1, 0] });
+    const tapped = w.robots[1].pos.x;
+    drive(w, 0.8, { 0: [1, 0] });
+    w.robots[0].pos = { x: -24, y: 20 };
+    drive(w, 14, { 1: [-0.09, 0] });
+    check('G402: a robot tapped on its own side that then creeps over the line pays', tapped < 19.5 && paid(w).red === 15, `tapped to ${tapped.toFixed(1)}, paid ${paid(w).red}`);
+  }
+  {
+    const w = scene('auto', [-24, 20], [30, 20]);
+    drive(w, 2, { 1: [-1, 0] });
+    check('G402: a robot that drives over and rams pays', paid(w).red === 15 && paid(w).blue === 0, `${paid(w).red}`);
+  }
 }
 
 // ---- G424 GATE ZONE off limits (MINOR): robot-robot contact at the gate -----
@@ -13912,8 +14575,9 @@ function pinScene(
 //     in; counting it charges the same limit twice.
 // A velocity test was tried first and is WRONG — see the note in penalties.ts. Measured:
 // this scenario drew 5 MINORs before, 0 after.
-{
+for (const patch of [undefined, 29]) {
   const w = mkWorld('match', 'blue', 31);
+  if (patch !== undefined) stampReplayRules(w, [], patch);
   startMatch(w);
   w.balls.length = 0;
   const cy = FIELD_HALF - BALL_RADIUS; // clump jammed on the far wall
@@ -13954,7 +14618,9 @@ function pinScene(
   );
   check('...and it actually intaked (the test is not vacuous)', r.hopper.length > 0, `hopper=${r.hopper.length}`);
   /**
-   * ...AND STAYING THERE IS NOT A SECOND VIOLATION. AN ARRIVAL IS NOT A JOURNEY.
+   * ...AND STAYING THERE, FULL, WITH THE STICK IN, IS ONE from `SIM_PATCH` 30 (Baron's ruling, 2026-12-30): what is in
+   * the intake and held on the wall for POSSESSION_WALL_S is controlled. Before it, AN ARRIVAL WAS NOT A JOURNEY, and the
+   * replay half of this check still holds that:
    *
    * This check used to assert the opposite — that leaning on the pile "keeps costing" — which
    * came from the invented TRAPPING branch, and it is the behaviour that was reported as wrong:
@@ -13976,8 +14642,10 @@ function pinScene(
   run(w, cmd({ driveY: 1, intake: true }), 6.5);
   const holding = w.match.fouls.blue.minor - before - acquiring - arrival;
   check(
-    '...and leaning on it afterwards does NOT keep costing (an arrival is not a journey)',
-    holding === 0 && arrival <= 1,
+    patch === undefined
+      ? '...but a FULL robot holding the rest on the wall in its intake is called, and not before POSSESSION_WALL_S'
+      : '...and under SIM_PATCH 29 leaning on it afterwards does NOT keep costing (an arrival is not a journey)',
+    patch === undefined ? holding > 0 && arrival === 0 : holding === 0 && arrival <= 1,
     `${arrival} MINOR for the arrival's scatter, then ${holding} further over 6.5s of holding the same pile on the wall`,
   );
 }
@@ -14153,8 +14821,12 @@ function pinScene(
     /** how far OFF the wall the row starts, i.e. how much ground the robot can actually take it
      *  over before the perimeter stops it. 0 is the row already resting there. */
     gap = 0,
+    /** the robot meets the row with its flat back, not its intake */
+    rear = false,
+    patch?: number,
   ) => {
     const w = mkWorld('match', 'blue', 42);
+    if (patch !== undefined) stampReplayRules(w, [], patch);
     startMatch(w);
     w.match.phase = 'teleop';
     const r = w.robots[0];
@@ -14174,36 +14846,45 @@ function pinScene(
       k++;
     }
     r.pos = { x: 0, y: rowY - 16 };
-    r.heading = Math.PI / 2;
+    r.heading = rear ? -Math.PI / 2 : Math.PI / 2;
     r.fieldCentric = false;
     for (let i = 0; i < Math.round(secs / SIM_DT); i++) {
-      step(w, SIM_DT, new Map([[0, cmd({ driveY: gain, intake })]]));
+      step(w, SIM_DT, new Map([[0, cmd({ driveY: rear ? -gain : gain, intake })]]));
     }
     return w.match.fouls.blue.minor;
   };
+  /**
+   * From `SIM_PATCH` 30 that is still the whole of it for a flat side, and for an intake for the first POSSESSION_WALL_S.
+   * Staying longer, full, with the stick in and them in the intake, is holding them there (Baron's ruling, 2026-12-30).
+   */
+  const full: ArtifactColor[] = ['green', 'green', 'green'];
+  const five = [wallRow(5, full, false, 1.8), wallRow(5, full, false, 8), wallRow(5, full, false, 20, 1, 0, false, 29)];
   check(
-    'driving into FIVE artifacts already resting on the wall is not control (no G408)',
-    wallRow(5, ['green', 'green', 'green'], false, 8) === 0,
-    `blueMinor=${wallRow(5, ['green', 'green', 'green'], false, 8)}`,
+    'driving into FIVE artifacts already resting on the wall is not control (no G408), until they are held there in the intake',
+    five[0] === 0 && five[1] > 0,
+    `blueMinor=${five[0]} at 1.8 s, ${five[1]} at 8 s`,
   );
+  check('replay: ...and under SIM_PATCH 29 leaning on them for twenty seconds never is', five[2] === 0, `blueMinor=${five[2]}`);
+  const flat = wallRow(5, full, false, 20, 1, 0, true);
   check(
-    '...nor leaning on them for twenty seconds — the robot took them nowhere',
-    wallRow(5, ['green', 'green', 'green'], false, 20) === 0,
-    `blueMinor=${wallRow(5, ['green', 'green', 'green'], false, 20)}`,
+    '...nor leaning on them with a flat side for twenty seconds — the robot took them nowhere',
+    flat === 0,
+    `blueMinor=${flat}`,
   );
+  const deep = [wallRow(9, full, true, 2, 0.5), wallRow(9, full, true, 10, 0.5, 0, false, 29)];
   check(
     '...nor nosing DEEP into a nine-row at the wall with the intake held',
-    wallRow(9, ['green', 'green', 'green'], true, 10, 0.5) === 0,
-    `blueMinor=${wallRow(9, ['green', 'green', 'green'], true, 10, 0.5)}`,
+    deep[0] === 0 && deep[1] === 0,
+    `blueMinor=${deep[0]} in 2 s, ${deep[1]} in 10 s under SIM_PATCH 29`,
   );
   /**
-   * ...BUT THE LINE IS DISPLACEMENT, NOT INTENT, and this is the other side of it. The SAME ram,
-   * at the SAME full throttle, against the SAME nine-row: the only thing that differs is whether
-   * the row has anywhere to go. Flush on the wall it does not — the check above stands at full
-   * throttle too — and 48in out it does, so the ram drives it the whole way and costs 3 MINORs.
-   * (48, not 32: a rammed row now reads its HONEST velocity, zero once it reaches the wall, so
-   * the confirm window has to elapse on the way there — measured, 0 MINORs at 32in, 3 at 48,
-   * 6 at 64. The old 32 counted the artifacts' phantom jitter against the wall as carry.)
+   * ...BUT THE LINE IS DISPLACEMENT, NOT INTENT, and this is the other side of it. The SAME push,
+   * at the SAME throttle, against the SAME nine-row: the only thing that differs is whether
+   * the row has anywhere to go. Flush on the wall it does not, and 110in out it does, so the push
+   * drives it the whole way and costs 3 MINORs. Both are with the flat back, so that holding the row
+   * in an intake is not what is billed. (It was a full-throttle ram from 48in, until `SIM_PATCH` 30
+   * gave a push on a flat side POSSESSION_SHOVE_S or POSSESSION_SHOVE_DIST: from 110in, 3 MINORs at
+   * 0.25 throttle and none from 0.35 up, where the wall ends the push with the time not quite spent.)
    *
    * ⚠️ THE VARIABLE USED TO BE THE THROTTLE, and it cannot be any more. A row wedged between a
    * bumper and the perimeter is barely displaceable now: measured, a full-throttle ram moves it
@@ -14212,15 +14893,15 @@ function pinScene(
    * not the herd. Since the artifacts genuinely go nowhere, no foul is the rule working: G408's
    * own bulldozing carve-out, and the same verdict as the three checks above it.
    */
-  const ramAtWall = wallRow(9, ['green', 'green', 'green'], true, 10, 1);
-  const ramWithRoom = wallRow(9, ['green', 'green', 'green'], true, 10, 1, 48);
+  const ramAtWall = wallRow(9, full, false, 10, 0.25, 0, true);
+  const ramWithRoom = wallRow(9, full, false, 10, 0.25, 110, true);
   check(
-    '...but RAMMING a nine-row at full throttle, scattering it, does foul',
+    '...but pushing a nine-row up the floor into it does foul',
     ramWithRoom > 0,
-    `blueMinor=${ramWithRoom} for a row driven 32in into the wall`,
+    `blueMinor=${ramWithRoom} for a row driven 110in into the wall`,
   );
   check(
-    '...while the identical ram of a row ALREADY on the wall still does not — it goes nowhere',
+    '...while the identical push on a row ALREADY on the wall still does not — it goes nowhere',
     ramAtWall === 0,
     `blueMinor=${ramAtWall}`,
   );
@@ -14444,8 +15125,9 @@ function pinScene(
   };
   const push = () => cmd({ driveY: 1, intake: true });
   {
-    const lean = (n: number, secs: number) => {
+    const lean = (n: number, secs: number, rear = false, patch?: number) => {
       const w = mkWorld('match', 'blue', 42);
+      if (patch !== undefined) stampReplayRules(w, [], patch);
       startMatch(w);
       w.match.phase = 'teleop';
       const r = w.robots[0];
@@ -14460,22 +15142,28 @@ function pinScene(
       }
       // already flush against them, pushing into the wall — no approach, no journey
       r.pos = { x: 0, y: FIELD_HALF - BALL_RADIUS - 13 };
-      r.heading = Math.PI / 2;
+      r.heading = rear ? -Math.PI / 2 : Math.PI / 2;
       r.fieldCentric = false;
       const early = Math.round(2 / SIM_DT);
-      for (let i = 0; i < Math.round(secs / SIM_DT); i++) step(w, SIM_DT, new Map([[0, cmd({ driveY: 1 })]]));
+      for (let i = 0; i < Math.round(secs / SIM_DT); i++) step(w, SIM_DT, new Map([[0, cmd({ driveY: rear ? -1 : 1 })]]));
       void early;
       return w.match.fouls.blue.minor;
     };
     check(
-      'pushing forward against TWO artifacts on the wall with a full hopper draws nothing',
-      lean(2, 15) === 0,
-      `blueMinor=${lean(2, 15)} over 15s`,
+      'pushing forward against TWO artifacts on the wall with a full hopper draws nothing on a flat side',
+      lean(2, 30, true) === 0,
+      `blueMinor=${lean(2, 30, true)} over 30s`,
+    );
+    // Baron's ruling, 2026-12-30: in the intake it is holding them, once it has gone on for POSSESSION_WALL_S
+    check(
+      '...and in the intake it draws nothing until POSSESSION_WALL_S, then a MINOR for each',
+      lean(2, POSSESSION_WALL_S - 0.1) === 0 && lean(2, POSSESSION_WALL_S + 0.5) === 2,
+      `blueMinor=${lean(2, POSSESSION_WALL_S - 0.1)} then ${lean(2, POSSESSION_WALL_S + 0.5)}`,
     );
     check(
-      '...and it does not start costing if you simply stay longer',
-      lean(2, 30) === 0,
-      `blueMinor=${lean(2, 30)} over 30s`,
+      'replay: ...which a world stamped SIM_PATCH 29 never bills, however long it lasts',
+      lean(2, 30, false, 29) === 0,
+      `blueMinor=${lean(2, 30, false, 29)} over 30s`,
     );
   }
 
@@ -14523,14 +15211,14 @@ function pinScene(
         id: 900 + i,
         color: 'purple',
         state: { kind: 'ground' },
-        pos: { x: -6 + (i % 3) * 5.2, y: -10 + Math.floor(i / 3) * 5.0 }, // open floor
+        pos: { x: -6 + (i % 3) * 5.2, y: -40 + Math.floor(i / 3) * 5.0 }, // open floor, with POSSESSION_TAKE_S of room
         vel: { x: 0, y: 0 },
         z: 0,
         vz: 0,
       });
     }
     const r = w.robots[0];
-    r.pos = { x: 0, y: -22 };
+    r.pos = { x: 0, y: -52 };
     r.heading = Math.PI / 2; // facing the pile, driving into it
     r.fieldCentric = false;
     r.hopper = ['green', 'green', 'green']; // FULL — it cannot acquire anything
@@ -14702,10 +15390,10 @@ function pinScene(
         updatePenalties(w, 1 / 60, new Map());
       }
     };
-    run1(2, 0);
+    run1(4, 0);
     const atFour = w.match.fouls.blue.minor;
     for (let i = 1; i < 4; i++) add1(9950 + i, 2 + i * (BALL_RADIUS * 2)); // now 7: 4 over
-    run1(2, 2);
+    run1(2, 4);
     check(
       'growing the pile inside a held violation tops the tariff up (not billed once)',
       atFour >= 1 && w.match.fouls.blue.minor > atFour,
@@ -14718,8 +15406,9 @@ function pinScene(
   // absolute-velocity model, which is why they are pinned.
   {
     /** a robot over the limit, holding `n` artifacts in station relative to itself */
-    const hoard = (n: number, setup: (r: World['robots'][number]) => void, secs = 4): World => {
+    const hoard = (n: number, setup: (r: World['robots'][number]) => void, secs = 4, patch?: number): World => {
       const w = foulWorld();
+      if (patch !== undefined) stampReplayRules(w, [], patch);
       const r = w.robots[0];
       r.pos = { x: 0, y: -8 };
       r.heading = 0;
@@ -14807,20 +15496,23 @@ function pinScene(
      * TRAPPING rule that reached the same place by asking whether the FIELD was holding the
      * artifacts, which fouled a robot for merely standing near a wall.
      */
-    const heldOn = hoard(4, (r) => { r.vel = { x: POSSESSION_HERD_SPEED + 5, y: 0 }; });
-    const before = heldOn.match.fouls.blue.minor;
-    heldOn.robots[0].vel = { x: 0, y: 0 };
-    heldOn.robots[0].angVel = 0;
-    for (const b of heldOn.balls) if (b.state.kind === 'ground') b.vel = { x: 0, y: 0 };
-    for (let i = 0; i < Math.round(POSSESSION_REBILL_S * 2 * 60); i++) {
-      heldOn.time = 10 + i / 60;
-      updatePenalties(heldOn, 1 / 60, new Map());
+// From `SIM_PATCH` 30 a robot that has stopped has let go (Baron's ruling, 2026-12-30): the time counts only while it goes.
+    for (const patch of [undefined, 29]) {
+      const heldOn = hoard(4, (r) => { r.vel = { x: POSSESSION_HERD_SPEED + 5, y: 0 }; }, 4, patch);
+      const before = heldOn.match.fouls.blue.minor;
+      heldOn.robots[0].vel = { x: 0, y: 0 };
+      heldOn.robots[0].angVel = 0;
+      for (const b of heldOn.balls) if (b.state.kind === 'ground') b.vel = { x: 0, y: 0 };
+      for (let i = 0; i < Math.round(POSSESSION_REBILL_S * 2 * 60); i++) {
+        heldOn.time = 10 + i / 60;
+        updatePenalties(heldOn, 1 / 60, new Map());
+      }
+      check(
+        patch === undefined ? 'a pile HERDED and called is not billed again once the robot stops with it' : 'replay: ...where under SIM_PATCH 29 it stayed controlled while stationary (the latch)',
+        before > 0 && heldOn.match.fouls.blue.minor > before === (patch !== undefined),
+        `${before} MINORs while pushing -> ${heldOn.match.fouls.blue.minor} after holding still`,
+      );
     }
-    check(
-      'a pile HERDED and then held while stationary stays controlled (the latch)',
-      before > 0 && heldOn.match.fouls.blue.minor > before,
-      `${before} MINORs while pushing -> ${heldOn.match.fouls.blue.minor} after holding still`,
-    );
 
     /**
      * CLAUSE B NAMES THE GEOMETRY: herding is done "with a FLAT OR CONCAVE FACE of the ROBOT".
@@ -14951,7 +15643,7 @@ function pinScene(
       for (let i = 0; i < 5; i++) {
         w2.balls.push({ id: 9950 + i, color: 'purple', state: { kind: 'ground' }, pos: { x: 32.9 + i * 5.1, y: r2.pos.y }, vel: { x: 20, y: 0 }, z: 0, vz: 0 });
       }
-      for (let i = 0; i < 120; i++) { w2.time = i / 60; updatePenalties(w2, 1 / 60, new Map()); }
+      for (let i = 0; i < 180; i++) { w2.time = i / 60; updatePenalties(w2, 1 / 60, new Map()); }
       return w2.match.fouls.blue.minor;
     })();
     check(
@@ -20444,7 +21136,7 @@ const recordDrive: CommandSource = (tick) => {
   check('winter decor: the first-visit card has both answers, each written through setWinter, and Escape keeps the decor',
     ui.includes('onClick={() => setWinter(false)}') && ui.includes('onClick={() => setWinter(true)}') && ui.includes('useEscape(() => setWinter(true))') && ui.includes('aria-modal="false"'));
   check('winter decor: the card shows only while unanswered, and a visit that owes it holds the Wrapped invitation back',
-    kit.includes('winterSeason() && winterChoice() === null') && app.includes('wrappedUi.invite && !winterFirst') && app.includes("useQuiet(screen === 'home' && winterAsk"));
+    kit.includes('winterSeason() && winterChoice() === null') && app.includes('wrappedUi.invite && !winterFirst && !firstStep && !offered') && app.includes('!inActivity && !firstStep && !offered;') && app.includes('useState(setup || offered)') && app.includes("useQuiet(screen === 'home' && winterAsk"));
   check('winter decor: the snow cap on the mark never reaches the Wrapped cards, which copy the mark into an image',
     !/<Logo[^>]*\bcap\b/.test(readFileSync('src/ui/wrapped/Wrapped.tsx', 'utf8') + readFileSync('src/ui/wrapped/cards.tsx', 'utf8')));
 }
@@ -26100,7 +26792,7 @@ const dumperSetup = (): RobotSetup => {
     let reachOk = true;
     const detail: string[] = [];
     for (const t of CHAIN_CATALYST_TYPES) {
-      const R = CHAIN_CATALYSTS[t].reach;
+      const R = catalystGrabReach({ ...DEFAULT_SPEC, catalystType: t, catalystMount: 'front' }, {});
       const inside = grabsAt(t, mouthAt + R - 1);
       const outside = grabsAt(t, mouthAt + R + 1);
       if (!inside || outside) reachOk = false;
@@ -26590,7 +27282,7 @@ const dumperSetup = (): RobotSetup => {
           for (const d of [5, 9, 13, 17, 24]) {
             const { w, rob, ring } = mk(t);
             ring.pos = { x: d, y: 0 };
-            const offered = chainCatalystPrompt(w.chain!, rob)?.action === 'pickup';
+            const offered = chainCatalystPrompt(w, w.chain!, rob)?.action === 'pickup';
             press(w, rob);
             if (offered !== (ring.carriedBy === rob.id)) return false;
           }
@@ -26858,17 +27550,17 @@ const dumperSetup = (): RobotSetup => {
     free.carriedBy = null;
     // far from any ring → no prompt
     rob.pos = { x: 60, y: 60 };
-    const farNull = chainCatalystPrompt(w.chain!, rob) === null;
+    const farNull = chainCatalystPrompt(w, w.chain!, rob) === null;
     // next to the free ring, claw pointed at it → pickup
     rob.pos = { x: -10, y: 0 };
     rob.heading = 0;
-    const canPick = chainCatalystPrompt(w.chain!, rob)?.action === 'pickup';
+    const canPick = chainCatalystPrompt(w, w.chain!, rob)?.action === 'pickup';
     // carrying, facing an empty own hook → place
     free.carriedBy = rob.id;
     const hk = hookPos('blue', 0);
     rob.pos = { x: hk.x - 12, y: hk.y };
     rob.heading = 0;
-    const canPlace = chainCatalystPrompt(w.chain!, rob)?.action === 'place';
+    const canPlace = chainCatalystPrompt(w, w.chain!, rob)?.action === 'place';
     check('chain ring prompt: reports pickup/place availability (and null when out of range)', farNull && canPick && canPlace, `far=${farNull} pick=${canPick} place=${canPlace}`);
   }
 
@@ -26910,7 +27602,7 @@ const dumperSetup = (): RobotSetup => {
   // ── PENALTIES (G05 endgame ascend / G06 auto section) ──
   // G06: in AUTO, contacting an opponent that is COMPLETELY in its own section → MAJOR
   // on the aggressor. Blue sits fully in its half (x>0, outside the particle diamond);
-  // red touches it → foul RED.
+  // red drives at it → foul RED.
   {
     const w = createChainWorld('match', 20, [chainSetup(0, 'blue'), chainSetup(1, 'red')]);
     w.match.phase = 'auto';
@@ -26918,14 +27610,14 @@ const dumperSetup = (): RobotSetup => {
     const blue = w.robots[0];
     const red = w.robots[1];
     blue.heading = 0; blue.pos = { x: 45, y: 0 }; blue.vel = { x: 0, y: 0 };
-    red.heading = 0; red.pos = { x: 30, y: 0 }; red.vel = { x: 0, y: 0 };
-    chainStep(w, SIM_DT, new Map());
+    red.heading = 0; red.pos = { x: 30, y: 0 }; red.vel = { x: 0, y: 0 }; red.fieldCentric = false;
+    chainStep(w, SIM_DT, new Map([[red.id, cmd({ driveY: 1 })]]));
     check('chain penalty G06: contacting a section-protected opponent in auto → MAJOR on aggressor',
       w.match.fouls.red.major === 1 && w.match.fouls.blue.major === 0,
       `red=${w.match.fouls.red.major} blue=${w.match.fouls.blue.major}`);
     check('chain penalty G06: victim (blue) gets the foul points', w.match.scores.blue.foulPoints === PTS_FOUL_MAJOR);
     // edge-triggered: held contact does NOT re-award on the next tick
-    chainStep(w, SIM_DT, new Map());
+    chainStep(w, SIM_DT, new Map([[red.id, cmd({ driveY: 1 })]]));
     check('chain penalty: EDGE-triggered (held contact fires once)', w.match.fouls.red.major === 1);
   }
   // G06 does NOT fire outside auto/teleop (e.g. pre) — same geometry, no foul
@@ -26951,6 +27643,80 @@ const dumperSetup = (): RobotSetup => {
     check('chain penalty G05: contacting an ascending opponent in endgame → MAJOR on aggressor',
       w.match.fouls.red.major === 1, `red=${w.match.fouls.red.major}`);
   }
+  // G05 (`SIM_PATCH` 30): one push is one foul, though the hit knocks the robot out of 'ascended' for a moment;
+  // a robot that keeps driving at it is billed again every 3 s, and one that only stands there is not
+  {
+    const g05 = (seconds: number, stick: (redX: number, t: number) => number, hold: boolean, patch?: number): number => {
+      const w = createChainWorld('match', 20, [chainSetup(0, 'blue'), chainSetup(1, 'red')]);
+      w.match.phase = 'teleop';
+      w.match.phaseTimeLeft = 19.9;
+      w.balls.length = 0;
+      if (patch) w.simPatch = patch;
+      const [blue, red] = w.robots;
+      for (const q of w.robots) { q.fieldCentric = false; q.heading = 0; q.vel = { x: 0, y: 0 }; }
+      blue.pos = { x: 60, y: 60 };
+      red.pos = { x: hold ? 42.8 : 28, y: 60 };
+      for (let i = 0; i < seconds * 60; i++) {
+        if (hold) { blue.pos = { x: 60, y: 60 }; blue.vel = { x: 0, y: 0 }; blue.heading = 0; blue.angVel = 0; w.chain!.endgame[blue.id] = 'ascended'; }
+        chainStep(w, SIM_DT, new Map([[red.id, cmd({ driveY: stick(red.pos.x, i / 60) })]]));
+      }
+      return w.match.fouls.red.major;
+    };
+    const push = (_x: number, t: number): number => (t < 1.5 ? 0.35 : 0);
+    check('chain penalty G05: one push is one MAJOR', g05(5, push, false) === 1 && g05(5, push, false, 29) === 2, `${g05(5, push, false)}, before 30: ${g05(5, push, false, 29)}`);
+    let tap = 1;
+    const lean = g05(19, () => 0.6, true);
+    const taps = g05(19, (x) => (tap = x > 42.8 ? -1 : x < 40.5 ? 1 : tap) * 0.6, true);
+    check('chain penalty G05: leaning on it or tapping it for 19 s is billed every 3 s', lean === 7 && taps === 7, `lean ${lean}, taps ${taps}`);
+    check('chain penalty G05: standing against it is billed once', g05(19, () => 0, true) === 1);
+  }
+  // G06 (`SIM_PATCH` 30): only the robot that drives at the other or stands in its half pays
+  {
+    const g06 = (blueX: number, redX: number, blueStick: number, redStick: number, patch?: number): string => {
+      const w = createChainWorld('match', 20, [chainSetup(0, 'blue'), chainSetup(1, 'red')]);
+      w.match.phase = 'auto';
+      w.match.phaseTimeLeft = 25;
+      w.balls.length = 0;
+      if (patch) w.simPatch = patch;
+      const [blue, red] = w.robots;
+      for (const q of w.robots) { q.fieldCentric = false; q.heading = 0; q.vel = { x: 0, y: 0 }; }
+      blue.pos = { x: blueX, y: 45 };
+      red.pos = { x: redX, y: 45 };
+      // until they first touch, and the tick the call is made
+      for (let i = 0; i < 90 && w.match.fouls.red.major + w.match.fouls.blue.major === 0; i++) {
+        chainStep(w, SIM_DT, new Map([[blue.id, cmd({ driveY: blueStick })], [red.id, cmd({ driveY: redStick })]]));
+      }
+      return `${w.match.fouls.red.major}/${w.match.fouls.blue.major}`;
+    };
+    const both = (patch?: number): string =>
+      [g06(8.7, -8.7, 0, 0, patch), g06(30, -3, -0.5, 0, patch), g06(50, 18, -1, 0, patch), g06(30, -3, 0, 1, patch)].join(' ');
+    check('chain penalty G06: both at home, or an idle robot on the line rammed, costs that robot nothing; parked in their half or driving at them does', both() === '0/0 0/1 1/0 1/0' && both(29) !== both(), `${both()}, before 30: ${both(29)}`);
+  }
+  // G06 (`SIM_PATCH` 30): a contact is one while it lasts, and momentum and spin count as going for a robot
+  {
+    const run = (blueX: number, redX: number, red: (t: number, gap: number) => [number, number], seconds: number, hold = false): number => {
+      const w = createChainWorld('match', 20, [chainSetup(0, 'blue'), chainSetup(1, 'red')]);
+      w.match.phase = 'auto';
+      w.match.phaseTimeLeft = 28;
+      w.balls.length = 0;
+      const [b, r] = w.robots;
+      for (const q of w.robots) { q.fieldCentric = false; q.heading = 0; q.vel = { x: 0, y: 0 }; }
+      b.pos = { x: blueX, y: 45 };
+      r.pos = { x: redX, y: 45 };
+      for (let i = 0; i < seconds * 60; i++) {
+        if (hold) { b.pos = { x: blueX, y: 45 }; b.vel = { x: 0, y: 0 }; b.heading = b.angVel = 0; }
+        const [drive, rotate] = red(i / 60, b.pos.x - r.pos.x);
+        chainStep(w, SIM_DT, new Map([[r.id, cmd({ driveY: drive, rotate })]]));
+      }
+      return w.match.fouls.blue.major === 0 ? w.match.fouls.red.major : -1;
+    };
+    const stop = run(11, -7, (t) => [t % 2 < 0.5 ? 0.5 : 0, 0], 5.9, true);
+    check('chain penalty G06: driving at a robot again and again without ever leaving it is billed no faster than every 3 s', stop === 2, String(stop));
+    const coast = [21, 22.5, 24].map((g) => { let go = false; return run(12, -40, (_t, gap) => ((go ||= gap < g), [go ? 0 : 1, 0]), 4); });
+    check('chain penalty G06: letting go of the stick just before the hit does not make it free', coast.every((n) => n === 1), coast.join(' '));
+    const spin = run(13, -7, () => [0, 1], 2);
+    check('chain penalty G06: nor does spinning into a robot that is at home', spin === 1, String(spin));
+  }
   // foul points fold into the CR alliance TOTAL (particles + endgame + fouls)
   {
     const w = createChainWorld('match', 24, [chainSetup(0, 'blue'), chainSetup(1, 'red')]);
@@ -26958,8 +27724,8 @@ const dumperSetup = (): RobotSetup => {
     w.match.phaseTimeLeft = 20;
     const blue = w.robots[0]; const red = w.robots[1];
     blue.heading = 0; blue.pos = { x: 45, y: 0 }; blue.vel = { x: 0, y: 0 };
-    red.heading = 0; red.pos = { x: 30, y: 0 }; red.vel = { x: 0, y: 0 };
-    chainStep(w, SIM_DT, new Map());
+    red.heading = 0; red.pos = { x: 30, y: 0 }; red.vel = { x: 0, y: 0 }; red.fieldCentric = false;
+    chainStep(w, SIM_DT, new Map([[red.id, cmd({ driveY: 1 })]]));
     check('chain penalty: foul points fold into the alliance total', w.match.scores.blue.total === PTS_FOUL_MAJOR);
   }
 
@@ -27472,6 +28238,43 @@ const dumperSetup = (): RobotSetup => {
     nested?.kind === 'foul' ? nested.rule : String(nested),
   );
 
+  // THE ROBOT'S NAME, last in the bracket: it may hold brackets and the separator itself, and a line without one
+  // (an older server's) still reads
+  for (const who of ['#4239', 'Robot (v2)', 'A · B (G408)']) {
+    const by = [
+      parsePenaltyEvent(foulEventText('major', 'blue', 20, 'G408 over-possession (continuing)', who)),
+      parsePenaltyEvent(warningEventText('red', 'G408 over-possession (continuing)', who)),
+      parsePenaltyEvent(cardEventText('yellow', 'red', who, 'G408 over-possession (continuing)')),
+    ];
+    check(`penalty line: a foul, a warning and a card by "${who}" read back with its name and the rule`,
+      by.every((l) => l?.who === who && l.rule === 'G408 over-possession (continuing)'), JSON.stringify(by));
+  }
+  {
+    const old = parsePenaltyEvent('MAJOR FOUL - BLUE +20 (G421 PINNING an opponent for more than 3 s)');
+    check('penalty line: an older server’s foul, with no name, reads as it did', old?.kind === 'foul' && old.who === undefined && old.rule === 'G421 PINNING an opponent for more than 3 s', JSON.stringify(old));
+    // the pattern a client from before the names reads with
+    const text = foulEventText('major', 'blue', 20, 'G421 PINNING an opponent for more than 3 s', 'Robot (v2)');
+    const rule = /^(MINOR|MAJOR) FOUL - (RED|BLUE) \+(\d+) \((.*)\)$/.exec(text)?.[4] ?? '';
+    check('penalty line: an older client still reads the rule of a foul that names its robot', ruleCode(rule) === 'G421' && rule.startsWith('G421 PINNING'), text);
+  }
+
+  {
+    // a name is typed by a player: what breaks the line or turns its text round is taken out, and nothing else is
+    const nasty = cardSubject({ name: 'Bad\nBot\r\u2028\u202e\u2066\u0007 9' }, 0);
+    const back = parsePenaltyEvent(foulEventText('major', 'blue', 20, 'G421 PINNING', nasty));
+    check('penalty line: a robot name with a line break or a direction override in it still reads back, without them', nasty === 'BadBot 9' && back?.kind === 'foul' && back.who === nasty, JSON.stringify([nasty, back]));
+    const fine = ['👩‍🚀 Zoë', 'روبوت', 'רובוט', 'ロボット', 'Ünïcødé é', '🏴‍☠️ v2'];
+    check('penalty line: ...and emoji, Arabic, Hebrew, Japanese and accents are left alone', fine.every((name) => cardSubject({ name }, 0) === name), fine.map((name) => cardSubject({ name }, 0)).join(' '));
+    check('penalty line: ...and a name with nothing else in it is the seat', cardSubject({ name: '\n\u202e' }, 3) === 'robot 3');
+    const carded = (patch: number): string => {
+      const w = createWorld('match', 3, [setup(0, 'red', { name: 'Bad\nBot', teamNumber: 0 }, 0)]);
+      w.simPatch = patch;
+      awardCard(w, w.robots[0], 'G408 excessive control');
+      return w.events[w.events.length - 1];
+    };
+    check('penalty line: a card says the same, and one from before SIM_PATCH 30 as it did', carded(30).includes('RED BadBot (') && carded(29).includes('RED Bad\nBot ('), JSON.stringify([carded(30), carded(29)]));
+  }
+
   const card = parsePenaltyEvent(cardEventText('yellow', 'red', '#4239', 'G408 excessive control'));
   check(
     'penalty line: a CARD reads back with its colour, its team and its rule',
@@ -27534,13 +28337,13 @@ const dumperSetup = (): RobotSetup => {
   const bbPenSrc = readFileSync('src/games/biobuzz/penalties.ts', 'utf8');
   check(
     'penalty line: the shared emitter formats through penaltyLog, not a local template',
-    scoringSrc.includes('foulEventText(severity, victim, pts, rule)') &&
+    scoringSrc.includes('foulEventText(severity, victim, pts, rule, ') &&
       scoringSrc.includes('cardEventText(colour, robot.alliance, who, rule)'),
   );
   check(
     "penalty line: BIOBUZZ's own tariff emitter formats through penaltyLog too",
-    bbPenSrc.includes('foulEventText(severity, victim, pts, rule)') &&
-      bbPenSrc.includes('warningEventText(offender, rule)'),
+    bbPenSrc.includes('foulEventText(severity, victim, pts, rule, who)') &&
+      bbPenSrc.includes('warningEventText(offender, rule, who)'),
   );
 }
 
@@ -27759,6 +28562,128 @@ const dumperSetup = (): RobotSetup => {
   );
 }
 
+/* ---- the results screen and the list of practice runs agree (`net/practiceRuns.ts`, `Results.tsx`) ---- */
+{
+  const store = new Map<string, string>();
+  const g = globalThis as { localStorage?: unknown };
+  const had = 'localStorage' in g;
+  const prev = g.localStorage;
+  g.localStorage = {
+    getItem: (k: string): string | null => store.get(k) ?? null,
+    setItem: (k: string, v: string): void => void store.set(k, v),
+    removeItem: (k: string): void => void store.delete(k),
+  };
+  try {
+    const FULL = 170 * 60; // the countdown, the match and a little of the field settling
+    const seat = (id: number, alliance: 'red' | 'blue', passive = false) => ({ id, alliance, passive, spec: DEFAULT_SPEC, assists: DEFAULT_ASSISTS, startIndex: 0 });
+    const run = (ticks: number, seats = [seat(0, 'red')], over = {}): Replay => ({ format: 2, balanceVersion: 1, sim: 1, game: 'decode', mode: 'match', seed: 1, setups: seats, ticks, tracks: {}, ...over }) as unknown as Replay;
+    const scored = (red: number, fouled: number, blue = 0): ReplayResult => ({ score: { red, blue: blue + fouled }, foulPoints: { red: 0, blue: fouled }, hash: 0, ticks: 0 }) as unknown as ReplayResult;
+
+    const gaveUp = run(6 * 60);
+    savePracticeRun(gaveUp, scored(9, 0));
+    check('practice best: an abandoned run is no best and has nothing to beat', practiceBestBefore(gaveUp) === null && !store.has(PRACTICE_BEST_KEY) && !firstPracticeRun());
+    const one = run(FULL);
+    const kept = savePracticeRun(one, scored(54, 100));
+    check('practice score: 54 earned and 100 fouled is 0 in the list', kept?.score === 0 && listPracticeRuns().some((m) => m.id === kept.id && m.score === 0));
+    check('practice best: the first completed run after an abandoned one beats nothing, and is the first', practiceBestBefore(one) === null && firstPracticeRun());
+    check('practice best: ...and its mark is the same net number', Object.values(JSON.parse(store.get(PRACTICE_BEST_KEY)!) as Record<string, number>).join() === '0');
+    const two = run(FULL);
+    savePracticeRun(two, scored(144, 20));
+    check('practice best: the next completed run is measured against it', practiceBestBefore(two) === 0 && !firstPracticeRun());
+    const auto = run(37 * 60, [seat(0, 'red')], { runLength: 'auto' });
+    savePracticeRun(auto, scored(12, 0));
+    const auto2 = run(37 * 60, [seat(0, 'red')], { runLength: 'auto' });
+    savePracticeRun(auto2, scored(15, 0));
+    check('practice best: an auto-only run played out is a completed one', practiceBestBefore(auto2) === 12);
+    check('practice score: against bots the list keeps the total the screen shows', savePracticeRun(run(FULL, [seat(0, 'red'), seat(1, 'blue')]), scored(54, 100, 30))?.score === 54);
+    check('practice score: ...and a practice dummy is nobody', savePracticeRun(run(FULL, [seat(0, 'red'), seat(1, 'blue', true)]), scored(54, 20))?.score === 34);
+  } finally {
+    if (had) g.localStorage = prev;
+    else delete g.localStorage;
+  }
+  const res = readFileSync('src/ui/Results.tsx', 'utf8');
+  check('results: with nobody opposing the headline, the best and the announcement are the net score',
+    res.includes('const finals = single ? [netScore]') && res.includes('const beaten = final && before !== null && netScore > before;') &&
+    res.includes("sections.push(['PENALTIES', [[committed || 'Penalties', [0 - penaltyPts]]]]);"));
+  check('results: ...of the run that was kept, so the screen and the list cannot differ', res.includes('const saved = (matchResult ?? practiceRun)?.result ?? null;'));
+  check('results: a driver is named, the robot beside them', res.includes("name: d?.name || s.spec.name || `Driver ${s.id}`") && res.includes("[p.robot, p.teamNumber].filter(Boolean).join(' · ')") && res.includes('{(p.robot || !!p.teamNumber) && <span'));
+  const list = readFileSync('src/ui/PracticeReplays.tsx', 'utf8');
+  check('practice list: Physics, View and the 3D note are only for a game with a 3D field',
+    list.includes("{has3d && 'Only 3D-physics runs are comparable with ranked play.'}") && list.includes('{has3d && <th>Physics</th>}') && list.includes('{has3d && <th>View</th>}') &&
+    !!moduleFor('biobuzz').scene && !moduleFor('decode').scene && !moduleFor('chain').scene);
+  const now = Date.UTC(2026, 11, 29, 20);
+  check('practice list: a run of the last 7 days says its time, an older one its day', fmtRecent(now - 86_400_000, now) === fmtDayTime(now - 86_400_000) && fmtRecent(now - 8 * 86_400_000, now) === fmtDay(now - 8 * 86_400_000));
+
+  // WHAT EACH FOUL WAS: one line per side and rule, from the sims' own lines, in the toasts' words
+  const w = createWorld('match', 0x9005, [{ id: 0, alliance: 'red', spec: DEFAULT_SPEC, assists: { ...DEFAULT_ASSISTS }, startIndex: 0 }]);
+  const calls: { tick: number; line: PenaltyLine }[] = [];
+  const take = (tick: number): void => {
+    for (const t of w.events.splice(0)) {
+      const line = parsePenaltyEvent(t);
+      if (line) calls.push({ tick, line });
+    }
+  };
+  awardFoul(w, 'red', 'minor', 'G408 over-possession');
+  take(300);
+  awardFoul(w, 'red', 'minor', 'G408 over-possession (continuing)');
+  awardFoul(w, 'red', 'major', 'G417 touching an opponent gate');
+  awardFoul(w, 'blue', 'minor', 'G408 over-possession');
+  awardCard(w, w.robots[0], 'G408 excessive control');
+  take(480);
+  const said = foulTally(calls).map((t) => `${t.offender} ${t.act} ${t.count} ${t.points} ${t.tick}`);
+  check('foul list: DECODE groups by side and rule, counts, adds the points and keeps the first tick',
+    said.join('|') === 'red G408 over-possession 2 10 300|red G417 touching an opponent gate 1 15 480|blue G408 over-possession 1 5 480', said.join('|'));
+  calls.length = 0;
+  bbAwardFoul(w, 'red', 'warning', 'G407 CONTROL of 5+ elements');
+  bbAwardFoul(w, 'red', 'major', 'G421 PINNING an opponent for more than 3 s');
+  bbAwardFoul(w, 'red', 'major', 'G421 PINNING an opponent for more than 3 s');
+  take(60);
+  const bb = foulTally(calls);
+  const toast = new ToastFeed();
+  toast.push(foulEventText('major', 'blue', 20, 'G421 PINNING an opponent for more than 3 s'), 'red', 0);
+  check('foul list: BIOBUZZ too, a warning is no foul, and the reason is the toast’s own',
+    bb.length === 1 && bb[0].count === 2 && bb[0].points === 40 && toast.shown(0)[0].text.includes(bb[0].act.toUpperCase()), JSON.stringify(bb));
+  calls.length = 0;
+  const g402 = ['G402 crossing into the opponent’s half in AUTO', 'G402 taking a SCORING ELEMENT from the opponent’s half in AUTO'];
+  for (const r of g402) bbAwardFoul(w, 'red', 'major', r);
+  take(70);
+  const acts = foulTally(calls);
+  const two = new ToastFeed();
+  for (const r of g402) two.push(foulEventText('major', 'blue', 20, r), 'red', 0);
+  check('foul list: two acts under one rule are two lines, and neither counts as the other in the toast',
+    acts.map((t) => `${t.act} ${t.count}`).join('|') === 'G402 crossing in AUTO 1|G402 taking from the other half 1' && !two.shown(0)[0].text.includes('×'), `${JSON.stringify(acts)} ${two.shown(0)[0].text}`);
+}
+
+/* ---- a page that did not load says so and can be asked again (`ui/LoadFailed.tsx`) ---- */
+{
+  const { createElement } = await import('react');
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const { LoadFailed } = await import('../src/ui/LoadFailed');
+  const html = renderToStaticMarkup(createElement(LoadFailed, { what: 'the changes', onRetry: () => {} }));
+  check('load failed: it names what, what to do, and has the button', /role="alert"/.test(html) && html.includes('Couldn’t load the changes') && html.includes('Check your connection and try again.') && />\s*Try again\s*</.test(html));
+  const { showFailed } = await import('../src/ui/LoadFailed');
+  check('load failed: rows already on screen stay when a later load fails, and an empty list never stands for a failure',
+    !showFailed(true, [1]) && showFailed(true, []) && showFailed(true, null) && !showFailed(false, []) &&
+      ['RoomBrowser', 'WatchLive', 'CompList'].every((f) => readFileSync(`src/ui/${f}.tsx`, 'utf8').includes('showFailed(')));
+  // the replay viewer's own block goes with the replay rework
+  const own = readdirSync('src/ui').filter((f) => f.endsWith('.tsx') && f !== 'ReplayView.tsx' && f !== 'LoadFailed.tsx' && /className="big">\s*Couldn’t (load|reach)/.test(readFileSync(`src/ui/${f}`, 'utf8')));
+  check('load failed: no page writes its own', own.length === 0, own.join(', '));
+  const told = readdirSync('src/ui').filter((f) => f.endsWith('.tsx') && f !== 'ReplayView.tsx' && /(Check your connection[^.<]*|Couldn’t load[^<]*)(reload the page|reopen this page)/i.test(readFileSync(`src/ui/${f}`, 'utf8')));
+  check('load failed: nothing tells a saved phone app to reload', told.length === 0, told.join(', '));
+  // `api.ts` cannot be imported here (`import.meta.env`)
+  const api = readFileSync('src/net/api.ts', 'utf8');
+  const load = api.slice(api.indexOf('export async function loadAnnouncements'), api.indexOf('export async function fetchAnnouncements'));
+  check('changes: a load that failed is an error to the page, and only the start-up notice is quiet about it',
+    load.includes('if (!res.ok) throw') && !/catch|return \[\]/.test(load) && api.includes('loadAnnouncements(limit).catch(() => [])') &&
+    readFileSync('src/ui/Changelog.tsx', 'utf8').includes('loadAnnouncements(100)'));
+  const at = (f: string, first: string, then: string): boolean => {
+    const s = readFileSync(`src/ui/${f}`, 'utf8');
+    return s.includes(first) && s.indexOf(first) < s.indexOf(then);
+  };
+  check('an empty list is not claimed when the load failed: Changes, Practice replays, LAN matches',
+    at('Changelog.tsx', 'failed ? (', 'Nothing published yet') && at('PracticeReplays.tsx', 'rows.length === 0 && failed ? (', 'No practice runs yet') && at('LanReplays.tsx', 'signedIn && failed ? (', 'No LAN matches'));
+}
+
 /* ---- the event log under a foul storm (`src/toastFeed.ts`) ------------------ */
 {
   const w = createWorld('match', 0x9004, [
@@ -27784,22 +28709,139 @@ const dumperSetup = (): RobotSetup => {
     shown.length === 3 && !!shown[0].foul && !shown[1].foul && shown[1].text === 'LEAVE +3' && shown[2].text === 'GATE OPEN',
     JSON.stringify(shown.map((t) => t.text)),
   );
-  check('foul log: own fouls win, repeats of one rule count up with their points', shown[0].text === 'YOUR FOUL G408 ×3 · +15 BLUE', shown[0].text);
-  check('foul log: a screen reader hears no count, so a repeat is not announced', shown[0].foul!.said === 'your minor foul, G408, 5 points to blue', shown[0].foul!.said);
+  check('foul log: own fouls win, repeats of one rule count up with their points', shown[0].text === 'YOUR FOUL G408 OVER-POSSESSION ×3 · +15 BLUE', shown[0].text);
+  check('foul log: a screen reader hears no count, so a repeat is not announced', shown[0].foul!.said === 'your minor foul, G408 over-possession, 5 points to blue', shown[0].foul!.said);
   f.push(card, 'red', 1100);
-  check('foul log: your card takes the line from your foul', f.shown(1100)[0].text === 'YELLOW CARD · YOU · G408', f.shown(1100)[0].text);
+  check('foul log: your card takes the line from your foul', f.shown(1100)[0].text === 'YELLOW CARD · YOU · G408 EXCESSIVE CONTROL', f.shown(1100)[0].text);
   const other = new ToastFeed();
   for (const e of theirs) other.push(e, 'red', 0);
-  check('foul log: somebody else’s says whose, and who gets the points', other.shown(0)[0].text === 'BLUE MAJOR G421 · +20 YOU', other.shown(0)[0].text);
+  check('foul log: somebody else’s says whose, and who gets the points', other.shown(0)[0].text === 'BLUE MAJOR G421 PINNING · +20 YOU', other.shown(0)[0].text);
   const spec = new ToastFeed();
   spec.push(decode[0], null, 0);
-  check('foul log: a spectator has no "you"', spec.shown(0)[0].text === 'RED FOUL G408 · +5 BLUE', spec.shown(0)[0].text);
+  check('foul log: a spectator has no "you"', spec.shown(0)[0].text === 'RED FOUL G408 OVER-POSSESSION · +5 BLUE', spec.shown(0)[0].text);
   spec.push(decode[0], null, 3000);
-  check('foul log: a charge repeating every 3 s stays one line', spec.shown(3100)[0]?.text === 'RED FOUL G408 ×2 · +10 BLUE');
+  check('foul log: a charge repeating every 3 s stays one line', spec.shown(3100)[0]?.text === 'RED FOUL G408 OVER-POSSESSION ×2 · +10 BLUE');
+  {
+    const said = (texts: string[], self?: string): string => {
+      const g = new ToastFeed();
+      for (const t of texts) g.push(t, 'red', 0, self);
+      return g.shown(0)[0].text;
+    };
+    const warning = warningEventText('red', 'G407 CONTROL of 5+ elements', '#4239');
+    const theirPin = foulEventText('major', 'red', 20, 'G421 PINNING an opponent for more than 3 s', 'Robot (v2)');
+    const ourPin = foulEventText('major', 'blue', 20, 'G421 PINNING an opponent for more than 3 s', '#4239');
+    const top = said([theirPin, warning], '#4239');
+    check('foul log: the opponent’s +20 shows over your own warning, and names the robot', top === 'BLUE Robot (v2) MAJOR G421 PINNING · +20 YOU', top);
+    check('foul log: your own foul first among fouls, and yours needs no name', said([ourPin, theirPin], '#4239') === 'YOUR MAJOR G421 PINNING · +20 BLUE', said([ourPin, theirPin], '#4239'));
+    check('foul log: a partner’s foul and card name the partner, not you',
+      said([ourPin], '#7') === '#4239 MAJOR G421 PINNING · +20 BLUE' && said([card], '#7') === 'YELLOW CARD · #4239 · G408 EXCESSIVE CONTROL' && said([card], '#4239') === 'YELLOW CARD · YOU · G408 EXCESSIVE CONTROL',
+      `${said([ourPin], '#7')} | ${said([card], '#7')} | ${said([card], '#4239')}`);
+    const partners = [ourPin, foulEventText('major', 'blue', 20, 'G421 PINNING an opponent for more than 3 s', '#7')];
+    {
+      // two partners with one name and no number: a foul line cannot say which, so it is yours; a card is whoever holds it
+      const w = createWorld('match', 3, [0, 1, 2].map((id) => setup(id, 'red', { name: id < 2 ? 'Twin' : 'Other', teamNumber: 0 }, id & 1)));
+      const foul = foulEventText('major', 'blue', 20, 'G421 PINNING an opponent for more than 3 s', 'Twin');
+      const twin = cardEventText('yellow', 'red', 'Twin', 'G408 excessive control');
+      w.penalties.carded[1] = 'yellow';
+      const seen = [0, 1, 2].map((id) => [foul, twin].map((e) => said([e], selfIn(e, w, id))).join(' / '));
+      check('foul log: two partners with the same name: the foul reads as yours, the card only for the one that has it',
+        seen[0] === 'YOUR MAJOR G421 PINNING · +20 BLUE / YELLOW CARD · Twin · G408 EXCESSIVE CONTROL' && seen[1] === 'YOUR MAJOR G421 PINNING · +20 BLUE / YELLOW CARD · YOU · G408 EXCESSIVE CONTROL' && seen[2].startsWith('Twin MAJOR'), seen.join(' | '));
+    }
+    check('foul log: two robots’ fouls are not counted as one robot’s', !said(partners, '#4239').includes('×'), said(partners, '#4239'));
+  }
   spec.push('GATE OPEN', null, 3000);
   check(
     'foul log: lines age out, sanctions later than the rest',
     spec.shown(3000 + TOAST_MS).length === 1 && spec.shown(3000 + FOUL_TOAST_MS).length === 0,
+  );
+}
+
+/* ---- the live PIN line (BIOBUZZ G421): which side of it you are on, and what it costs ---- */
+{
+  const { createElement } = await import('react');
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const { BiobuzzPinnedNotice } = await import('../src/games/biobuzz/HudSlots');
+  const { biobuzzHud } = await import('../src/games/biobuzz/hudRobot');
+  const { createBiobuzzWorld } = await import('../src/games/biobuzz/spawn');
+  const w = createWorld('match', 0x9006, [0, 1, 2, 3].map((id) => ({
+    id, alliance: id % 2 ? 'blue' as const : 'red' as const, spec: coerceSpec({ ...DEFAULT_SPEC }, DEFAULT_SPEC, 'decode'), assists: { ...DEFAULT_ASSISTS }, startIndex: id >> 1,
+  })));
+  const pin = (s: number): World['penalties']['pins'][string] => ({ seconds: s, billed: 0, at: w.time }) as World['penalties']['pins'][string];
+  const line = (id: number, spectator = false): string => {
+    const bb = createBiobuzzWorld('match', 1, []);
+    bb.robots = w.robots;
+    bb.penalties = w.penalties;
+    bb.time = w.time;
+    const hud = { alliance: w.robots[id].alliance, spectator, gameHud: biobuzzHud(bb, id) } as unknown as HudSnapshot;
+    return renderToStaticMarkup(createElement(BiobuzzPinnedNotice, { hud })).replace(/<[^>]*>/g, '');
+  };
+  w.penalties.pins = { '0-1': pin(1.6) };
+  const said = [0, 1, 2, 3].map((id) => line(id));
+  check('PIN line: the pinner is told to let go, the one held what it gets, and each partner that it is the partner',
+    said.join(' | ') === 'LET GO · 20 AGAINST YOU IN 1.4 S | PINNED · +20 IN 1.4 S | PARTNER PINNING · 20 IN 1.4 S | PARTNER PINNED · +20 IN 1.4 S', said.join(' | '));
+  check('PIN line: a spectator is told whose pin it is', line(0, true) === 'RED PINNING · +20 BLUE IN 1.4 S', line(0, true));
+  w.penalties.pins = { '0-1': pin(1.6), '3-2': pin(2.5) };
+  check('PIN line: of two pins a driver sees its own', line(0) === 'LET GO · 20 AGAINST YOU IN 1.4 S', line(0));
+}
+
+/* ---- the results name the cards, yellow as well as red ---- */
+{
+  const { cardsLine } = await import('../src/ui/revealPlan');
+  const w = createWorld('match', 0x9007, [0, 1].map((id) => (
+    { id, alliance: 'red' as const, spec: coerceSpec({ ...DEFAULT_SPEC }, DEFAULT_SPEC, 'decode'), assists: { ...DEFAULT_ASSISTS }, startIndex: id }
+  )));
+  const line = (a: 'red' | 'blue'): string => cardsLine(!!w.match.scores[a].voided, w.match.cards?.[a].yellow);
+  const none = line('red');
+  awardCard(w, w.robots[0], 'G408 excessive control');
+  const yellow = `${line('red')}/${line('blue')}`;
+  awardCard(w, w.robots[1], 'G408 excessive control');
+  const two = line('red');
+  awardCard(w, w.robots[1], 'G408 excessive control');
+  check('results: a yellow card is on its alliance’s panel, beside a red one', none === '' && yellow === 'Yellow card/' && two === '2 yellow cards' && line('red') === 'Red card · Yellow card', `${yellow} | ${two} | ${line('red')}`);
+  check('results: the panel draws that line from the match’s own count', readFileSync('src/ui/Results.tsx', 'utf8').includes('cardsLine(carded[i], hud.cardCounts?.[a].yellow)') && readFileSync('src/game.ts', 'utf8').includes('cardCounts: w.match.cards'));
+}
+
+/* ---- LET ONE GO: the line a driver gets before an over-possession is called ---- */
+{
+  const w = createWorld('match', 0x9005, [0, 1].map((id) => (
+    { id, alliance: 'red' as const, spec: coerceSpec({ ...DEFAULT_SPEC }, DEFAULT_SPEC, 'decode'), assists: { ...DEFAULT_ASSISTS }, startIndex: id }
+  )));
+  const line = (n: number, t: number, at = w): string | null => {
+    at.penalties.over = { 0: { t, n } };
+    return overLine(at, 0, simModuleFor('decode').controlLimit);
+  };
+  check('LET ONE GO (DECODE): shown at 4 before the call', line(4, 0) === 'HOLDING 4 · LET ONE GO', String(line(4, 0)));
+  check('LET ONE GO (DECODE): ...and says how many when it is more than one', line(5, 0.9) === 'HOLDING 5 · LET 2 GO', String(line(5, 0.9)));
+  check('LET ONE GO (DECODE): nothing at the limit, called or not', line(3, 0.5) === null && line(3, 1) === null);
+  check('LET ONE GO (DECODE): still there once it is called, because holding on is charged again', line(4, 1) === 'HOLDING 4 · LET ONE GO', String(line(4, 1)));
+  {
+    const s = { line: null as string | null, at: -Infinity };
+    const blink = [heldLine(s, null, 0), heldLine(s, 'x', 100), heldLine(s, null, 180), heldLine(s, null, 100 + OVER_HOLD_MS - 1), heldLine(s, null, 100 + OVER_HOLD_MS)];
+    const long = [heldLine(s, 'y', 2000), heldLine(s, 'y', 4000), heldLine(s, null, 4100)];
+    check('LET ONE GO: a line up for 0.08 s stays readable for OVER_HOLD_MS, and a long one goes at once', JSON.stringify([blink, long]) === '[[null,"x","x","x",null],["y","y",null]]', JSON.stringify([blink, long]));
+  }
+  check('LET ONE GO: never for a partner', line(4, 0) !== null && overLine(w, 1, 3) === null);
+  check('LET ONE GO: a game with no such limit never shows it', simModuleFor('chain').controlLimit === undefined && overLine(w, 0, undefined) === null);
+
+  // online: the snapshot carries it whole, and an older server's has none
+  const wire = (x: World): World => unslimWorld(JSON.parse(JSON.stringify(slimWorld(x))), x.balls, () => DEFAULT_SPEC);
+  const online = overLine(wire(w), 0, 3);
+  delete w.penalties.over;
+  check('LET ONE GO: reaches an online client, and an older server without it shows nothing', online === 'HOLDING 4 · LET ONE GO' && overLine(wire(w), 0, 3) === null, String(online));
+
+  const { createElement } = await import('react');
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const { EventLog } = await import('../src/ui/EventLog');
+  const log = (over: string | null): string =>
+    renderToStaticMarkup(createElement(EventLog, { hud: { overLine: over, toasts: [], phase: 'teleop' } as unknown as HudSnapshot, show: false }));
+  check(
+    'LET ONE GO: a pinned line in the event log, there with in-match messages off, and gone after',
+    log('HOLDING 4 · LET ONE GO').includes('<div class="eventlog-line eventlog-pinned eventlog-over">HOLDING 4 · LET ONE GO</div>') && !log(null).includes('eventlog-line'),
+    log('HOLDING 4 · LET ONE GO'),
+  );
+  check(
+    'LET ONE GO: the HUD asks for the local robot, and never while watching',
+    readFileSync('src/game.ts', 'utf8').includes('overLine: heldLine(this.overHeld, this.spectator ? null : overLine(w, this.localRobotId, mod.controlLimit), '),
   );
 }
 
@@ -30670,7 +31712,10 @@ const dumperSetup = (): RobotSetup => {
     // DECODE: every read is `cmd.intake || r.autoIntake` / `cmd.fire || r.autoFire`, so two
     // worlds that differ only in the held buttons must never diverge, through a collect AND a shot
     const decode = (held: boolean): { json: string; scored: number } => {
-      const w = mkWorld('free', 'blue', 5);
+      // a MATCH: in free drive the fire button also shoots from outside the launch zone
+      const w = mkWorld('match', 'blue', 5);
+      w.match.phase = 'teleop';
+      w.match.phaseTimeLeft = 100;
       const r = w.robots[0];
       r.hopper = [];
       w.balls = w.balls.filter((b) => b.state.kind !== 'held');
@@ -30689,6 +31734,12 @@ const dumperSetup = (): RobotSetup => {
       '⚠️ touch: under auto intake + auto fire, holding INTAKE and SHOOT changes nothing in DECODE',
       off.json === decode(true).json && off.scored >= 1,
       `scored=${off.scored}`,
+    );
+    const hudIn = (mode: string, game = 'decode'): HudSnapshot =>
+      ({ mode, game, autoIntake: true, autoFire: true, fieldCentric: false, aimAssist: true }) as unknown as HudSnapshot;
+    check(
+      'touch: in DECODE free drive SHOOT stays under auto fire, because it shoots where auto fire will not',
+      !touchBuildOf(hudIn('free'), DEFAULT_SPEC).autoFire && touchBuildOf(hudIn('match'), DEFAULT_SPEC).autoFire && touchBuildOf(hudIn('free', 'chain'), DEFAULT_SPEC).autoFire,
     );
     // CHAIN REACTION: the same for intake and a TURRET's fire — but NOT for a drum or dumper with
     // aim assist on, whose held button turns the chassis onto the goal (`chainAimAssist`). That
@@ -33374,7 +34425,7 @@ check('server: a socket has a limit on what is queued for it',
   );
   check(
     'game view: Escape leaves through the live onExit, not the mount-time copy',
-    /if \(e\.key === 'Escape' && !e\.defaultPrevented && !e\.repeat\) exitRef\.current\(\);/.test(gv) && !/e\.key === 'Escape'[^\n]*\bonExit\(\);/.test(gv),
+    /if \(e\.defaultPrevented \|\| e\.repeat\) return;\n\s+if \(e\.key === 'Escape'\) menuKey\.current\(\);/.test(gv) && !/e\.key === 'Escape'[^\n]*\bonExit\(\);/.test(gv),
     'and never on a press a popup over the match has taken, or a held key',
   );
   for (const [file, gameExpr] of [
@@ -35165,17 +36216,29 @@ function impWorld(g: GameId | 'bb3d', patches: Partial<RobotSpec>[], seed = 4242
 // the Box Tube stand whole on the deck (`src/games/biobuzz/deck.ts`), and that rule has no gate. DECODE's and Chain
 // Reaction's did not move. Again 2026-12-27 for `SIM_PATCH` 22, no gate either: the lip, the two-size head and the folded start.
 const IMP_STANDARD_PINS: Record<string, string> = {
-  'decode auto': 'rr=2293 1318016677:716370217 122560760:3618211797 910756242:3042618166',
-  'decode teleop': 'rr=2385 2830526011:2226150112 1035015855:1004815490 2338123926:2164772925',
-  'chain auto': 'rr=1281 2431124453:1990244503 2262003531:670134973 4134157598:4089625147',
+  'decode auto': 'rr=2293 1318016677:2610118131 122560760:3521275839 910756242:2950442094',
+  // 'decode teleop' again for `SIM_PATCH` 30: the human player works on past an opponent or a parked robot, so only the
+  // whole-world half moved. It was rr=2385 2830526011:2226150112 1035015855:3293234461 2338123926:2858982848
+  'decode teleop': 'rr=2385 2830526011:3533002630 1035015855:2094660219 2338123926:1295118794',
+  'chain auto': 'rr=1281 628177756:3148586075 3199641062:1566542998 4259352690:3149822245',
   'chain teleop': 'rr=1281 2256841879:3095239556 3284001669:73183289 1872871630:404922659',
-  'biobuzz auto': 'rr=1006 1482377169:2970771754 2857890833:512601212 728375077:4114071913',
-  'biobuzz teleop': 'rr=1006 2220075045:3375635144 13643033:203494517 2982694781:3095494478',
+  'biobuzz auto': 'rr=1006 1482377169:1034936550 2857890833:804748867 1072979393:2783786321',
+  'biobuzz teleop': 'rr=1006 2220075045:3375635144 13643033:203494517 2982694781:130033083',
   // (2026-12-28, `SIM_PATCH` 24, no gate: the four fit 18 in with their intakes out, so those are bolted on and this is the
   // held-down run below. With every intake folding again they are the pins they had: rr=654 999621431:3888180145
   // 874346964:3491993173 and rr=654 2720916475:1466837957 3579239176:3383068796. The 2D rows did not move)
-  'bb3d auto': 'rr=621 4157164654:1604096379 3330888389:523048745',
+  'bb3d auto': 'rr=621 1091693818:2071340279 2593190513:2118020369',
   'bb3d teleop': 'rr=621 3911265362:3120265146 757216137:4208775122',
+};
+// Six rows re-pinned 2026-12-30 for `SIM_PATCH` 30 (when a foul is called, and the robot in its line): robots and artifacts
+// step as they did. A world stepped under patch 29 lands here.
+const IMP_STANDARD_PINS_PATCH29: Record<string, string> = {
+  'decode auto': 'rr=2293 1318016677:716370217 122560760:3618211797 910756242:3042618166',
+  'decode teleop': 'rr=2385 2830526011:2226150112 1035015855:1004815490 2338123926:2164772925',
+  'chain auto': 'rr=1281 2431124453:1990244503 2262003531:670134973 4134157598:4089625147',
+  'biobuzz auto': 'rr=1006 1482377169:2970771754 2857890833:512601212 728375077:4114071913',
+  'biobuzz teleop': 'rr=1006 2220075045:3375635144 13643033:203494517 2982694781:3095494478',
+  'bb3d auto': 'rr=621 4157164654:1604096379 3330888389:523048745',
 };
 // The bb3d rows re-pinned 2026-12-26 for `SIM_PATCH` 20: robots start with the intake folded and lift it on a full
 // hopper, so they meet each other 3 in later. It has no gate; with the intakes held down they land here.
@@ -35254,6 +36317,11 @@ function impStandardCheck(g: GameId | 'bb3d'): void {
     const key = `${g} ${phase}`;
     const got = impStandardRun(g, phase);
     check(`imported robots: STANDARD robots step byte-identically — ${key} (worldHash + whole-world JSON, ${g === 'bb3d' ? 600 : 900} ticks)`, got === IMP_STANDARD_PINS[key], got);
+    const before29 = IMP_STANDARD_PINS_PATCH29[key];
+    if (before29) {
+      const old = impStandardRun(g, phase, 29);
+      check(`imported robots: ...and under SIM_PATCH 29 the same scene steps to the pin it had before patch 30 — ${key}`, old === before29, old);
+    }
     const before19 = IMP_STANDARD_PINS_PATCH19[key];
     if (before19) {
       const old = impStandardRun(g, phase, 19);
@@ -38641,15 +39709,25 @@ function impPlayCheck(g: GameId): void {
 // `SIM_PATCH` 27, no gate: the scene's double turret does not fit 18 in turned, so it starts facing ahead. With that one
 // line taken out (`bbStartsAimed` in `spawn.ts`) every old pin comes back.
 const L2_MECH_PINS: Record<string, string> = {
-  decode: 'held=3611 2049313317:2420555697 2788731338:1198073570 1577943677:3474038497',
+  // `decode` and `biobuzz` re-recorded 2026-12-30 for `SIM_PATCH` 30 (when an over-possession is one): the physics is
+  // unchanged. `biobuzz`'s worldHash halves show it; `decode`'s moved too, because they include the score. The patch-29 runs must still be `L2_MECH_PINS_PATCH29`.
+  // `decode` again for the human player, who no longer waits for an opponent: other artifacts are staged. With that taken out it is
+  // the pin it had, held=3611 2430428444:3700320878 4058774007:1741989022 2817596130:3307393908
+  decode: 'held=3567 1816429412:107170924 3649389231:618981366 3153700567:68293051',
   chain: 'held=2913 280568408:432347152 3067491810:3978456955 2730570165:2501872899',
   // both re-recorded 2026-12-28 for `SIM_PATCH` 23, no gate: 2D starts folded, and the 3D scene's ramp tap in its first
   // four ticks is kept (with that tap taken out, the 3D run is bit-identical to the code before)
-  biobuzz: 'held=1956 71225275:4098734161 4173909831:1812720192 1463030398:1022297216',
+  biobuzz: 'held=1956 71225275:208296142 4173909831:2278548810 1463030398:1566016943',
   // EVERY BIOBUZZ ROW HERE AND IN THE `_PATCHn` TABLES was re-recorded 2026-12-29 for `SIM_PATCH` 29, no gate: the dumper with
   // a ramp and two intakes is shorter, its ramp counting as it falls. With only that size undone, all 16 were the pins they had.
   // re-recorded again for `SIM_PATCH` 24, no gate: the intakes that fit 18 in are bolted on. With every intake folding
   // again it is the pin it had, held=706 3769757327:3120077562 997766378:923694026. The 2D one did not move
+  // ...and 2026-12-30 for `SIM_PATCH` 30, the worldHash halves unchanged
+  bb3d: 'held=869 2572104423:2606419781 362924910:1087432639',
+};
+const L2_MECH_PINS_PATCH29 = {
+  decode: 'held=3611 2049313317:2420555697 2788731338:1198073570 1577943677:3474038497',
+  biobuzz: 'held=1956 71225275:4098734161 4173909831:1812720192 1463030398:1022297216',
   bb3d: 'held=869 2572104423:2606419781 362924910:3390894370',
 };
 // `biobuzz` and `bb3d` re-pinned 2026-12-28 for `SIM_PATCH` 25 (a brief push of an opponent's NECTAR is bulldozing):
@@ -38784,6 +39862,8 @@ function l2MechRun(g: GameId | 'bb3d', ticks: number, patch?: number, seed = 777
 {
   const got = l2MechRun('decode', 900);
   check('imported mechanisms: STANDARD robots step byte-identically through intake/fire/sort — decode (worldHash + whole-world JSON, 900 ticks)', got === L2_MECH_PINS.decode, got);
+  const old29 = l2MechRun('decode', 900, 29);
+  check('imported mechanisms: ...and under SIM_PATCH 29 (a hold that outlived the contact) the decode run lands on the pin it had before patch 30', old29 === L2_MECH_PINS_PATCH29.decode, old29);
 }
 {
   const got = l2MechRun('chain', 900);
@@ -38792,6 +39872,8 @@ function l2MechRun(g: GameId | 'bb3d', ticks: number, patch?: number, seed = 777
 {
   const got = l2MechRun('biobuzz', 900);
   check('imported mechanisms: STANDARD robots step byte-identically through every intake kind/launcher/Box Tube — biobuzz 2D (worldHash + whole-world JSON, 900 ticks)', got === L2_MECH_PINS.biobuzz, got);
+  const old29 = l2MechRun('biobuzz', 900, 29);
+  check('imported mechanisms: ...and under SIM_PATCH 29 (no time to let a fifth go) the biobuzz 2D run lands on the pin it had before patch 30', old29 === L2_MECH_PINS_PATCH29.biobuzz, old29);
   const old24 = l2MechRun('biobuzz', 900, 24);
   check('imported mechanisms: ...and under SIM_PATCH 24 (any push of 0.45 s was CONTROL) the biobuzz 2D run lands on the pin it had before patch 25', old24 === L2_MECH_PINS_PATCH24.biobuzz, old24);
   const old17 = l2MechRun('biobuzz', 900, 17);
@@ -38811,6 +39893,8 @@ function l2MechRun(g: GameId | 'bb3d', ticks: number, patch?: number, seed = 777
   await initPhysics3d();
   const got = l2MechRun('bb3d', 600);
   check('imported mechanisms: STANDARD robots step byte-identically through every intake kind/launcher/Box Tube — biobuzz 3D (worldHash + whole-world JSON, 600 ticks)', got === L2_MECH_PINS.bb3d, got);
+  const old29 = l2MechRun('bb3d', 600, 29);
+  check('imported mechanisms: ...and under SIM_PATCH 29 the biobuzz 3D run lands on the pin it had before patch 30', old29 === L2_MECH_PINS_PATCH29.bb3d, old29);
   const old24 = l2MechRun('bb3d', 600, 24);
   check('imported mechanisms: ...and under SIM_PATCH 24 (any push of 0.45 s was CONTROL) the biobuzz 3D run lands on the pin it had before patch 25', old24 === L2_MECH_PINS_PATCH24.bb3d, old24);
   const old19 = l2MechRun('bb3d', 600, 19);
@@ -39185,9 +40269,10 @@ const IMP_REVIEW_HULLS: Record<string, ImportedRobot> = {
 // ---- Chain Reaction: a beam blocks an import at the hull's extent TOWARD it ----------------
 {
   const LONG = IMP_REVIEW_HULLS.longFront;
-  const run = (patch: Partial<RobotSpec>, heading: number) => {
+  const run = (patch: Partial<RobotSpec>, heading: number, simPatch?: number) => {
     const spec = coerceSpec({ ...DEFAULT_SPEC, ...patch, groundClearance: 0.5, drivetrain: 'tank' }, DEFAULT_SPEC, 'chain');
     const w = createChainWorld('free', 5, [{ id: 0, alliance: 'blue', spec, assists: { fieldCentric: false, aimAssist: false, autoIntake: false, autoFire: false }, startIndex: 0 }]);
+    if (simPatch) w.simPatch = simPatch;
     w.balls.length = 0;
     const r = w.robots[0];
     r.pos = { x: 40, y: -22 };
@@ -39206,7 +40291,8 @@ const IMP_REVIEW_HULLS: Record<string, ImportedRobot> = {
   };
   const rear = run({ imported: LONG }, -Math.PI / 2);
   const front = run({ imported: LONG }, Math.PI / 2);
-  const std = run({ length: 18, width: 16 }, -Math.PI / 2);
+  // (under the rule imports still use: from `SIM_PATCH` 30 a standard chassis does not jump here at all)
+  const std = run({ length: 18, width: 16 }, -Math.PI / 2, 29);
   check(
     'imports/chain beam: a hull with a short rear, driven rear-first into a beam it cannot cross, is held at the beam (no jump bigger than a standard chassis takes)',
     rear.jump <= std.jump + 1e-4 && rear.jump < 1 && rear.gap >= 0 && rear.gap < 1,
@@ -43136,9 +44222,15 @@ const IMP_REVIEW_HULLS: Record<string, ImportedRobot> = {
  * a fixed launcher, a fixed hood or a setpoint wheel runs exactly the code it always did; these are
  * the proof. Never re-record one to make a fixed-shooter change pass.
  */
-const FX_PINS: Record<'teleop' | 'auto', string> = {
-  teleop: 'fired=10 1820613857:1576364050 1451436679:823477921 1378729317:1398275420',
-  auto: 'fired=8 431843382:2910236645 1945519580:504647061 861924408:79712380',
+// Both re-recorded 2026-12-30 for `SIM_PATCH` 30 (when an over-possession is one, so the foul points in the worldHash
+// too). Stamped 29 each still lands on the pin it had.
+const FX_PINS: Record<'teleop' | 'teleop @ patch 29' | 'auto' | 'auto @ patch 29', string> = {
+  // (`teleop` again the same day: the human player no longer waits for an opponent, so other artifacts are staged. With that
+  // taken out it is the pin it had, fired=10 1000575407:3851984484 973562454:1505454890 381087064:4056666569)
+  teleop: 'fired=10 3199283551:441346854 2672325350:4139026065 3071718549:1272259727',
+  'teleop @ patch 29': 'fired=10 1820613857:1576364050 1451436679:823477921 1378729317:1398275420',
+  auto: 'fired=8 3464808430:1823719257 651313304:2925214400 2252794951:2165278253',
+  'auto @ patch 29': 'fired=8 431843382:2910236645 1945519580:504647061 861924408:79712380',
 };
 function fxPinCmd(w: World, i: number, tick: number): RobotCommand {
   const r = w.robots[i];
@@ -43168,7 +44260,7 @@ function fxPinCmd(w: World, i: number, tick: number): RobotCommand {
     fire: r.hopper.length > 0 && tick % 40 < 25,
   };
 }
-function fxPinRun(phase: 'auto' | 'teleop'): string {
+function fxPinRun(phase: 'auto' | 'teleop', patch?: number): string {
   const specs = [ROBOT_PRESETS[0], ROBOT_PRESETS[1], ROBOT_PRESETS[3], ROBOT_PRESETS[4]];
   const w = createWorld(
     'match',
@@ -43181,6 +44273,7 @@ function fxPinRun(phase: 'auto' | 'teleop'): string {
       startIndex: Math.floor(i / 2),
     })),
   );
+  if (patch !== undefined) stampReplayRules(w, [], patch);
   w.match.phase = phase;
   w.match.phaseTimeLeft = phase === 'auto' ? 30 : 90;
   const out: string[] = [];
@@ -43190,17 +44283,21 @@ function fxPinRun(phase: 'auto' | 'teleop'): string {
     for (let i = 0; i < w.robots.length; i++) cmds.set(w.robots[i].id, fxPinCmd(w, i, t));
     step(w, 1 / 60, cmds);
     for (const r of w.robots) if (r.lastFireAt === w.time) fired++;
-    if ((t + 1) % 300 === 0) out.push(`${worldHash(w)}:${impFnv(JSON.stringify(w))}`);
+    if ((t + 1) % 300 === 0) out.push(`${worldHash(w)}:${impFnv(JSON.stringify(patch === undefined ? w : unlabelled(w)))}`);
   }
   return `fired=${fired} ${out.join(' ')}`;
 }
 {
   const got = fxPinRun('teleop');
   check('fixed shooter: DECODE turret builds step byte-identically through intake / auto fire / fire — teleop (worldHash + whole-world JSON, 900 ticks)', got === FX_PINS.teleop, got);
+  const old29 = fxPinRun('teleop', 29);
+  check('fixed shooter: ...and under SIM_PATCH 29 (G408 a second in) it lands on the pin it had before patch 30', old29 === FX_PINS['teleop @ patch 29'], old29);
 }
 {
   const got = fxPinRun('auto');
   check('fixed shooter: …and through AUTO', got === FX_PINS.auto, got);
+  const old29 = fxPinRun('auto', 29);
+  check('fixed shooter: ...and under SIM_PATCH 29 the AUTO run lands on the pin it had before patch 30', old29 === FX_PINS['auto @ patch 29'], old29);
 }
 
 /** the DECODE kit robot on the kit's own hood and wheel: the numbers its card carried until 2026-12-25 */
@@ -44224,6 +45321,153 @@ function fxImportFixed(): RobotSpec {
   );
 }
 
+// ---- touch, a tank on "One side each": each stick drives its own side -------------------------------
+{
+  const ahead = (rightDrive: boolean): string => {
+    const c = { ...stickInput('drive', 0, -1, rightDrive), ...stickInput('turn', 0, -0.5, rightDrive) };
+    return `${c.leftDrive} ${c.rightDrive}`;
+  };
+  check('touch tank sides: the left thumb is the left wheels, whichever stick drives', ahead(false) === '1 0.5' && ahead(true) === '0.5 1', `${ahead(false)} / ${ahead(true)}`);
+  const hint = hintText(driveHint({ bindings: DEFAULT_BINDINGS, gamepad: false, touch: true, tankSides: true, spec: coerceSpec({ ...DEFAULT_SPEC, drivetrain: 'tank' }) }));
+  check('touch tank sides: the tutorial says so', hint === 'Each stick drives the wheels on its side', hint);
+}
+
+// ---- Chain Reaction: the rules `SIM_PATCH` 30 added ------------------------------------------------
+{
+  const solo = (spec: Partial<RobotSpec>, patch?: number): World => {
+    const w = createChainWorld('match', 5, [{ ...chainSetup(0, 'blue'), spec: coerceSpec({ ...DEFAULT_SPEC, ...spec }, DEFAULT_SPEC, 'chain'), assists: { ...DEFAULT_ASSISTS, fieldCentric: false, autoIntake: false, autoFire: false } }]);
+    if (patch) w.simPatch = patch;
+    w.match.phase = 'teleop';
+    w.match.phaseTimeLeft = 100;
+    w.balls.length = 0;
+    return w;
+  };
+
+  // BEAMS: a robot that cannot clear one is put out the shortest way, not over the beam's end
+  const beamRun = (spec: Partial<RobotSpec>, pos: { x: number; y: number }, heading: number, c: Partial<RobotCommand>, patch?: number): { jump: number; x: number; in: boolean } => {
+    const w = solo({ groundClearance: 0.5, ...spec }, patch);
+    const r = w.robots[0];
+    r.pos = { ...pos };
+    r.heading = heading;
+    let jump = 0;
+    for (let i = 0; i < 150; i++) {
+      const p = { ...r.pos };
+      chainStep(w, SIM_DT, new Map([[0, cmd(c)]]));
+      jump = Math.max(jump, hyp(r.pos.x - p.x, r.pos.y - p.y));
+    }
+    return { jump, x: r.pos.x, in: CHAIN_BEAMS.some((b) => robotIntersectsRect(r, { x0: b.rect.x0 + 0.3, x1: b.rect.x1 - 0.3, y0: b.rect.y0 + 0.3, y1: b.rect.y1 - 0.3 })) };
+  };
+  const beamScenes: [string, Partial<RobotSpec>, { x: number; y: number }, number, Partial<RobotCommand>, boolean][] = [
+    ['nose into a beam end, 3 in off its axis', {}, { x: 0, y: 3 }, 0, { driveY: 1 }, true],
+    ['nose into a beam end, dead centre', {}, { x: 0, y: 0 }, 0, { driveY: 1 }, true],
+    ['a corner on a beam end', {}, { x: 0, y: 7 }, 0, { driveY: 1 }, true],
+    ['a tank into a beam end', { drivetrain: 'tank' }, { x: 0, y: 3 }, 0, { leftDrive: 1, rightDrive: 1 }, true],
+    ['a strafe into its side', { length: 17, width: 15 }, { x: 45, y: 14 }, 0, { driveX: 1 }, false],
+  ];
+  for (const [name, spec, pos, h, c, end] of beamScenes) {
+    const now = beamRun(spec, pos, h, c);
+    const old = beamRun(spec, pos, h, c, 29);
+    check(
+      `chain beams: ${name} never jumps 2 in, and stays blocked`,
+      now.jump < 2 && old.jump > 2 && !now.in && (!end || now.x < 16),
+      `${now.jump.toFixed(2)} in, x ${now.x.toFixed(1)} (was ${old.jump.toFixed(2)} in, x ${old.x.toFixed(1)})`,
+    );
+  }
+
+  // SHOTS: one almost along the goal wall does not leave the field upward, and an ordinary one is the same shot
+  const shot = (pos: { x: number; y: number }, headingDeg: number, patch?: number): number[] => {
+    const w = solo({ scoreMode: 'dumper', shooterMount: 'front', length: 15, width: 15 }, patch);
+    const r = w.robots[0];
+    r.pos = { ...pos };
+    r.heading = (headingDeg * Math.PI) / 180;
+    r.hopper = Array(6).fill('green');
+    chainStep(w, SIM_DT, new Map([[0, cmd({ fire: true })]]));
+    // the peak from the climb: a tick after launch the rest of the arc is ballistic
+    return w.balls.filter((b) => b.state.kind === 'flight').map((b) => (b.z + (b.vz * Math.abs(b.vz)) / (2 * GRAVITY)) / 12);
+  };
+  const along = shot({ x: 64, y: -48 }, 89);
+  const alongOld = shot({ x: 64, y: -48 }, 89, 29);
+  check('chain shot: one beside the goal wall peaks under 12 ft', along.length > 0 && along.length === alongOld.length && Math.max(...along) < 12 && Math.max(...alongOld) > 20, `${Math.max(...along).toFixed(1)} ft, was ${Math.max(...alongOld).toFixed(1)}`);
+  const across = shot({ x: 30, y: 0 }, 0);
+  check('chain shot: an ordinary one is unchanged', across.length > 0 && JSON.stringify(across) === JSON.stringify(shot({ x: 30, y: 0 }, 0, 29)), `${across.map((n) => n.toFixed(2))}`);
+
+  // backing away from the goal the climb is longer, and a 1.5 s cap dropped some of these short
+  const retreat = (scoreMode: 'dumper' | 'drum', x: number, n: number): string => {
+    const w = solo({ scoreMode, shooterMount: 'front', length: 15, width: 15 });
+    const r = w.robots[0];
+    r.aimAssist = false;
+    r.hopper = Array(n).fill('green');
+    for (let i = 0; i < 300; i++) {
+      const fire = r.hopper.length > 0 && i < 60;
+      if (fire) Object.assign(r, { pos: { x, y: 0 }, vel: { x: -100, y: 0 }, heading: 0, angVel: 0 });
+      w.time += SIM_DT;
+      updateChain(w, SIM_DT, new Map([[0, cmd({ fire })]]), true);
+    }
+    return `${w.chain!.scored.blue}/${n}`;
+  };
+  const retreats = [retreat('dumper', 20, 8), retreat('drum', -55, 2)];
+  check('chain shot: every one fired backing off at 100 in/s still reaches the goal', retreats.join(' ') === '8/8 2/2', retreats.join(' '));
+
+  // THE CATAPULT'S CLAW over its own intake: the robot drives into the corner assembly until its bumper is on it
+  const corner = CHAIN_HALF_X - CHAIN_RINGSTAND_BOX; // the assembly's inner corner
+  const atStand = (mount: 'front' | 'back' | 'left' | 'right', intakeMount: 'front' | 'back' | 'side' | 'frontback', intake: 'sloped' | 'vector' | 'triangle', patch?: number): boolean => {
+    const w = solo({ length: 15, width: 15, catalystType: 'launcher', catalystMount: mount, intakeMount, intake }, patch);
+    const r = w.robots[0];
+    if (r.spec.catalystMount !== mount || r.spec.intakeMount !== intakeMount) return true; // the builder does not offer it
+    r.heading = Math.PI / 4 - MOUNT_ANGLE[mount];
+    const e = robotExtents(r);
+    const out = (mount === 'front' ? e.front : mount === 'back' ? e.rear : e.half) + 0.05;
+    r.pos = { x: corner - out * Math.SQRT1_2, y: corner - out * Math.SQRT1_2 };
+    chainStep(w, SIM_DT, new Map([[0, cmd({ catalyst: true })]]));
+    return w.chain!.catalysts.some((c) => c.carriedBy === 0);
+  };
+  for (const intake of ['sloped', 'vector', 'triangle'] as const) {
+    const pairs = [['front', 'front'], ['back', 'back'], ['front', 'frontback'], ['back', 'frontback'], ['left', 'side'], ['right', 'side']] as const;
+    const missed = pairs.filter(([m, i]) => !atStand(m, i, intake));
+    check(`chain catapult: takes a ring off its stand over a ${intake} intake on the same side`, missed.length === 0, missed.join(' '));
+    if (intake === 'sloped') check('chain catapult: ...which it could not before patch 30', !atStand('front', 'front', intake, 29));
+  }
+  {
+    const w = solo({ length: 15, width: 15, catalystType: 'launcher', catalystMount: 'front', intakeMount: 'front', intake: 'sloped' });
+    const r = w.robots[0];
+    const ring = w.chain!.catalysts[0];
+    ring.hook = { alliance: 'red', index: 0 };
+    const h = hookPos('red', 0);
+    r.heading = Math.PI;
+    const at = (d: number): boolean => {
+      r.pos = { x: h.x + r.spec.length / 2 + d, y: h.y };
+      return chainCatalystPrompt(w, w.chain!, r) !== null;
+    };
+    check('chain catapult: a ring on a HOOK is still taken from 5 in and no further', at(4.9) && !at(5.1));
+    const g = (m: RobotSpec['catalystMount'], type: RobotSpec['catalystType'] = 'launcher'): number => catalystGrabReach({ ...r.spec, catalystMount: m, catalystType: type }, {});
+    check('chain catapult: a mount clear of the intake gains one inch, and no other mechanism gains any', g('back') === 6 && g('frontleft') === 6 && g('front', 'turret') === 7 && g('front', 'rail') === 7);
+  }
+
+  // LAB LEAVE: 5 for each robot out of its Lab Area as AUTO ends, once
+  const leave = (patch?: number): World => {
+    const w = createChainWorld('match', 7, [chainSetup(0, 'blue'), { ...chainSetup(1, 'blue') }, { ...chainSetup(2, 'red'), startIndex: 0 }]);
+    if (patch) w.simPatch = patch;
+    w.balls.length = 0;
+    w.match.phase = 'auto';
+    w.match.phaseTimeLeft = 1;
+    w.robots[0].pos = { x: 0, y: 30 }; // out
+    w.robots[1].pos = { x: CHAIN_HALF_X - CHAIN_LAB - 4, y: -CHAIN_HALF_Y + 12 }; // centre out, bumper still in
+    runChain(w, cmd({}), 0.5);
+    check('chain leave: nothing before AUTO ends', w.match.scores.blue.total === 0);
+    runChain(w, cmd({}), 0.6);
+    return w;
+  };
+  const lw = leave();
+  check('chain leave: 5 as AUTO ends for the robot that is out, none for one partly in or one that stayed', lw.match.phase === 'transition' && lw.match.scores.blue.total === CHAIN_PTS.labLeave && lw.match.scores.red.total === 0, `${lw.match.phase} ${lw.match.scores.blue.total} ${lw.match.scores.red.total}`);
+  check('chain leave: counted in the AUTO ranking number', simModuleFor('chain').rankFacts!(lw, 'autoEnd').blue.auto === CHAIN_PTS.labLeave);
+  lw.robots[0].pos = { ...CHAIN_START_POSES[0].pos };
+  lw.robots[1].pos = { x: 20, y: -40 };
+  runChain(lw, cmd({}), 1);
+  check('chain leave: kept after AUTO and never given again', lw.match.scores.blue.total === CHAIN_PTS.labLeave && lw.events.filter((e) => e.startsWith('LEAVE')).length === 1, `${lw.match.scores.blue.total} ${lw.events.join(',')}`);
+  const lo = leave(29);
+  check('chain leave: a match recorded before patch 30 scores none', lo.match.scores.blue.total === 0 && lo.chain!.leftLab === undefined);
+}
+
 // ---- NO INTAKE: the human player loads the robot in its LOADING ZONE (G432) ----------------------
 /**
  * `intake: 'none'` (DECODE): the footprint is the chassis, nothing on the front takes an artifact,
@@ -44319,7 +45563,8 @@ function fxImportFixed(): RobotSpec {
     const count0 = w.balls.length;
     run(w, cmd({}), 0.2);
     const after1 = r.hopper.length;
-    run(w, cmd({}), 0.9);
+    // (to the tick it is full: from there the human player goes back to clearing the zone's floor)
+    for (let i = 0; i < 54 && r.hopper.length < HOPPER_CAPACITY; i++) run(w, cmd({}), SIM_DT);
     const held = w.balls.filter((b) => b.state.kind === 'held' && b.state.robot === r.id);
     check(
       'hand loading: a robot with no intake, partly in its loading zone and still, is loaded one artifact per HP_HAND_LOAD_S',
@@ -59506,6 +60751,12 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
   const phoneApp = text('src/ui/App.tsx');
   check('phone lobby: the desktop, the lobby and Modes read one table of modes and its reasons',
     [text('src/ui/ModeSelect.tsx'), lobbyText, modesText].every((f) => f.includes('useModeEntries(props)')) && phoneApp.includes('<PhoneModes {...playProps}'));
+  check('phone Modes: a mode that cannot start looks it, and its line says why',
+    modesText.includes("className={`ds-tile${m.off ? ' off' : ''}`}") && modesText.includes('{m.off ?? m.line}') && modeTable.includes('p.signedIn ? undefined : SIGN_IN_FIRST') &&
+      /\.ds-tile\.off \{[^}]*box-shadow: none;/.test(text('src/ui/phone-lobby.css')));
+  check('first minutes: buttons say what they do (setup ends on Done, a record run’s card goes back to Play, a phone is sent to Settings)',
+    /onClick=\{onDone\}>\s*Done\s*</.test(text('src/ui/FirstSetup.tsx')) && (text('src/ui/RecordRun.tsx').match(/^\s+BACK TO PLAY$/gm) ?? []).length === 3 &&
+      text('src/ui/Winter.tsx').includes("{phone ? 'Settings' : 'Configure'}"));
   check('⚠️ phone lobby: Play starts the mode picked last, per game, and never Ranked again while a search runs',
     modeTable.includes("entries.find((e) => e.id === id && !(queued && id === 'ranked')) ?? entries[0]") && modeTable.includes('[game]: next') &&
       text('src/storageKeys.ts').includes('key: LAST_MODE_KEY,'));
@@ -59659,7 +60910,7 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
       phoneApp.includes("if (setup && screen === (phonePages ? 'home' : 'modes'))") && phoneApp.includes('!inDiscordActivity() && setupPending(!hasStoredSettings())') &&
         phoneApp.includes('onSetup={inActivity ? undefined : runSetup}'));
     check('setup: the robot is asked in every version, and a keyboard’s last page is the keys as bound, not a phone’s buttons',
-      /phone \? \['game', 'robot', 'drive', 'forward', 'buttons'\] : \['game', 'robot', 'forward', touch \? 'buttons' : 'keys'\]/.test(setupText) && setupText.includes('bindings.keys[a].slice(0, 1).map(keyLabel)'));
+      /phone \? \['game', 'robot', 'drive', 'forward', 'buttons'\] : \['game', 'robot', 'forward', touch \? 'buttons' : 'keys'\]/.test(setupText) && setupText.includes('<ControlsTable rows={controlRows(settings.bindings, game,'));
     check('builder: Pick a robot and Build are two halves, and Play’s Edit opens the build',
       text('src/ui/Menu.tsx').includes("{view === 'pick' && (") && text('src/ui/Menu.tsx').includes("{view === 'build' && (") && /onEditRobot: \(\) => \{\s+setNewRobot\(false\);\s+showRobotBuild\(\);/.test(phoneApp));
   }
@@ -59731,6 +60982,96 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
       press.join() === 'true,true,false' && hold.join() === 'true,true,false' && im.parkPressed);
     check('⚠️ touch: a solo match waits under its menu and the button editor, and a hidden button is pressed once the menu is gone',
       gv.includes('const covered = turned || menuOpen || editingLayout;') && gv.includes('if (b && input && !menuOpen) pressFromMenu(input, b);'));
+    // THE MATCH MENU ON EVERY DEVICE (UX audit UI-1, UI-13, UI-15, UI-20, 2026-12-30)
+    const held = new InputManager(DEFAULT_BINDINGS);
+    const kb = held.keyboard as unknown as { onKeyDown(e: unknown): void };
+    const stroke = (key: string) => {
+      let kept = true;
+      kb.onKeyDown({ key, code: '', repeat: false, metaKey: false, target: null, preventDefault: () => (kept = false) });
+      return kept;
+    };
+    stroke('w');
+    stroke('r');
+    const before = held.poll(undefined, 1000);
+    const asked = held.restartPressed;
+    held.setVirtualInput({ fire: true });
+    held.setCovered(true);
+    const kept = [stroke('w'), stroke('r'), stroke('enter'), stroke(' ')];
+    const under = held.poll(undefined, 1100);
+    const spent = !held.restartPressed && !held.startPressed;
+    held.releaseVirtual();
+    held.setCovered(false);
+    const after = held.poll(undefined, 1200);
+    check('⚠️ match menu: nothing drives the robot under it, its keys stay the menu’s, and no press leaks out as it closes',
+      before.driveY === 1 && asked && kept.every(Boolean) && Object.values(under).every((v) => !v) && spent && after.driveY === 0 && !held.restartPressed && !held.startPressed);
+    stroke('w');
+    check('match menu: a key pressed after it drives again', held.poll(undefined, 1300).driveY === 1);
+    const ctl = text('src/game.ts');
+    check('⚠️ match menu: the restart binding asks first while the clock runs, solo and on a record run, and a vote does not',
+      ctl.includes('if (this.input.restartPressed && !this.asksRestart()) this.restart();') && ctl.includes('} else if (restart && this.restartRequestCb && !this.asksRestart()) {') &&
+        /if \(restart && this\.rematchTally\(\)\) \{\n\s+this\.toggleRematch\(\);/.test(ctl) && gv.includes('controller.setRestartAsk(() => openMenu(true));'));
+    check('⚠️ match menu: Esc and the pad’s menu button open it in a run and leave at once everywhere else',
+      gv.includes("if (e.key === 'Escape') menuKey.current();") && gv.includes('if (!revealing.current) menuKey.current();') &&
+        /const does = menuKeyDoes\(\{/.test(gv) && gv.includes("if (!menuOpen || !(over || lostLink || hud?.phase === 'pre')) return;"));
+    {
+      const { MENU_GRACE_MS, menuKeyDoes, pressIsRobots, runToLose } = await import('../src/matchMenu');
+      const calm = { open: false, running: true, turned: false, editing: false, reconnecting: false, sinceClosed: Infinity };
+      const does = (s: Partial<typeof calm>) => menuKeyDoes({ ...calm, ...s });
+      check('match menu: Esc opens it in a run, closes it again, and leaves where there is no run',
+        does({}) === 'open' && does({ open: true }) === 'close' && does({ running: false }) === 'leave');
+      check('⚠️ match menu: Esc never leaves while the link is coming back, nor just after the menu closed itself',
+        does({ running: false, reconnecting: true }) === 'wait' && does({ running: false, sinceClosed: 0 }) === 'wait' &&
+          does({ running: false, sinceClosed: MENU_GRACE_MS }) === 'leave' && does({ sinceClosed: 0 }) === 'open');
+      check('⚠️ match menu: a run under the turn screen is not left by Esc, and in the button editor it is Done',
+        does({ turned: true }) === 'wait' && does({ turned: true, editing: true }) === 'wait' && does({ editing: true }) === 'done' &&
+          does({ running: false, turned: true }) === 'leave');
+      check('⚠️ match menu: a restart is asked until the results are on screen, so while the field settles too',
+        (['auto', 'transition', 'teleop', 'post'] as const).every((p) => runToLose(p, false)) && !runToLose('post', true) && !runToLose('pre', false) && !runToLose('freeplay', false));
+      const keysNow = DEFAULT_BINDINGS.keys;
+      check('⚠️ match menu: the fire key does not press Start over; Enter and R do, unless the player drives with Enter',
+        pressIsRobots([' '], keysNow) && !pressIsRobots(['enter'], keysNow) && !pressIsRobots(['r'], keysNow) && !pressIsRobots(['tab'], { ...keysNow, fire: ['tab'] }) &&
+          pressIsRobots(['enter'], { ...keysNow, fire: ['enter'] }) && !pressIsRobots([' '], { ...keysNow, fire: ['j'] }));
+      const { heldKeyGuard } = await import('../src/ui/useDialog');
+      const guard = heldKeyGuard();
+      const passes = (type: string, key: string, repeat = false) => {
+        let ok = true;
+        guard({ type, key, repeat, preventDefault: () => (ok = false) });
+        return ok;
+      };
+      const heldOver = [passes('keydown', ' ', true), passes('keyup', ' '), passes('keydown', 'Enter', true), passes('keyup', 'Enter')];
+      const pressed = [passes('keydown', ' '), passes('keyup', ' '), passes('keydown', 'Enter'), passes('keyup', 'Enter')];
+      check('⚠️ dialogs: Space or Enter held from before one opened presses nothing in it, on repeat or release; a new press does',
+        heldOver.every((x) => !x) && pressed.every(Boolean) && !passes('keyup', ' '));
+      check('⚠️ dialogs: a held Escape is one press, so its repeat does not close the menu it opened', passes('keydown', 'Escape') && !passes('keydown', 'Escape', true) && passes('keydown', 'Tab', true));
+      const nav = await import('../src/input/padNav');
+      const was = nav.padNavPrefs();
+      nav.resetPadNavSuspend();
+      nav.setPadNavPrefs({ ...was, navEnabled: false });
+      const off = nav.padNavActive();
+      nav.setPadMatchMenu((b) => b === 8);
+      const up = nav.padNavActive() && nav.padMatchMenuTook(8) && !nav.padMatchMenuTook(1);
+      nav.suspendPadNav('match');
+      const driving = nav.padNavActive();
+      nav.resumePadNav('match');
+      nav.setPadMatchMenu(null);
+      const gone = nav.padNavActive() || nav.padMatchMenuTook(8);
+      nav.setPadNavPrefs(was);
+      check('⚠️ match menu: the pad works in it with "Controller menu navigation" off, its restart button included, and nowhere else', !off && up && !driving && !gone);
+    }
+    check('⚠️ match menu: the pad moves through it, and is the robot’s again when it closes',
+      /if \(menuOpen\) return;\n\s+suspendPadNav\('match'\);\n\s+return \(\) => resumePadNav\('match'\);/.test(gv));
+    check('⚠️ history: the page after a match takes its place, so Back never lands on a dead /play',
+      /if \(screen !== 'game'\) pushRoute\(url\);\n\s+else if \(cameFrom\(\) === url\) window\.history\.back\(\);\n\s+else replaceRoute\(url\);/.test(text('src/ui/App.tsx')));
+    const { controlRows } = await import('../src/ui/ControlsTable');
+    const table = (g: GameId, tank: 'normal' | 'traditional' = 'normal', drivetrain?: 'tank') => {
+      const bd = build(g);
+      return controlRows(DEFAULT_BINDINGS, g, drivetrain ? { ...bd, spec: { ...bd.spec, drivetrain } } : bd, tank);
+    };
+    check('match menu: it lists driving, then every mechanism of this robot, on both devices',
+      GAME_IDS.every((g) => {
+        const rows = table(g);
+        return rows[0].keys.join() === 'W,A,S,D' && rows.some((r) => r.id === 'fire' && r.keys.length === 1 && r.pad.length === 1) && new Set(rows.map((r) => r.label)).size === rows.length;
+      }) && table('decode', 'traditional', 'tank').slice(0, 2).map((r) => r.label).join() === 'Left side,Right side');
   }
   check('controller: its events bring the touch pad back, and a missed frame of getGamepads cannot',
     text('src/ui/usePad.ts').includes("'gamepaddisconnected', on)") && /return pad;\n\}/.test(text('src/ui/usePad.ts')) && gv.includes('const pad = usePad();'));
@@ -59739,6 +61080,11 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
     check('⚠️ phone Controller page: the controller half alone, a tab of its own, and Controls everywhere else',
       cs.includes('{!padOnly && (\n            <div className="ds-bind-col">\n              <h3>Keyboard</h3>') && 
         text('src/ui/Configure.tsx').includes("if ((section === 'controller' || section === 'about') && !phone) section = 'controls';"));
+    check('⚠️ controls: every key button says its action to a screen reader, armed and unbound ones too',
+      cs.includes('? `${action}: waiting for a press`') && cs.includes('? `${action}: unbound, press to bind`') && cs.includes(': `${action}: ${spoken}') && cs.includes('`${action}: add another ${what}`') &&
+        (cs.match(/(?:keycap|addcap)\(\s*ACTION_LABELS\[a\],/g) ?? []).length === 6);
+    check('⚠️ links: a stray % in a profile or replay link is read as it stands, not thrown on',
+      text('src/ui/App.tsx').includes('at(\'profile\', { username: decodePart(profile[1]) })') && text('src/ui/App.tsx').includes('replayId: decodePart(replay[1])'));
   }
   check('⚠️ clock: the last-ten blink fades the ink, never opacity (an iPhone left the old digits up)',
     /@keyframes blink \{\n  50% \{\n    color: [^}]*\}/.test(text('src/ui/styles.css')));

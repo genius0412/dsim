@@ -1,4 +1,5 @@
 import {
+  NATIVE_MODE,
   actionMode,
   keyLabel,
   keyName,
@@ -33,10 +34,9 @@ import type { Hint, HintKey, HintPart, TutorialHintCtx } from './types';
  *
  * ⚠️ IT DUPLICATES `GameMobileButton.label` AND IT HAS TO. This module is the shared engine and
  * the TUTORIAL lane asserts that `src/tutorial/` imports no game module — content hangs off the
- * slot, the engine does not reach back through it — so the four labels a tutorial hint can name
- * are written here instead of read off `MobileControls`'s list. They are four short strings that
- * have not changed since the touch pad shipped; a fifth one going out of step shows up as a hint
- * naming a button that is not on screen, which is visible the moment anybody looks at a phone.
+ * slot, the engine does not reach back through it — so the labels a tutorial hint can name
+ * are written here instead of read off `MobileControls`'s list. The TUTORIAL lane holds the
+ * ones a step names to the button's own label.
  *
  * An action with NO on-screen button (drive-mode, flip-front, park, start, restart) is absent
  * here, and `control` then falls back to the key — the hint that names it is expected to leave
@@ -47,7 +47,8 @@ const TOUCH_LABELS: Partial<Record<KeyAction, string>> = {
   fire: 'SHOOT',
   catalyst: 'CATALYST',
   fling: 'THROW',
-  bbNectar: 'NECTAR',
+  bbPlaceNectar: 'NECTAR',
+  bbRamp: 'DEPLOY',
 };
 
 /** the name an unbound action is called by in the sentence that says so: the Controls row's own
@@ -88,11 +89,11 @@ export function control(ctx: TutorialHintCtx, key: KeyAction, pad?: PadAction): 
 /**
  * IS THIS HELD ACTION A TOGGLE FOR THIS PLAYER (`ControlBindings.modes`)? "Hold SPACE" is wrong for
  * a player who set Shoot to Toggle: a press turns it on and it stays on. The on-screen pad's buttons
- * are always held, so wherever `control` names a touch button the answer is no.
+ * ignore the setting, so wherever `control` names a touch button the answer is the native one.
  */
 function toggled(ctx: TutorialHintCtx, key: ModeAction, pad?: PadAction): boolean {
   const touchButton = !(ctx.gamepad && pad) && ctx.touch && !!TOUCH_LABELS[key];
-  return !touchButton && actionMode(ctx.bindings, key) === 'toggle';
+  return (touchButton ? NATIVE_MODE[key] : actionMode(ctx.bindings, key)) === 'toggle';
 }
 
 /** "hold SPACE", or "press SPACE" when Shoot is a toggle. `capital` opens a sentence. */
@@ -152,6 +153,9 @@ export function hintText(h: Hint): string {
  * told. It opens a sentence, so it is capitalised in every form (design review 12-08).
  */
 export function driveHint(ctx: TutorialHintCtx): Hint {
+  const tank = ctx.spec?.drivetrain === 'tank';
+  // touch and pad alike: each stick's up and down is its own side (`stickInput`, `gamepad.ts`)
+  if (tank && ctx.tankSides && (ctx.gamepad || ctx.touch)) return ['Each stick drives the wheels on its side'];
   if (!ctx.gamepad && ctx.touch) return [ctx.touchRight ? 'Right stick to drive, left stick to turn' : 'Left stick to drive, right stick to turn'];
   if (ctx.gamepad) {
     const left = ctx.bindings.pad.driveStick === 'left';
@@ -159,5 +163,8 @@ export function driveHint(ctx: TutorialHintCtx): Hint {
     return [`${left ? 'Left' : 'Right'} stick to drive, ${turn} to turn`];
   }
   const k = (a: KeyAction): HintKey => keyFor(ctx, a);
+  if (tank && ctx.tankSides) return say`${k('driveUp')}${k('driveDown')} drive the left wheels, ${k('tankRightUp')}${k('tankRightDown')} the right wheels`;
+  // a tank cannot strafe, so its two strafe keys are not named
+  if (tank) return say`${k('driveUp')}${k('driveDown')} to drive, ${k('rotateCCW')} and ${k('rotateCW')} to turn`;
   return say`${k('driveUp')}${k('driveLeft')}${k('driveDown')}${k('driveRight')} to drive, ${k('rotateCCW')} and ${k('rotateCW')} to turn`;
 }

@@ -4,7 +4,7 @@ description: What Chain Reaction is, and how DSIM approximates it: the match flo
 nav: Chain Reaction
 order: 80
 schema: article
-updated: 2026-11-27
+updated: 2026-12-30
 -->
 <h1>Chain Reaction in DSIM</h1>
 <p class="lede">Chain Reaction is not a FIRST Tech Challenge game. It is the Unofficial FTC Discord’s CAD Competition game, and DSIM carries a rough, for-fun approximation of it. This page describes that approximation.</p>
@@ -21,7 +21,7 @@ updated: 2026-11-27
 <li><strong>Particles</strong> are not in the physics engine. Chain Reaction has 300 of them and each one is simulated by code written for this game: a simple integrator plus a spatial-hash pass that keeps them from overlapping, so the cost stays low. Particles on the floor, in flight and in robot hoppers always add up to 300, because nothing is consumed.</li>
 <li><strong>The accelerator</strong> is scripted. A particle that crosses its opening scores at that instant, keeps its momentum, bounces around inside the goal box, and is ejected back onto the field after a short dwell with randomised power and spread.</li>
 <li><strong>Pre-match randomisation</strong> is simulated rather than skipped: half the particles are staged inside each accelerator and fired out during PRE-MATCH, so each match starts from a different scatter.</li>
-<li><strong>Catalysts, ring stands, hooks and the Lab Area</strong> are scripted rules. Whether a robot has ascended or parked is read from its position, and the AUTONOMOUS descent is latched so a robot that came down keeps it all match.</li>
+<li><strong>Catalysts, ring stands, hooks and the Lab Area</strong> are scripted rules. Whether a robot has ascended or parked is read from its position, and the AUTONOMOUS descent is latched so a robot that came down keeps it all match. A robot that is out of its Lab Area when AUTONOMOUS ends scores 5.</li>
 <li><strong>Beams</strong> on the field are terrain, handled wheel by wheel. See below.</li>
 </ul>
 

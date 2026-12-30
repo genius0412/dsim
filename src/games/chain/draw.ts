@@ -99,7 +99,7 @@ export function drawChainBalls(ctx: CanvasRenderingContext2D, world: World, scre
     for (const r of world.robots) {
       // a practice dummy never acts (`updateChain` skips it), so it has no action to hint
       if (r.passive) continue;
-      const p = chainCatalystPrompt(world.chain, r);
+      const p = chainCatalystPrompt(world, world.chain, r);
       if (!p) continue;
       const gold = '#f5c518';
       // link line from the robot to the target

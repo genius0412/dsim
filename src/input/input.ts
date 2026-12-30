@@ -4,6 +4,8 @@ import { Keyboard } from './keyboard';
 import { GamepadInput } from './gamepad';
 import { KEY_ACTIONS, actionMode, type ControlBindings } from './bindings';
 import { HoldFollower, ToggleLatch, type SimToggleState } from './pressModes';
+import { maskPadButtons } from './padNav';
+import { activePad } from './padSelect';
 import { installViewKey } from '../games/biobuzz/graphics/viewKey';
 
 /** the HELD actions a player may play as toggles (`ToggleLatch`) */
@@ -208,6 +210,19 @@ export class InputManager {
    */
   private releaseViewKey: (() => void) | null = null;
 
+  private covered = false;
+  /**
+   * A CARD IS OVER THE MATCH (`GameController.setCovered`): the keys and the pad are the card's, `poll` hands
+   * back a robot nobody is driving, and whatever is held as it opens or closes counts only once pressed again.
+   */
+  setCovered(on: boolean): void {
+    if (on === this.covered) return;
+    this.covered = on;
+    this.keyboard.setPaused(on);
+    this.gamepad.letGo();
+    maskPadButtons((activePad()?.buttons ?? []).flatMap((b, i) => (b.pressed || b.value > 0.5 ? [i] : [])));
+  }
+
   private padLetGo = (): void => this.gamepad.letGo();
 
   attach(): void {
@@ -229,6 +244,10 @@ export class InputManager {
    * one, that action passes its level through as before. `now` is for the smoke run's clock.
    */
   poll(robot?: RobotState, now?: number): RobotCommand {
+    if (this.covered) {
+      this.startPressed = this.restartPressed = this.flipPressed = this.parkPressed = this.flipHeld = this.parkHeld = false;
+      return noTouch();
+    }
     const k = this.keyboard;
     const b = this.bindings;
     const keys = b.keys;

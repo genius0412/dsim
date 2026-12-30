@@ -53,7 +53,7 @@ export interface GameControllerZenithAuto extends ZenithAutoSetup {
 }
 import { practiceSetups } from './settings';
 import { moduleFor, gameOf } from './games';
-import { TutorialRunner } from './tutorial/runner';
+import { TutorialRunner, tutorialAssists } from './tutorial/runner';
 import { markTutorialSeen } from './tutorial/flag';
 import type { TutorialHintCtx, TutorialSpec, TutorialView } from './tutorial/types';
 import type { GameModule } from './games';
@@ -80,6 +80,7 @@ import { beamRide } from './games/chain/beams';
 import { robotsEnabled } from './sim/match';
 import { ReplayRecorder, worldResult, type Replay, type ReplayResult } from './sim/replay';
 import { netScore, PaceCurveRecorder, type PaceCurve } from './ui/pace/curve';
+import { runToLose } from './matchMenu';
 import { MATCH_SETTLE_MAX_S, newSettleClock, settleStep } from './sim/settle';
 import { practiceSaveDecision } from './replaySavePolicy';
 import { readRenderStats } from './perfStats';
@@ -90,9 +91,9 @@ import { InputManager } from './input/input';
 import { actionMode, effectiveBindings, type ControlBindings } from './input/bindings';
 import { Renderer } from './render/renderer';
 import { MatchAudio } from './audio';
-import { CardLedger, PenaltyCuePlayer, pinViews, type FedEvent, type PinView } from './penaltyFeed';
-import { ToastFeed, type Toast } from './toastFeed';
-import { cardSubject } from './sim/penaltyLog';
+import { CardLedger, PenaltyCuePlayer, heldLine, overLine, pinViews, type FedEvent, type PinView } from './penaltyFeed';
+import { foulTally, selfIn, ToastFeed, type FoulTally, type Toast } from './toastFeed';
+import { cardSubject, parsePenaltyEvent, type PenaltyLine } from './sim/penaltyLog';
 import type { MatchResultInfo, NetSession, NetStatus, Snapshot } from './net/session';
 import { fromSeat, localizeCommand } from './net/protocol';
 import { roomServerHas } from './net/api';
@@ -427,6 +428,8 @@ export interface HudSnapshot {
    * draws. A card is issued to a TEAM (a robot here) and a RED voids its ALLIANCE's match points,
    * so a partner's card is this driver's business too. It replaced `card`, the local robot's only. */
   cards: HudCard[];
+  /** cards shown to each alliance's robots, for the results */
+  cardCounts?: World['match']['cards'];
   /** ...and whether the local alliance's score has been VOIDED by a red card, which is
    * what the score bar and the results screen have to say rather than a number. */
   voided: boolean;
@@ -484,6 +487,8 @@ export interface HudSnapshot {
    * nothing came within `RESULT_LOST_AFTER_S`. The results screen says so instead of waiting. */
   resultLost: boolean;
   toasts: Toast[];
+  /** this driver's own robot has too many, called or not (`overLine`), else null */
+  overLine: string | null;
   /** multiplayer status (null in solo): stall target + desync + connection quality */
   net: NetStatus | null;
   /** how many people are watching this match (0 when nobody is, or in solo).
@@ -622,12 +627,15 @@ export class GameController {
   /** ONLINE: this frame's authoritative lines, with their absolute log index as the id
    *  (`collectNetEvents` fills it beside `netEvents`, so a predicted line never reaches it) */
   private penaltyFeed: FedEvent[] = [];
+  /** every call of this match, for the results screen's list (`foulTally`) */
+  private calls: { tick: number; line: PenaltyLine }[] = [];
   /** SOLO: the running id of a drained line. The log is emptied every frame, so it is a count. */
   private soloEventSeq = 0;
   /** ONLINE: the pins as the last snapshot had them, read before a replay re-steps the world */
   private authPins: PinView[] | null = null;
   /** the rule that drew each card, for the card signal (the world keeps only the colour) */
   private readonly cardLedger = new CardLedger();
+  private readonly overHeld = { line: null as string | null, at: -Infinity };
   private prevBeamOn: Record<number, number> = {}; // wheels-on-a-beam per robot (CR terrain SFX)
 
   /** which game this controller builds its INITIAL world for (solo: the player's
@@ -1196,9 +1204,33 @@ export class GameController {
   /** the turn screen, a touch screen's menu or the button editor is over the match (`GameView`) */
   private covered = false;
   /** SOLO WAITS under them: nothing is stepped, recorded or timed until it is gone. An online
-   *  match cannot wait, so there this changes nothing. */
+   *  match cannot wait, so there the robot gets no commands until it is gone. */
   setCovered(on: boolean): void {
     this.covered = on;
+    this.input.setCovered(on);
+  }
+
+  /** the screen's question before the restart binding throws a run away (`GameView`'s match menu) */
+  private restartAsk: (() => void) | null = null;
+  setRestartAsk(cb: (() => void) | null): void {
+    this.restartAsk = cb;
+  }
+  /** true when it was asked instead: only while there is a run to lose (`runToLose`) */
+  private asksRestart(): boolean {
+    if (!this.restartAsk || !runToLose(this.world.match.phase, this.settleDone || this.resultLost())) return false;
+    this.restartAsk();
+    return true;
+  }
+
+  /** an online match that is over and whose score is not coming (`HudSnapshot.resultLost`) */
+  private resultLost(): boolean {
+    return (
+      this.world.match.phase === 'post' &&
+      !this.settleDone &&
+      !!this.session &&
+      (this.session.status().failed ||
+        (this.matchOverAt !== null && performance.now() - this.matchOverAt > RESULT_LOST_AFTER_S * 1000))
+    );
   }
 
   /** expose input manager for mobile controls */
@@ -1272,7 +1304,8 @@ export class GameController {
         id: 0,
         alliance: s.alliance,
         spec: s.spec,
-        assists: s.assists,
+        // back to the player's own the moment the last step is done, or the tutorial is left
+        assists: this.tutorial && !this.tutorial.isFinished ? tutorialAssists(s.assists) : s.assists,
         startIndex: s.startIndex,
         startPose: s.startPose ?? undefined,
         // no `.pp` path: that import is gone (owner, 2026-09-25). Autos are Zenith files, below.
@@ -1905,7 +1938,11 @@ export class GameController {
       events = this.world.events.map((text) => ({ id: this.soloEventSeq++, text }));
       pins = this.pinViewsOf(this.world);
     }
-    for (const e of events) this.cardLedger.noteText(e.text);
+    for (const e of events) {
+      this.cardLedger.noteText(e.text);
+      const line = parsePenaltyEvent(e.text);
+      if (line) this.calls.push({ tick: this.world.tick, line });
+    }
     this.penaltyCues.viewer = this.penaltyViewer();
     this.penaltyCues.frame(events, pins, performance.now());
   }
@@ -1924,6 +1961,7 @@ export class GameController {
     this.penaltyCues.reset();
     this.cardLedger.clear();
     this.penaltyFeed = [];
+    this.calls = [];
     this.authPins = null;
   }
 
@@ -1933,7 +1971,7 @@ export class GameController {
     for (const r of w.robots) {
       const colour = r.alliance === a ? w.penalties?.carded[r.id] : undefined;
       if (!colour) continue;
-      const who = cardSubject(r.spec, r.id);
+      const who = cardSubject(r.spec, r.id, C.simPatchAtLeast(w, 30));
       const mine = !this.spectator && r.id === this.localRobotId;
       const card: HudCard = { colour, who, rule: this.cardLedger.ruleFor(r.alliance, who, colour), mine };
       if (mine) out.unshift(card);
@@ -2059,7 +2097,9 @@ export class GameController {
     // SOLO drains world.events directly; MULTIPLAYER drains netEvents (the de-duped
     // authoritative tail collected at reconcile), ignoring prediction/replay events.
     const drain = this.session ? this.netEvents : this.world.events;
-    for (const e of drain) this.toasts.push(e, this.penaltyViewer(), performance.now());
+    if (drain.length) {
+      for (const e of drain) this.toasts.push(e, this.penaltyViewer(), performance.now(), selfIn(e, this.world, this.localRobotId));
+    }
     drain.length = 0;
   }
 
@@ -2336,7 +2376,7 @@ export class GameController {
     }
     if (!this.revealing) {
       if (this.input.startPressed) this.startMatch();
-      if (this.input.restartPressed) this.restart();
+      if (this.input.restartPressed && !this.asksRestart()) this.restart();
     }
 
     /**
@@ -2459,6 +2499,7 @@ export class GameController {
    * mid-session, and the card re-renders at 10 Hz anyway.
    */
   private hintCtx(): TutorialHintCtx {
+    const { autoFire, autoIntake } = this.localRobot();
     return {
       // the EFFECTIVE map, so a hint names the key this season is actually on — and never
       // names a control for an action this season does not have.
@@ -2466,6 +2507,10 @@ export class GameController {
       gamepad: this.input.gamepadConnected,
       touch: this.mqCoarse?.matches ?? false,
       touchRight: this.settings.mobileLayout.rightDrive,
+      spec: this.settings.spec,
+      tankSides: this.settings.tankControlMode === 'traditional',
+      autoFire,
+      autoIntake,
     };
   }
 
@@ -2540,7 +2585,7 @@ export class GameController {
     const restart = this.input.restartPressed && !this.revealing;
     if (restart && this.rematchTally()) {
       this.toggleRematch();
-    } else if (restart && this.restartRequestCb) {
+    } else if (restart && this.restartRequestCb && !this.asksRestart()) {
       this.restartRequestCb();
       return; // the session is going away this frame; don't predict into it
     }
@@ -3805,6 +3850,11 @@ export class GameController {
     return this.practice;
   }
 
+  /** the calls made so far in this match, by rule. A driver who joined late has only those since */
+  getFouls(): FoulTally[] {
+    return foulTally(this.calls);
+  }
+
   /** a record run's leaderboard standing (PB / WR / rank), or null until the
    * server's recordResult lands (record runs only) */
   getRecordResult(): RecordRankInfo | null {
@@ -3874,7 +3924,7 @@ export class GameController {
           oppParticlePts: w.chain.particlePoints[opp],
           endgame: w.chain.endgame[this.localRobotId] ?? 'none',
           carrying: w.chain.catalysts.some((c) => c.carriedBy === this.localRobotId),
-          ringAction: chainCatalystPrompt(w.chain, r)?.action ?? null,
+          ringAction: chainCatalystPrompt(w, w.chain, r)?.action ?? null,
           storage: chainHopperCap(r.spec),
           mode: r.spec.scoreMode ?? 'turret',
           foulPts: w.match.scores[a].foulPoints,
@@ -3901,6 +3951,7 @@ export class GameController {
       provisionalPattern: w.match.provisionalPattern[a],
       fouls: { red: { ...w.match.fouls.red }, blue: { ...w.match.fouls.blue } },
       cards: this.hudCards(w, a),
+      cardCounts: w.match.cards && structuredClone(w.match.cards),
       voided: w.match.scores[a].voided ?? false,
       fieldCentric: r.fieldCentric,
       aimAssist: r.aimAssist,
@@ -3935,14 +3986,9 @@ export class GameController {
       overflowCount: goal.overflowCount,
       countdown: this.hudCountdown,
       resultFinal: w.match.phase === 'post' && this.settleDone,
-      resultLost:
-        w.match.phase === 'post' &&
-        !this.settleDone &&
-        !!this.session &&
-        (this.session.status().failed ||
-          (this.matchOverAt !== null &&
-            performance.now() - this.matchOverAt > RESULT_LOST_AFTER_S * 1000)),
+      resultLost: this.resultLost(),
       toasts: this.toasts.shown(performance.now()),
+      overLine: heldLine(this.overHeld, this.spectator ? null : overLine(w, this.localRobotId, mod.controlLimit), performance.now()),
       net: this.session ? this.session.status() : null,
       spectators: this.session?.spectatorCount?.() ?? 0,
       rematch: this.rematchTally(),

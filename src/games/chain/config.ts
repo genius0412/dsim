@@ -204,6 +204,7 @@ export const CHAIN_BEAM_WHEEL_R = 2.5; // in — a wheel this close to the beam 
  * against the 0.45in the robot's velocity could account for.
  */
 export const CHAIN_BEAM_CURB_SLOP = 0.35; // in per tick
+export const CHAIN_BEAM_SKIN = 0.01; // in — the gap `beamPushOut` leaves, so a robot resting on a beam is not in it
 export const CHAIN_BEAM_GROUND_FLOOR = 0.86; // forward traction kept with wheels lifted (never 0 — grounded wheels still push; raised 2026-08 alongside TRACTION so terrain bites less)
 /**
  * BEAM YAW — the KICK a beam gives a robot crossing it CROOKED.
@@ -396,6 +397,9 @@ export const CHAIN_AIM_TOL = 0.14; // rad heading error under which a turned sho
 export const CHAIN_AIM_GAIN = 4.5; // P-gain turning the robot toward the goal while firing
 export const CHAIN_LAUNCH_LINE_FRAC = 0.92; // fraction of the chassis width the line spans
 export const CHAIN_LAUNCH_Z0 = 10; // in — launch height (into the tall, over-field opening)
+/** the longest climb `launchAt` solves an arc for, s (an apex just under 12 ft). A straight shot across the whole
+ *  field needs about 1.0; one fired while backing off at 100 in/s needs up to 1.66 (1.5 dropped some short) */
+export const CHAIN_LAUNCH_T_MAX = 1.66;
 
 // DRUM: a CONTINUOUS flywheel across the chassis width, any range. It streams SINGLE
 // Particles at a natural cadence — one every `CHAIN_DRUM_INTERVAL` (± jitter) while armed —
@@ -842,6 +846,9 @@ export function catapultCycleFor(range: number): number {
  * line) would become ungrabbable, which is a real gameplay annoyance rather than a
  * meaningful constraint. The cone still governs everything further out. */
 export const CHAIN_CATALYST_NEAR = 5;
+/** in — how much further the catapult's claw picks a ring up than it places one (`catalystGrabReach`). The furthest
+ *  any mount clear of the intake has to reach for a ring on its stand is 5.94 */
+export const CHAIN_CATAPULT_GRAB_EXTRA = 1;
 
 export const CHAIN_CATALYST_TYPES = ['arm', 'launcher', 'turret', 'rail'] as const;
 export const CHAIN_DEFAULT_CATALYST: ChainCatalystType = 'arm';
@@ -1006,6 +1013,7 @@ export const CHAIN_PRELAUNCH_VZ = 95; // in/s base upward arc on the way out (±
  * "prolonged restriction", and G09 (accelerator-exit obstruction) are intentionally NOT modeled.
  */
 export const CHAIN_FOUL_SLOP = 1; // in of bumper slack for the robot-robot contact test
+export const CHAIN_FOUL_REPEAT_S = 3; // s: a robot that keeps driving at a protected one is billed again this often
 
 /**
  * CHAIN REACTION ROBOT PRESETS — archetype cards for the CR builder (parallel to

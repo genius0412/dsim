@@ -2,7 +2,7 @@ import type { Alliance, Artifact, RobotSpec, RobotState, Vec2, World } from '../
 import type { TutorialSpec, TutorialStep } from '../../tutorial/types';
 import { control, driveHint, holdControl, say, withHeld } from '../../tutorial/hints';
 import { robotIntersectsRect } from '../../sim/physics';
-import { datan2, hyp } from '../../math';
+import { datan2, dsin, rot } from '../../math';
 import {
   BB_FLOWERS,
   BB_GARDEN,
@@ -11,11 +11,10 @@ import {
   BB_HIVE_X,
   BB_NECTAR_R,
   bbMirror,
-  bbSideRollerY,
 } from './config';
 import { bbFootprint, bbHopperCap, bbMouths, bbPlacePointLocal, mouthAxes } from './robot';
 import { bbSideRollerOffsets } from './importMech';
-import { bbCarriesNectar, bbIntakeKindOf, bbLiftOf } from './mechs';
+import { bbCarriesNectar, bbIntakeKindOf, bbLiftOf, bbRampOnEdge } from './mechs';
 import { bbIndexElements } from './spawn';
 import { capturePollen } from './elements';
 import { bbParkedNow } from './score';
@@ -240,43 +239,49 @@ const FLOWER = BB_FLOWERS[2];
  * whose Box Tube the coercer had relocated to a flank: the tube pointed at open floor 10 in from
  * the ring and the step was impossible.
  *
- * So the caller hands in WHERE THE MECHANISM IS in the robot frame, and this turns the chassis
- * until that offset points along the wall's outward axis and backs it off by its own length plus
- * `standoff`. It works out because `bbPlacePointLocal` and `bbMouths` both reach to the
- * COLLISION footprint: a robot pressed against the FLOWER's foot has its mechanism exactly on the
- * ring, whichever edge that mechanism is on.
+ * So the caller hands in WHERE THE MECHANISM IS in the robot frame (`local`) and which way it faces
+ * (`out`), and this turns the chassis until `out` points along the wall's outward axis, puts that
+ * point level with the FLOWER and backs it off by `standoff`. It works out because
+ * `bbPlacePointLocal` and `bbMouths` both reach to the COLLISION footprint: a robot pressed against
+ * the FLOWER's foot has its mechanism exactly on the ring, whichever edge that mechanism is on.
+ *
+ * ⚠️ **A TANK CANNOT STRAFE**, so a mechanism on its flank never gets there by driving at the wall. It
+ * is staged parallel to the wall instead, `gap` off it and short of the FLOWER, and driving forward
+ * brings the mechanism past.
  */
-function stageAtFlower(world: World, robotId: number, local: Vec2, standoff: number): void {
-  const reach = hyp(local.x, local.y);
-  // where the mechanism points in the robot's own frame; the chassis turns by the negative of it
-  // so that direction becomes the blue frame's +x (the right wall's outward normal).
-  const ang = datan2(local.y, local.x);
-  place(world, robotId, FLOWER.x - reach - standoff, FLOWER.y, -ang);
+function stageAtFlower(world: World, robotId: number, local: Vec2, out: Vec2, standoff: number, gap: number): void {
+  // the chassis turns by the negative of `out`'s bearing, so that it becomes the blue frame's +x (the
+  // right wall's outward normal)
+  const h = -datan2(out.y, out.x);
+  const p = rot(local, h);
+  const alongside = me(world, robotId)?.spec.drivetrain === 'tank' && out.x === 0;
+  if (alongside) place(world, robotId, FLOWER.x - p.x - gap, FLOWER.y - p.y - 14 * dsin(h), h);
+  else place(world, robotId, FLOWER.x - p.x - standoff, FLOWER.y - p.y, h);
 }
 
-/** where a build's FIRST intake mouth reaches, in the robot frame — the `local` `stageAtFlower`
- *  wants for the retrieval step. An edge's outward direction times that edge's own footprint
- *  extent, so a side-mounted sweeper is staged on the side.
+/** which way a tank is turned to use its Box Tube: a corner tube goes in nose or tail first, because the
+ *  diagonal it faces is not one a tank can drive along. Every other drivetrain faces the tube itself. */
+function tubeFacing(spec: RobotSpec, local: Vec2): Vec2 {
+  if (spec.drivetrain !== 'tank') return local;
+  return Math.abs(local.x) > spec.length / 2 ? { x: Math.sign(local.x), y: 0 } : { x: 0, y: Math.sign(local.y) };
+}
+
+/** where the intake mouth a build takes from a FLOWER with reaches in the robot frame, and the way it
+ *  faces — what `stageAtFlower` wants for the retrieval step: the ramp's own mouth, else the first.
  *
  * ⚠️ **SIDE ROLLERS ARE `edgeGrip`, NOT THE CENTRELINE** (owner, 2026-09-20: "situated on the
- * edges of the robot, not near the center"). This step always ends up with a `siderollers` build
- * (its own, or lent — see `stage`, this function's one caller), so the staged point is offset by
- * `bbSideRollerY` along the mouth's LATERAL axis so the lesson's pose actually has a wheel on the
- * opening rather than resting on a line neither wheel reaches. */
-function mouthPoint(spec: RobotSpec): Vec2 {
-  const f = bbFootprint(spec);
-  const m = bbMouths(spec)[0];
-  if (spec.imported && m) {
-    // an IMPORTED robot: on ITS mouth's roller line and off its own centre (`mouthAxes`' `vc`)
-    const ax = mouthAxes(m, 0, 0);
-    const v = ax.vc + (bbIntakeKindOf(spec) === 'siderollers' ? bbSideRollerOffsets(spec, ax)[0] : 0);
-    return { x: ax.n.x * ax.uOut + ax.p.x * v, y: ax.n.y * ax.uOut + ax.p.y * v };
-  }
-  const edge = m?.edge ?? 'front';
-  const lateral = m && bbIntakeKindOf(spec) === 'siderollers' ? bbSideRollerY(mouthAxes(m, spec.length / 2, spec.width / 2).half) : 0;
-  if (edge === 'front') return { x: f.front, y: lateral };
-  if (edge === 'back') return { x: -f.rear, y: lateral };
-  return { x: lateral, y: edge === 'left' ? f.half : -f.half };
+ * edges of the robot, not near the center"). A `siderollers` build (its own, or lent — see `stage`,
+ * this function's one caller) has its point offset by the wheel's own distance along the mouth's LATERAL axis,
+ * so the lesson's pose has a wheel in line with the opening rather than resting on a line neither
+ * wheel reaches. */
+function flowerMouth(spec: RobotSpec): { at: Vec2; out: Vec2 } {
+  const mouths = bbMouths(spec);
+  const m = mouths.find((q) => bbRampOnEdge(spec, q.edge)) ?? mouths[0];
+  if (!m) return { at: { x: bbFootprint(spec).front, y: 0 }, out: { x: 1, y: 0 } }; // an import with no intake
+  const ax = mouthAxes(m, spec.length / 2, spec.width / 2);
+  // an IMPORTED robot's mouth is off its own centre (`mouthAxes`' `vc`)
+  const v = ax.vc + (bbIntakeKindOf(spec) === 'siderollers' ? bbSideRollerOffsets(spec, ax)[0] : 0);
+  return { at: { x: ax.n.x * ax.uOut + ax.p.x * v, y: ax.n.y * ax.uOut + ax.p.y * v }, out: ax.n };
 }
 
 const steps: TutorialStep[] = [
@@ -328,7 +333,7 @@ const steps: TutorialStep[] = [
     id: 'shoot',
     title: 'Shoot into your hive',
     hint: (c) =>
-      say`Line up on the open side of the up cell and ${holdControl(c, 'fire', 'fire')}. The turret aims for you.`,
+      say`Line up on the open side of the up cell and ${holdControl(c, 'fire', 'fire')}. Your robot aims for you.`,
     stage: (w, id) => place(w, id, BB_HIVE_X + 6, BB_HIVE_CELL_DY + 38, Math.PI / 2),
     done: (w, id) => {
       const r = me(w, id);
@@ -372,7 +377,8 @@ const steps: TutorialStep[] = [
     stage: (w, id) => {
       const r = me(w, id);
       if (!r) return;
-      stageAtFlower(w, id, bbPlacePointLocal(r.spec) ?? { x: bbFootprint(r.spec).front, y: 0 }, 8);
+      const tube = bbPlacePointLocal(r.spec) ?? { x: bbFootprint(r.spec).front, y: 0 };
+      stageAtFlower(w, id, tube, tubeFacing(r.spec, tube), 8, 0.5);
       giveNectar(w, r);
       bbIndexElements(w);
     },
@@ -394,8 +400,14 @@ const steps: TutorialStep[] = [
     // screen grows a pair for this step, and the driver should know why their own build cannot.
     // ≤ 25 WORDS, like every hint (design review 12-05): this one was 55, and on a phone the
     // bottom-anchored card grew up across the joysticks. The smoke lane holds the cap.
-    hint: (c) =>
-      say`This lesson lends you side rollers. Line one end of the intake up on the flower’s opening and drive in ${withHeld(c, 'intake', 'intake')}.`,
+    // A RAMP BUILD KEEPS ITS RAMP: that is its own way into a FLOWER, and the button that lowers it is
+    // the lesson.
+    hint: (c) => {
+      const kind = c.spec ? bbIntakeKindOf(c.spec) : 'sweeper';
+      if (kind === 'ramp')
+        return say`${holdControl(c, 'bbRamp', 'bbRamp', true)} to lower your flower ramp, then drive its end into the flower’s opening ${withHeld(c, 'intake', 'intake')}.`;
+      return say`${kind === 'sweeper' ? 'This lesson lends you side rollers. ' : ''}Line one end of the intake up on the flower’s opening and drive in ${withHeld(c, 'intake', 'intake')}.`;
+    },
     stage: (w, id) => {
       const r = me(w, id);
       if (!r) return;
@@ -409,7 +421,9 @@ const steps: TutorialStep[] = [
       if (bbIntakeKindOf(r.spec) === 'sweeper') {
         r.spec = { ...r.spec, bbMech: { ...r.spec.bbMech!, intake: { kind: 'siderollers' } } };
       }
-      stageAtFlower(w, id, mouthPoint(r.spec), 8);
+      // a ramp needs room to swing down before it meets the FLOWER
+      const { at, out } = flowerMouth(r.spec);
+      stageAtFlower(w, id, at, out, bbIntakeKindOf(r.spec) === 'ramp' ? 20 : 8, 3);
       freeHopper(w, r, 1);
     },
     done: (w) => flowerCount(w) < BB_FLOWER_POLLEN,

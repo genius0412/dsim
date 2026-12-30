@@ -38,6 +38,7 @@ import {
 import { PhonePick } from './PhonePick';
 import { specSheet } from './robotLabels';
 import type { GameId, RobotSpec } from '../types';
+import { LoadFailed } from './LoadFailed';
 
 /** what a server older than 2026-10-03 places at, for both modes (it sends no `minGames`) */
 const OLD_SERVER_PLACEMENT = 5;
@@ -441,18 +442,7 @@ export function Leaderboard({
         {status === 'loading' && !refetching && <div className="ds-loading">Loading…</div>}
         {status === 'error' &&
           (configured ? (
-            <>
-              <div className="ds-empty">
-                <div className="big">Couldn’t load the board</div>
-                Check your connection and try again.
-              </div>
-              <div className="ds-panel-body row">
-                <span className="ds-head-spacer" />
-                <button className="ds-btn" onClick={() => setRetry((n) => n + 1)}>
-                  Try again
-                </button>
-              </div>
-            </>
+            <LoadFailed what="the board" onRetry={() => setRetry((n) => n + 1)} />
           ) : (
             <div className="ds-empty">
               <div className="big">Leaderboards are online-only</div>

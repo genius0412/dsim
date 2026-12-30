@@ -5,6 +5,7 @@ import { type UserStats } from '../net/api';
 import { SupporterBadge } from './SupporterBadge';
 import { BadgeMarks } from './BadgeMark';
 import { averageMatch, playtimeLong, playtimeText } from '../playtime';
+import { LoadFailed } from './LoadFailed';
 
 /**
  * The competitive-stats panel shared by "My Stats" (own account) and the public
@@ -17,7 +18,7 @@ import { averageMatch, playtimeLong, playtimeText } from '../playtime';
 export function CareerPanel({
   stats,
   status,
-  error,
+  onRetry,
   name,
   archived,
   headerAction,
@@ -25,7 +26,7 @@ export function CareerPanel({
 }: {
   stats: UserStats | null;
   status: 'loading' | 'ok' | 'error';
-  error?: string;
+  onRetry: () => void;
   name: string;
   /** true when viewing a past period ⇒ these are the season's final stats */
   archived?: boolean;
@@ -105,12 +106,8 @@ export function CareerPanel({
       {status === 'loading' && <div className="ds-loading">Loading…</div>}
       {status === 'error' && (
         /* never `{error}` as the body: the raw text ("Failed to fetch", "HTTP 502") is not a
-           step a player can take (design review 07-04 / 19-03). It stays in the tooltip for
-           whoever is debugging. */
-        <div className="ds-empty" title={error}>
-          <div className="big">Couldn’t load career stats</div>
-          Check your connection and reload the page.
-        </div>
+           step a player can take (design review 07-04 / 19-03). It is in the console. */
+        <LoadFailed what="career stats" onRetry={onRetry} />
       )}
 
       {phone && status === 'ok' && stats && (!empty || stats.activity || awards) && (

@@ -12,6 +12,7 @@ import {
   inRect, goalSide,
 } from './field';
 import type { Rect } from './field';
+import { activeDrive } from './drivetrain';
 import {
   closestPointOnRobot,
   driveIntent,
@@ -21,11 +22,12 @@ import {
   robotIntersectsRect,
   robotPointVelocity,
 } from './physics';
-import { polyFeature } from './imported';
+import { polyFeature, polySatGap } from './imported';
 import { pushingGate, ZERO_CMD } from './goal';
 import { awardCard, awardFoul } from './scoring';
 import { autoIntakeOn } from './assists';
-import { hyp, rot } from '../math';
+import { mouthRegion } from './robot';
+import { clamp, hyp, rot } from '../math';
 
 /**
  * DECODE penalty engine (Competition Manual Section 11). Pure and
@@ -42,11 +44,13 @@ import { hyp, rot } from '../math';
  * Rules modeled here (numbers/severities per Competition Manual Section 11):
  *   G402  AUTO opponent interference   (MAJOR) — fully on the opponent's side
  *                                       (own side = goalSide: robots stage near
- *                                       their GOAL) while contacting an opponent
+ *                                       their GOAL) while contacting an opponent, unless an
+ *                                       opponent shoved it there (`putThere`)
  *   G408  over-possession               (MINOR per artifact over the limit, + a
  *                                       YELLOW CARD if excessive) — CONTROLLING more
  *                                       than POSSESSION_LIMIT artifacts (hopper +
- *                                       herded loose balls) past a short grace
+ *                                       herded loose balls) past the time a driver has to
+ *                                       let one go (`overGrace`)
  *   G422  pinning ≥3 s                 (MINOR, and another every 3 s it is not corrected)
  *   G417  operating an OPPONENT's GATE  (MAJOR) — contacting/working their gate
  *   G418  artifact off an opponent RAMP (MAJOR per artifact) — each classified
@@ -101,6 +105,134 @@ function robotInZone(r: RobotState, rect: Rect): boolean {
 
 const ALLIANCES: Alliance[] = ['red', 'blue'];
 
+/**
+ * THE AUTO-TO-TELEOP BREAK DOES NOT RE-ARM A FOUL (`SIM_PATCH` 30). Robots are frozen for it, so whatever was already
+ * billed at the buzzer is still going on when play resumes, and is the same instance.
+ */
+export function holdEpisodes(world: World): void {
+  const eps = world.penalties.episodes;
+  for (const k of Object.keys(eps)) if (world.time - eps[k] <= C.PENALTY_CLEAR) eps[k] = world.time;
+}
+
+/** the sticks of `by`'s robots that are up against this one and driving into it */
+function shoves(world: World, r: RobotState, by: Alliance, commands: Map<number, RobotCommand>): Vec2[] {
+  const out: Vec2[] = [];
+  for (const y of world.robots) {
+    if (y.alliance !== by || y.id === r.id || y.passive) continue;
+    const at = driveIntent(y, commands.get(y.id));
+    const e = escapeDir(y, r);
+    if (!e || at.x * e.x + at.y * e.y <= C.POSSESSION_SHOVED_STICK) continue;
+    if (polySatGap(robotHullWorld(y), robotHullWorld(r)).gap <= C.POSSESSION_SHOVED_GAP) out.push(at);
+  }
+  return out;
+}
+
+/** `a` up against `b`: the way from `a` into `b` where they touch, and how fast (in/s) `a`'s motion, with its spin if
+ *  `spin`, is taking it there (0 when `b` is coming at `a` faster). Null when they are apart. */
+function closing(a: RobotState, b: RobotState, spin: boolean): { n: Vec2; v: number } | null {
+  const pa = robotHullWorld(a);
+  const pb = robotHullWorld(b);
+  const { gap, nx, ny } = polySatGap(pa, pb);
+  if (gap > C.POSSESSION_SHOVED_GAP) return null;
+  const near = (r: RobotState, p: Vec2): boolean => {
+    const q = closestPointOnRobot(r, p);
+    return hyp(q.x - p.x, q.y - p.y) <= C.POSSESSION_SHOVED_GAP;
+  };
+  const touch = [
+    ...pa.filter((p) => near(b, p)),
+    ...pb.filter((p) => near(a, p)),
+  ];
+  let v = 0;
+  for (const p of touch) {
+    const va = spin ? robotPointVelocity(a, p) : a.vel;
+    const vb = robotPointVelocity(b, p);
+    const own = va.x * nx + va.y * ny;
+    if (own >= -(vb.x * nx + vb.y * ny)) v = Math.max(v, own);
+  }
+  return { n: { x: nx, y: ny }, v };
+}
+
+/**
+ * IS `a` RUNNING INTO `b` on its own momentum or spin, with none of `b`'s side shoving it there? A spin is its own only
+ * while its driver is turning it that way: an off-centre hit spins the robot that was hit too.
+ */
+export function runsInto(world: World, a: RobotState, b: RobotState, commands: Map<number, RobotCommand>): boolean {
+  const cmd = commands.get(a.id);
+  const tank = activeDrive(a.spec, a.butterflyTank).p.saturation === 'tank';
+  const turn = tank ? (cmd?.rightDrive ?? 0) - (cmd?.leftDrive ?? 0) : (cmd?.rotate ?? 0);
+  return (closing(a, b, turn * a.angVel > 0)?.v ?? 0) > C.SHOVED_STILL && shoves(world, a, b.alliance, commands).length === 0;
+}
+
+/** is a robot of alliance `by` up against this one and moving it along `d`? However gently, and on momentum too. */
+function movedBy(world: World, r: RobotState, by: Alliance, d: Vec2, commands: Map<number, RobotCommand>): boolean {
+  return world.robots.some((y) => {
+    if (y.alliance !== by || y.id === r.id || y.passive) return false;
+    const c = closing(y, r, true);
+    if (!c || c.n.x * d.x + c.n.y * d.y < C.SHOVED_ALONG_COS) return false;
+    const s = driveIntent(y, commands.get(y.id));
+    return s.x * c.n.x + s.y * c.n.y > 0.01 || (c.v > 0.5 && r.vel.x * d.x + r.vel.y * d.y > 0.5);
+  });
+}
+
+/** `PenaltyState.put`: an opponent's shove is what moved this robot there */
+const PUT = -1;
+
+/**
+ * DID AN OPPONENT PUT THIS ROBOT THERE? (`SIM_PATCH` 30) A robot shoved over the AUTO line, or onto the opponent's
+ * gate, does not pay for being there.
+ *
+ * `there` is being where the foul is, and `d` the unit direction that leads to it. The answer outlives the shove, so an
+ * attacker that lets go does not hand its victim the foul. It ends when the robot goes on that way itself: with more
+ * than a resting stick (`SHOVED_OWN_STICK`) while it is being shoved, with any stick at all once it is not, or moved by
+ * its own partner (`movedBy`); and when it stops short of the place with nobody shoving it. A robot that took itself
+ * there, or was still rolling there on its own drive (`SHOVED_COAST_S`), is never excused by a shove that comes after. One
+ * on an AUTO path counts as driving itself. An opponent that moves it gently is still what put it there.
+ *
+ * Call it every tick, `there` or not. A robot that is not `near` the place, or has no opponent on the field, has nothing
+ * kept: `put` rides every snapshot.
+ */
+export function putThere(
+  world: World,
+  r: RobotState,
+  key: string,
+  near: boolean,
+  there: boolean,
+  d: Vec2,
+  commands: Map<number, RobotCommand>,
+): boolean {
+  const pen = world.penalties;
+  const was = pen.put?.[key];
+  let now: number | undefined;
+  if (near && world.robots.some((y) => y.alliance !== r.alliance && !y.passive)) {
+    const along = (v: Vec2): number => v.x * d.x + v.y * d.y;
+    const shoved = shoves(world, r, other(r.alliance), commands).some((s) => along(s) > C.POSSESSION_SHOVED_STICK);
+    const pushed = shoved || movedBy(world, r, other(r.alliance), d, commands);
+    const rolling = was !== undefined && was !== PUT && world.time - was <= C.SHOVED_COAST_S && along(r.vel) > C.SHOVED_STILL;
+    if (r.autoPathActive || along(driveIntent(r, commands.get(r.id))) > (shoved ? C.SHOVED_OWN_STICK : 0.01) || movedBy(world, r, r.alliance, d, commands)) {
+      now = Math.round(world.time * 100) / 100;
+    } else if (was === PUT ? there || pushed || along(r.vel) > C.SHOVED_STILL : pushed && !there && !rolling) now = PUT;
+    else if (rolling) now = was;
+  }
+  if (now !== undefined) (pen.put ??= {})[key] = now;
+  else if (pen.put) {
+    delete pen.put[key];
+    if (Object.keys(pen.put).length === 0) delete pen.put;
+  }
+  return there && now === PUT;
+}
+
+/**
+ * IS A ROBOT THAT WAS SHOVED OVER THE AUTO LINE RAMMING `y`? `home` is the unit way back to its own side. Only an
+ * opponent between it and home may be driven into: that is the way out. Any other one it drives at, or runs into on
+ * its own momentum or spin (`runsInto`), is a robot it went for.
+ */
+export function ramsAcross(world: World, r: RobotState, y: RobotState, home: Vec2, commands: Map<number, RobotCommand>): boolean {
+  const e = escapeDir(r, y);
+  if (!e || e.x * home.x + e.y * home.y >= C.SHOVED_HOME_COS) return false;
+  const v = driveIntent(r, commands.get(r.id));
+  return v.x * e.x + v.y * e.y > C.SHOVED_OWN_STICK || runsInto(world, r, y, commands);
+}
+
 export function updatePenalties(
   world: World,
   dt: number,
@@ -139,12 +271,22 @@ export function updatePenalties(
      * measured, a 0.52 s clock and four ball holds survived the whole gap untouched.
      */
     pen.possession = {};
-    pen.possessionBilled = {};
+    // (from `SIM_PATCH` 30 what was billed is remembered with its episode: `holdEpisodes`)
+    if (!C.simPatchAtLeast(world, 30) || phase !== 'transition') pen.possessionBilled = {};
     pen.possessionRebill = {};
-    pen.controlHeld = {};
+    // (...and clause B's instance too: cleared, a hold that ran on into TELEOP counted a second one)
+    const counted = C.simPatchAtLeast(world, 30) && phase === 'transition' ? Object.entries(pen.controlHeld).filter(([, s]) => s >= C.MOMENTARY_S) : [];
+    pen.controlHeld = Object.fromEntries(counted);
     pen.ballHold = {};
     pen.ballAnchor = {};
     pen.ballCarry = {};
+    if (C.simPatchAtLeast(world, 30)) {
+      delete pen.over;
+      pen.pins = {}; // ...and a pin that was still being counted
+      if (phase === 'transition') holdEpisodes(world);
+      else delete pen.put;
+      for (const k of Object.keys(pen.put ?? {})) if (k.startsWith('G402:')) delete pen.put![k]; // AUTO is over
+    }
     return;
   }
   const byId = new Map(world.robots.map((r) => [r.id, r] as const));
@@ -160,11 +302,12 @@ export function updatePenalties(
     offender: Alliance,
     severity: 'minor' | 'major',
     rule: string,
+    by: RobotState,
   ): boolean => {
     const last = pen.episodes[key];
     let fired = false;
     if (last === undefined || world.time - last > C.PENALTY_CLEAR) {
-      awardFoul(world, offender, severity, rule);
+      awardFoul(world, offender, severity, rule, by);
       fired = true;
     }
     pen.episodes[key] = world.time;
@@ -186,8 +329,13 @@ export function updatePenalties(
       const g = goalSide(r.alliance);
       // an IMPORT has crossed when its hull has, not its bounding box
       const foot = r.spec.imported ? robotHullWorld(r) : robotCorners(r);
-      if (foot.every((c) => g * c.x < 0) && touchingOpponent(world, r)) {
-        fire(`G402:${r.id}`, r.alliance, 'major', 'G402 auto interference');
+      const across = foot.every((c) => g * c.x < 0);
+      // shoved over by an opponent: only the one it rams is a foul (`SIM_PATCH` 30)
+      const put = C.simPatchAtLeast(world, 30) && putThere(world, r, `G402:${r.id}`, g * r.pos.x < C.SHOVED_NEAR, across, { x: -g, y: 0 }, commands);
+      if (across && touchingOpponent(world, r, (y) => !put || ramsAcross(world, r, y, { x: g, y: 0 }, commands))) {
+        fire(`G402:${r.id}`, r.alliance, 'major', 'G402 auto interference', r);
+      } else if (across && put && world.time - (pen.episodes[`G402:${r.id}`] ?? -Infinity) <= C.PENALTY_CLEAR && touchingOpponent(world, r, () => true)) {
+        pen.episodes[`G402:${r.id}`] = world.time; // excused, but still the contact that was billed
       }
     }
   }
@@ -230,18 +378,18 @@ export function updatePenalties(
       const oppInGate = robotInZone(oppBot, gateZoneTape(O));
       if (oInGate || oppInGate) {
         const exception = oInGate && robotInZone(oBot, tunnelStrip(O));
-        if (!exception) fire(`G424:${pairKey}`, opp, 'minor', 'G424 contact in the gate zone');
+        if (!exception) fire(`G424:${pairKey}`, opp, 'minor', 'G424 contact in the gate zone', oppBot);
       }
 
       // G426 LOADING ZONE protection — owner's own loading zone.
       if (robotInZone(ra, loadZone(O)) || robotInZone(rb, loadZone(O))) {
-        fire(`G426:${pairKey}`, opp, 'minor', 'G426 contact in the loading zone');
+        fire(`G426:${pairKey}`, opp, 'minor', 'G426 contact in the loading zone', oppBot);
       }
 
       // G427 BASE ZONE protection (endgame) — + credit the owner a full return.
       if (endgame && (robotInZone(ra, baseZone(O)) || robotInZone(rb, baseZone(O)))) {
         oBot.baseAwarded = true;
-        fire(`G427:${pairKey}`, opp, 'major', 'G427 contact in the base zone');
+        fire(`G427:${pairKey}`, opp, 'major', 'G427 contact in the base zone', oppBot);
       }
 
       // G425 SECRET TUNNEL — tunnelStrip(O) sits under O's goal but is OWNED by
@@ -249,7 +397,7 @@ export function updatePenalties(
       // intruder itself is in the strip (an owner defending its own tunnel is not
       // a foul), which is also what makes G424/G425 mutually exclusive above.
       if (robotInZone(oBot, tunnelStrip(O))) {
-        fire(`G425:${pairKey}`, O, 'minor', 'G425 contact in the secret tunnel');
+        fire(`G425:${pairKey}`, O, 'minor', 'G425 contact in the secret tunnel', oBot);
       }
     }
   }
@@ -263,6 +411,17 @@ export function updatePenalties(
   // ---- G422 pinning (ordered pairs, own second-accumulator) ---------------
   updatePins(world, dt, commands);
 }
+
+/** G408 as `overGrace` reads it: three, the one intake (which does not lift) out to where an artifact rests on it, and
+ *  what a robot can be pinned against */
+const DECODE_OVER: OverRule = {
+  limit: C.POSSESSION_LIMIT,
+  mouths: (r) => {
+    const m = mouthRegion(r.spec);
+    return m ? [{ x0: m.x0, x1: m.x1 + C.POSSESSION_CONTROL_MARGIN, y0: m.yc - m.half, y1: m.yc + m.half }] : [];
+  },
+  solid: decodeSolid,
+};
 
 /**
  * G408 — "No more than 3 at a time. A ROBOT may not simultaneously CONTROL more than 3
@@ -284,7 +443,7 @@ export function updatePenalties(
  * from ANOTHER rule would escalate it to a red — that is `awardCard`'s job, not this one's.)
  *
  * `controlledArtifacts` decides the count; POSSESSION_GRACE is how much control has to
- * ACCUMULATE on the leaky clock below.
+ * ACCUMULATE on the leaky clock below (`overGrace` decides both from `SIM_PATCH` 30).
  */
 function updatePossession(
   world: World,
@@ -293,6 +452,7 @@ function updatePossession(
   fire: FireFn,
 ): void {
   const pen = world.penalties;
+  const v30 = C.simPatchAtLeast(world, 30);
   /**
    * SWEEP THE PER-(ROBOT,ARTIFACT) CLOCKS FIRST.
    *
@@ -327,7 +487,12 @@ function updatePossession(
     // turned the exemption off for everyone who used it: the assist made the rule HARSHER for
     // its users than for a driver holding the button, which is the opposite of an assist.
     const intaking = (commands.get(r.id)?.intake ?? false) || autoIntakeOn(world, r);
-    const controlled = controlledArtifacts(world, r, dt, intaking);
+    // From `SIM_PATCH` 30 the count is `overGrace`'s: over the limit only once the driver has had the time to let one
+    // go. `open` is this robot's violation having been called and not ended, which takes PENALTY_CLEAR within the limit.
+    const ids = v30 ? new Set<number>() : undefined;
+    const open = v30 && world.time - (pen.episodes[`G408:${r.id}`] ?? -Infinity) <= C.PENALTY_CLEAR;
+    let controlled = controlledArtifacts(world, r, dt, intaking, undefined, ids);
+    if (ids) controlled = overGrace(world, r, dt, commands, ids, open, DECODE_OVER);
     const over = controlled - C.POSSESSION_LIMIT;
 
     // CLAUSE B's clock: one continuous stretch of controlling 4+. The INSTANCE is counted
@@ -340,6 +505,8 @@ function updatePossession(
       if (prev < C.MOMENTARY_S && now >= C.MOMENTARY_S) {
         pen.controlInstances[r.id] = (pen.controlInstances[r.id] ?? 0) + 1;
       }
+    } else if (v30) {
+      if (!open) pen.controlHeld[r.id] = 0; // one violation is one instance: a dip inside it only stops this clock
     } else {
       // ...and it DRAINS rather than snapping to zero, for the same reason the clock below
       // does. A pile shuffling against a bumper dips under four for a tick or two constantly,
@@ -356,12 +523,13 @@ function updatePossession(
     // for zero fouls, where the shove drew three and a card. A penalty the evasive version
     // of the same act dodges is worse than no penalty — it does not deter the behaviour, it
     // just selects for the technique.
-    let t = pen.possession[r.id] ?? 0;
+    // (from `SIM_PATCH` 30 `overGrace` has that clock, and this one times the continuing charge inside one violation)
+    let t = v30 && !open ? 0 : pen.possession[r.id] ?? 0;
     if (over > 0) {
       t += dt;
     } else {
       t = Math.max(0, t - dt * C.POSSESSION_LEAK);
-      if (t === 0) {
+      if (v30 ? !open : t === 0) {
         pen.possessionBilled[r.id] = 0; // fully drained — the next episode bills fresh
         pen.possessionRebill[r.id] = 0;
       }
@@ -371,10 +539,10 @@ function updatePossession(
     // The foul only OPENS on a tick that is actually over the limit, so the first MINOR
     // always corresponds to a real overage; the clock decides WHEN a violation stops being
     // incidental, not what it is billed for.
-    if (over > 0 && t >= C.POSSESSION_GRACE) {
+    if (over > 0 && (v30 || t >= C.POSSESSION_GRACE)) {
       // ONE episode, but N fouls — `fire` owns the edge-debounce (a held violation is one
       // episode, not a stream) and bills the first artifact over the limit.
-      if (fire(`G408:${r.id}`, r.alliance, 'minor', 'G408 over-possession')) {
+      if (fire(`G408:${r.id}`, r.alliance, 'minor', 'G408 over-possession', r)) {
         pen.possessionBilled[r.id] = 1;
       }
       // ...and the rest of the tariff TOPS UP as the pile grows. Billing only at the
@@ -383,7 +551,7 @@ function updatePossession(
       // one. It is a MINOR "per SCORING ELEMENT over the limit" — all of them.
       const billed = pen.possessionBilled[r.id] ?? 0;
       for (let i = billed; i < over; i++) {
-        awardFoul(world, r.alliance, 'minor', 'G408 over-possession');
+        awardFoul(world, r.alliance, 'minor', 'G408 over-possession', r);
       }
       if (over > billed) pen.possessionBilled[r.id] = over;
 
@@ -412,7 +580,7 @@ function updatePossession(
         pen.possessionRebill[r.id] = t;
         {
           for (let i = 0; i < over; i++) {
-            awardFoul(world, r.alliance, 'minor', 'G408 over-possession (continuing)');
+            awardFoul(world, r.alliance, 'minor', 'G408 over-possession (continuing)', r);
           }
         }
       }
@@ -678,6 +846,7 @@ export function controlledArtifacts(
   const clocked = new Set<number>();
   for (const k of Object.keys(pen.ballHold)) if (k.startsWith(prefix)) clocked.add(Number(k.slice(prefix.length)));
 
+  const bridge = C.simPatchAtLeast(world, 30); // an older replay counts a hold until it drains
   const held = new Set<number>();
   /**
    * Artifacts the robot is PHYSICALLY TOUCHING this tick, established hold or not.
@@ -710,9 +879,8 @@ export function controlledArtifacts(
        * simply never fired. Reported as "when I just push a clump in open space it doesn't
        * give me [the penalty]".
        *
-       * The drain is what bounds it: at POSSESSION_LEAK an artifact stops counting a couple of
-       * confirm-windows after the robot really has left it, and one that was never established
-       * has nothing to drain.
+       * POSSESSION_BRIDGE_S is what bounds it: past that gap the robot has left it. The drain never did (a 1.4 s
+       * push is 9 s from draining under the confirm window); it is only how fast the clock forgets.
        */
       const prev = pen.ballHold[key];
       if (prev !== undefined) {
@@ -722,7 +890,10 @@ export function controlledArtifacts(
           delete pen.ballAnchor[key];
         } else {
           pen.ballHold[key] = t;
-          if (t >= C.POSSESSION_CONFIRM) held.add(b.id);
+          const at = pen.ballAnchor[key];
+          if (t < C.POSSESSION_CONFIRM) {
+            if (at) delete at.left;
+          } else if (!bridge || !at || world.time - (at.left ??= world.time) <= C.POSSESSION_BRIDGE_S) held.add(b.id);
         }
       }
       continue;
@@ -730,6 +901,7 @@ export function controlledArtifacts(
     touching.add(b.id);
     const loc = rot({ x: b.pos.x - r.pos.x, y: b.pos.y - r.pos.y }, -r.heading);
     const anchor = pen.ballAnchor[key];
+    if (anchor) delete anchor.left;
     const carried = (pen.ballCarry ??= {});
     const stationed =
       anchor !== undefined && hyp(loc.x - anchor.x, loc.y - anchor.y) <= C.POSSESSION_DRIFT;
@@ -980,14 +1152,131 @@ export function controlledArtifacts(
   return r.hopper.length + controlled;
 }
 
-type FireFn = (key: string, offender: Alliance, severity: 'minor' | 'major', rule: string) => boolean;
+/** what `overGrace` needs that is not the same in every game */
+export interface OverRule {
+  /** how many a robot may control */
+  limit: number;
+  /** the intake mouths that are DOWN, in the robot's own frame */
+  mouths(r: RobotState): readonly { x0: number; x1: number; y0: number; y1: number }[];
+  /** what an artifact can be trapped against (the perimeter included) */
+  solid(p: Vec2): boolean;
+}
+
+/**
+ * A BUMP IS NOT CONTROL, TAKING ONE WITH YOU IS (`SIM_PATCH` 30): how long a robot with too many has to let one go.
+ *
+ * Baron's ruling, 2026-12-30. `controlledArtifacts` says which loose artifacts are being herded (`ids`); this says
+ * whether that is a violation yet. ONE clock per robot, so its driver can be shown it (`pen.over`), filling at
+ *  · `POSSESSION_TAKE_S` when the extra is on the robot (hopper, or `on` its frame) or in a lowered mouth going with it:
+ *    herded, or brought `POSSESSION_CREEP_DIST` at any speed;
+ *  · `POSSESSION_WALL_S` when it is in a lowered mouth, trapped on a solid the driver's stick is pushing it into;
+ *  · `POSSESSION_SHOVE_S` or `POSSESSION_SHOVE_DIST` when it is only being pushed.
+ * It drains at `POSSESSION_LEAK`, so flicking a pile along still adds up.
+ *
+ * A loose one counts only while the robot is moving and not backing off it, or is pressing it on a wall. That is what
+ * stops the clock when the driver lets go, rather than `POSSESSION_BRIDGE_S` later, and what leaves a parked robot out.
+ * Nor does one an opponent is shoving this robot onto, unless its own driver is really pushing at it too.
+ *
+ * `ids` holds the ones in `on` too. `open` is the caller's: this robot's violation has been called and has not ended. Returns the count the rule reads,
+ * which is at most the limit until the clock runs out.
+ */
+export function overGrace(
+  world: World,
+  r: RobotState,
+  dt: number,
+  commands: Map<number, RobotCommand>,
+  ids: ReadonlySet<number>,
+  open: boolean,
+  rule: OverRule,
+  geom?: ControlGeometry,
+  on?: ReadonlySet<number>,
+): number {
+  const pen = world.penalties;
+  const was = pen.over?.[r.id];
+  const radius = (b: Artifact): number => b.r ?? geom?.radius ?? C.BALL_RADIUS;
+  const isLoose = geom?.loose ?? ((b: Artifact): boolean => b.state.kind === 'ground');
+  const zone = geom?.carveOut ? geom.carveOut(r.alliance) : loadZone(r.alliance);
+  const home = zone && robotInZone(r, zone) ? zone : null;
+  const mouths = rule.mouths(r);
+  /** has this one come `POSSESSION_CREEP_DIST` with the robot, in its mouth? */
+  const brought = (b: Artifact): boolean => (was?.c?.[b.id] ?? 0) >= 1;
+  const inMouth = (b: Artifact): boolean => {
+    if (home && inRect(b.pos, home)) return false;
+    const p = rot({ x: b.pos.x - r.pos.x, y: b.pos.y - r.pos.y }, -r.heading);
+    // one nudged along rolls out ahead between nudges: once `brought`, its own width out is still in
+    const w = brought(b) ? 2 * radius(b) : 0;
+    return mouths.some((m) => p.x >= m.x0 - w && p.x <= m.x1 + w && p.y >= m.y0 - w && p.y <= m.y1 + w);
+  };
+  const aboard = r.hopper.length + (on?.size ?? 0);
+  const mouth = new Set(world.balls.filter((b) => !on?.has(b.id) && isLoose(b) && inMouth(b)));
+  const most = aboard + mouth.size;
+  if (!was && !open && Math.max(most, r.hopper.length + ids.size) <= rule.limit) return r.hopper.length + ids.size;
+
+  const stick = driveIntent(r, commands.get(r.id));
+  const push = hyp(stick.x, stick.y);
+  const shoved = shoves(world, r, other(r.alliance), commands);
+  /** is the driver pressing it on a solid, directly or through one more artifact? */
+  const trapped = (b: Artifact, toward: number): boolean => {
+    if (toward <= C.POSSESSION_WALL_STICK) return false;
+    for (let d = radius(b); d <= 3 * radius(b) + 1; d += 1) {
+      if (rule.solid({ x: b.pos.x + (stick.x / push) * d, y: b.pos.y + (stick.y / push) * d })) return true;
+    }
+    return false;
+  };
+  const leak = dt * C.POSSESSION_LEAK;
+  const round = (x: number): number => Math.round(x * 1e4) / 1e4; // (these ride every snapshot)
+  const came: Record<number, number> = {};
+  let taken = aboard;
+  let walled = 0;
+  let pushed = 0;
+  for (const b of world.balls) {
+    const had = was?.c?.[b.id] ?? 0;
+    const herded = ids.has(b.id) && !on?.has(b.id);
+    if (!mouth.has(b) && !herded && had === 0) continue;
+    const dx = b.pos.x - r.pos.x;
+    const dy = b.pos.y - r.pos.y;
+    const d = Math.max(hyp(dx, dy), 1e-6);
+    const toward = (stick.x * dx + stick.y * dy) / d;
+    const forced = toward < C.POSSESSION_OWN_STICK && shoved.some((s) => (s.x * dx + s.y * dy) / d > C.POSSESSION_SHOVED_STICK);
+    // how far it goes outward in the mouth, the roll off a pause included. A second's stop does not lose `brought`
+    const out = !forced && mouth.has(b) && (most > rule.limit || had > 0) ? (Math.max(0, (b.vel.x * dx + b.vel.y * dy) / d) * dt) / C.POSSESSION_CREEP_DIST : 0;
+    const c = round(clamp(had + (out || -leak), 0, 1 + C.POSSESSION_LEAK));
+    if (c > 0) came[b.id] = c;
+    if (forced) continue;
+    const pv = robotPointVelocity(r, b.pos);
+    const going = hyp(pv.x, pv.y) > C.POSSESSION_MOVE_MIN && (pv.x * dx + pv.y * dy) / d >= -C.POSSESSION_PUSH_MIN;
+    if (mouth.has(b) && going && (herded || brought(b))) taken++;
+    else if (mouth.has(b) && trapped(b, toward)) walled++;
+    else if (herded && going) pushed++;
+  }
+
+  const n = taken + walled + pushed;
+  let t = was?.t ?? 0;
+  if (open) t = 1;
+  else if (t >= 1) t = 0; // that one is over: the next has its own grace
+  else if (taken > rule.limit) t += dt / C.POSSESSION_TAKE_S;
+  else if (taken + walled > rule.limit) t += dt / C.POSSESSION_WALL_S;
+  else if (n > rule.limit) t += Math.max(dt / C.POSSESSION_SHOVE_S, (hyp(r.vel.x, r.vel.y) * dt) / C.POSSESSION_SHOVE_DIST);
+  else t -= leak;
+  t = round(clamp(t, 0, 1));
+  const creeping = Object.keys(came).length > 0;
+  if (t > 0 || creeping) (pen.over ??= {})[r.id] = { t, n, ...(creeping ? { c: came } : {}) };
+  else if (pen.over) {
+    delete pen.over[r.id];
+    if (Object.keys(pen.over).length === 0) delete pen.over;
+  }
+  return t >= 1 ? n : Math.min(n, rule.limit);
+}
+
+type FireFn = (key: string, offender: Alliance, severity: 'minor' | 'major', rule: string, by: RobotState) => boolean;
 
 /** G417 (TOUCHING an OPPOSING GATE — MAJOR) + G418.B (each classified ARTIFACT that
  * leaves an opponent's RAMP because their gate was opened — MAJOR per artifact).
  *
  * G417 fires when an opponent is TOUCHING the gate arm (`gateArmRect`): merely
  * touching the opponent's gate is a foul even if the robot never opens it (you don't
- * have to succeed in opening it — contact with the arm is the violation).
+ * have to succeed in opening it — contact with the arm is the violation). From `SIM_PATCH`
+ * 30 not one that an opponent SHOVED onto it (`putThere`), which pays G424 for the contact.
  *
  * G418.B is billed on the DRAIN, not on the touch: `rampBallIds` remembers which
  * classified artifacts were resting on each ramp last tick, and every one that has
@@ -1000,7 +1289,9 @@ type FireFn = (key: string, offender: Alliance, severity: 'minor' | 'major', rul
  * Responsibility (`gateCulprit`) is pinned to an opponent who actually WORKS the arm
  * (`pushingGate` — the physical push that lifts it), not to anyone merely brushing
  * it: an owner draining their own ramp while an opponent leans on the lever is the
- * owner's own doing, and stays unbilled. It clears once the gate shuts.
+ * owner's own doing, and stays unbilled. It clears once the gate shuts, and from `SIM_PATCH`
+ * 30 on any tick the owner is pushing its own arm with its STICK: one brush of a gate the owner
+ * was draining used to bill the whole ramp. Not on its velocity, which an opponent's shove gives it.
  *
  * Touching your OWN gate is legal (that is how an alliance clears its own overflow).
  * Matches the manual's Example 3: work the opponent gate => 1 G417 + one G418 per
@@ -1018,17 +1309,32 @@ function updateGateFouls(
     // loitering in the gate zone). Touching your own gate is legal, so only the
     // owner's opponents are flagged — and no push/opening is required.
     let opener: Alliance | null = null; // an opponent actually working it OPEN
+    let ownerOpens = false; // ...or the owner, with its own stick
+    const v30 = C.simPatchAtLeast(world, 30);
+    const arm = gateArmRect(a);
+    const g = goalSide(a);
     for (const r of world.robots) {
-      if (r.alliance === a) continue;
-      if (!robotIntersectsRect(r, gateArmRect(a))) continue;
-      fire(`G417:${a}:${r.id}`, r.alliance, 'major', 'G417 opponent gate');
+      const at = robotIntersectsRect(r, arm);
+      if (r.alliance === a) {
+        if (v30 && at && driveIntent(r, commands.get(r.id)).x * g >= C.GATE_PUSH_MIN_CMD) ownerOpens = true;
+        continue;
+      }
+      const to = { x: (arm.x0 + arm.x1) / 2 - r.pos.x, y: (arm.y0 + arm.y1) / 2 - r.pos.y };
+      const d = hyp(to.x, to.y);
+      // Shoved onto it: G424 only, and no episode key, which would award the PATTERN RP. The recommended answer,
+      // awaiting the owner's OK: delete this line, and the `to` and `d` above it, and touching it is a foul however the
+      // robot got there.
+      if (v30 && putThere(world, r, `G417:${a}:${r.id}`, d < C.SHOVED_NEAR, at, at ? { x: g, y: 0 } : { x: to.x / d, y: to.y / d }, commands)) continue;
+      if (!at) continue;
+      fire(`G417:${a}:${r.id}`, r.alliance, 'major', v30 ? 'G417 touching an opponent gate' : 'G417 opponent gate', r);
       if (pushingGate(r, commands.get(r.id) ?? ZERO_CMD, a)) opener = r.alliance;
     }
 
     // update who is responsible for gate a being open: an opponent who pushes it
     // takes the blame and keeps it through the drain; it clears once the gate is
     // shut (opened legally by the owner, or never opened at all => stays null)
-    if (opener) pen.gateCulprit[a] = opener;
+    if (ownerOpens) pen.gateCulprit[a] = null; // draining its own ramp is the owner's doing, whoever else touches the arm
+    else if (opener) pen.gateCulprit[a] = opener;
     else if (!goal.gateOpen) pen.gateCulprit[a] = null;
 
     // G418.B — bill the artifacts that actually LEFT the ramp since last tick
@@ -1048,13 +1354,13 @@ function updateGateFouls(
   }
 }
 
-/** does robot r share a recorded contact with any opposing robot this tick? */
-function touchingOpponent(world: World, r: RobotState): boolean {
+/** does robot r share a recorded contact with any opposing robot (that `counts`) this tick? */
+function touchingOpponent(world: World, r: RobotState, counts: (y: RobotState) => boolean): boolean {
   for (const { a, b } of world.rrContacts) {
     if (a !== r.id && b !== r.id) continue;
     const otherId = a === r.id ? b : a;
     const o = world.robots.find((x) => x.id === otherId);
-    if (o && o.alliance !== r.alliance) return true;
+    if (o && o.alliance !== r.alliance && counts(o)) return true;
   }
   return false;
 }
@@ -1078,8 +1384,11 @@ function escapeDir(pinner: RobotState, pinned: RobotState): { x: number; y: numb
  * which is where DECODE's rules live by design (see CLAUDE.md's note that `src/sim/` IS
  * DECODE's rules). The probe point is a FIELD point, not a robot, so the predicate is pure
  * geometry and a game can answer it from its own colliders.
+ *
+ * It gets the PATH, from the pinned robot's edge (`from`) to `PIN_WALL_SLOP` past it (`to`): the end point alone looks
+ * straight past a solid thinner than the slop. DECODE has none that thin.
  */
-export type PinSolid = (p: Vec2) => boolean;
+export type PinSolid = (from: Vec2, to: Vec2) => boolean;
 
 /**
  * Is `pinned` trapped against a SOLID with `pinner` on the open-field side?
@@ -1112,7 +1421,11 @@ function pinnedAgainstWall(pinner: RobotState, pinned: RobotState, solid?: PinSo
     x: pinned.pos.x + e.x * (reach + C.PIN_WALL_SLOP),
     y: pinned.pos.y + e.y * (reach + C.PIN_WALL_SLOP),
   };
-  if (solid) return solid(p);
+  return solid ? solid({ x: pinned.pos.x + e.x * reach, y: pinned.pos.y + e.y * reach }, p) : decodeSolid(p);
+}
+
+/** what a robot is held against on DECODE's field: the perimeter, the goals and the classifier channels (ramp and gate) */
+function decodeSolid(p: Vec2): boolean {
   if (Math.abs(p.x) >= C.FIELD_HALF || Math.abs(p.y) >= C.FIELD_HALF) return true; // perimeter
   for (const a of ['red', 'blue'] as Alliance[]) {
     // goalLineValue > 0 is BEHIND the goal face — inside the wedge. The probe point
@@ -1348,7 +1661,7 @@ function updatePins(world: World, dt: number, commands: Map<number, RobotCommand
        */
       while (st.seconds >= C.PIN_SECONDS * (st.billed + 1)) {
         st.billed += 1;
-        awardFoul(world, pinner.alliance, 'minor', 'G422 pinning');
+        awardFoul(world, pinner.alliance, 'minor', 'G422 pinning', pinner);
         pen.pinFouls[pinner.id] = (pen.pinFouls[pinner.id] ?? 0) + 1;
       }
     }

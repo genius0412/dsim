@@ -3917,6 +3917,11 @@ tr.lb-detail td {
   color: var(--ds-ink);
   margin-bottom: var(--ds-s-2);
 }
+/* the way on, under its words (`LoadFailed.tsx`) */
+.ds-empty[role='alert'] > .ds-btn {
+  display: flex;
+  margin: var(--ds-s-4) auto 0;
+}
 /* the SAME padding as .ds-empty (ui-standard §6: the panel must not jump when data lands) */
 .ds-loading {
   padding: var(--ds-s-6) var(--ds-s-5);

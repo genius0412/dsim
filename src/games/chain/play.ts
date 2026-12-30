@@ -3,9 +3,9 @@ import { fixedAimTurn } from '../../sim/aimTurn';
 import type { Alliance, Artifact, RobotCommand, RobotState, Vec2, World } from '../../types';
 import * as C from '../../config';
 import { clamp, datan2, dcos, dsin, hyp, nextRandom, rot, wrapAngle } from '../../math';
-import { robotExtents } from '../../sim/physics';
+import { robotExtents, robotIntersectsRect } from '../../sim/physics';
 import { polyFeature } from '../../sim/imported';
-import { autoOnly } from '../../sim/match';
+import { autoOnly, clockExpired } from '../../sim/match';
 import { chainImportLaunchLine, chainImportLaunchZ } from './importMech';
 import {
   CHAIN_ACCEL_DEPTH,
@@ -41,6 +41,7 @@ import {
   CHAIN_AIM_GAIN,
   CHAIN_LAUNCH_LINE_FRAC,
   CHAIN_LAUNCH_Z0,
+  CHAIN_LAUNCH_T_MAX,
   CHAIN_DRUM_INTERVAL,
   CHAIN_DRUM_JITTER,
   CHAIN_DRUM_SPEED,
@@ -75,6 +76,7 @@ import {
   accelSide,
   catalystCanReach,
   catalystDist,
+  catalystGrabReach,
   catalystMouth,
   catalystRailTarget,
   catalystTrackTarget,
@@ -316,7 +318,7 @@ export function updateChain(
     const ready = world.time >= (chain.catalystReadyAt[r.id] ?? 0);
     if (now && !held && ready) {
       chain.catalystReadyAt[r.id] = world.time + chainCatalystGeom(r.spec).cycle;
-      catalystAction(chain, r);
+      catalystAction(world, chain, r);
     }
     chain.catalystHeld[r.id] = now;
     // CATAPULT THROW — its own button, its own edge, sharing the one mechanism cooldown
@@ -516,6 +518,15 @@ export function updateChain(
       }
     }
   }
+  // LAB LEAVE (5 pt): judged once, on the last tick of AUTO, for a robot with no part of it in its Lab
+  // Area. The whole rule is this block and the two `leftLab` reads (the total below, `rankFacts.ts`).
+  if (C.simPatchAtLeast(world, 30) && world.match.phase === 'auto' && clockExpired(world.match.phaseTimeLeft - dt)) {
+    for (const rob of world.robots) {
+      if (labAreas(rob.alliance).some((lab) => robotIntersectsRect(rob, lab))) continue;
+      (chain.leftLab ??= {})[rob.id] = true;
+      world.events.push(`LEAVE +${CHAIN_PTS.labLeave}`);
+    }
+  }
 
   const isEndgame =
     (world.match.phase === 'post' && !autoOnly(world)) || // an auto-only run has no endgame: no PARK / ASCEND credit
@@ -531,6 +542,7 @@ export function updateChain(
       const st = chain.endgame[rob.id];
       eg += st === 'ascended' ? CHAIN_PTS.ringStandAscend : st === 'parked' ? CHAIN_PTS.labPark : 0;
       if (descended[rob.id]) eg += CHAIN_PTS.ringStandDescend; // auto descent (latched)
+      if (chain.leftLab?.[rob.id]) eg += CHAIN_PTS.labLeave; // AUTO Lab leave (latched)
     }
     world.match.scores[a].total = chain.particlePoints[a] + eg + world.match.scores[a].foulPoints;
     world.goals[a].classifiedCount = chain.scored[a]; // surfaces in worldHash
@@ -745,7 +757,8 @@ function launchAt(
   const netx = fwd.x * spd + r.vel.x;
   const nety = fwd.y * spd + r.vel.y;
   const vhx = Math.max(1, Math.abs(netx));
-  const tWall = Math.max(0.05, Math.abs(wall - px) / vhx);
+  // (capped from `SIM_PATCH` 30: a shot almost along the wall never reaches it, and flew hundreds of feet up)
+  const tWall = Math.min(C.simPatchAtLeast(world, 30) ? CHAIN_LAUNCH_T_MAX : Infinity, Math.max(0.05, Math.abs(wall - px) / vhx));
   world.balls.push({
     id: chain.nextBallId++,
     color: 'green',
@@ -1070,7 +1083,7 @@ function emptyHooks(chain: ChainState): { alliance: Alliance; index: number; pos
 /** edge action: place a carried ring on a reachable empty hook (else drop it), or pick
  * up the nearest reachable ring if not carrying one. Reach is the MECHANISM's — its
  * mouth on the mounted edge, its radius, and its cone (see `catalystCanReach`). */
-function catalystAction(chain: ChainState, rob: RobotState): void {
+function catalystAction(world: World, chain: ChainState, rob: RobotState): void {
   const g = chainCatalystGeom(rob.spec);
   const mine = chain.catalysts.find((c) => c.carriedBy === rob.id);
   if (mine) {
@@ -1106,7 +1119,7 @@ function catalystAction(chain: ChainState, rob: RobotState): void {
     // a SEATED ring is taken off its hook (de-scoring, legal on either goal) and so uses
     // the hook-reach radius; a loose ring on the floor uses the grab radius.
     const target = c.hook ? hookPos(c.hook.alliance, c.hook.index) : c.pos;
-    const radius = g.reach; // one claw does both jobs
+    const radius = c.hook ? g.reach : catalystGrabReach(rob.spec, world);
     if (!catalystCanReach(rob, target, radius)) continue;
     const d = catalystDist(rob, target);
     if (d < bestD) {
@@ -1129,6 +1142,7 @@ function catalystAction(chain: ChainState, rob: RobotState): void {
  * own hook, 'pickup' when a free/seated ring is reachable, else null. Also returns the target
  * position so the renderer can highlight it. */
 export function chainCatalystPrompt(
+  world: World,
   chain: ChainState,
   rob: RobotState,
 ): { action: 'pickup' | 'place' | 'fling'; target: { x: number; y: number } } | null {
@@ -1158,7 +1172,7 @@ export function chainCatalystPrompt(
   for (const c of chain.catalysts) {
     if (c.carriedBy !== null) continue;
     const target = c.hook ? hookPos(c.hook.alliance, c.hook.index) : c.pos;
-    const radius = g.reach; // one claw does both jobs
+    const radius = c.hook ? g.reach : catalystGrabReach(rob.spec, world);
     if (!catalystCanReach(rob, target, radius)) continue;
     const d = catalystDist(rob, target);
     if (d < bestD) {

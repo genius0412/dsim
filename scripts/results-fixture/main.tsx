@@ -7,6 +7,7 @@
  *
  *   ?case=bbVersus | bbSolo | decodeVersus | decodeSolo | chainVersus | bbRecord | decodeRecord | chainRecord
  *   &ranked=1  &two=1  &wait=1  &lost=1  &tie=1  &void=1  &long=1
+ *   &calls=1  the fouls by rule, long names among them   &names=1  the drivers' own names beside their robots
  *   &standing=wr | pb | rank | pending | anon   (a record run)
  *   &theme=light | dark
  *   &reveal=1  the score reveal plays first (without it reduced motion is asked for by the page, and they open at rest)
@@ -127,9 +128,22 @@ if (viewer === 'none') hud = { ...hud, spectator: true };
 if (qp.get('tie') === '1') hud = { ...hud, oppScore: hud.score };
 if (qp.get('void') === '1') hud = { ...hud, oppScore: { ...hud.oppScore, voided: true, total: 0 } };
 
+// ?calls=1: what was called, adding up to the DECODE board's points (a solo run's are its own)
+const calls = qp.get('calls') !== '1'
+  ? []
+  : versus
+    ? [
+        { offender: 'blue' as const, act: 'G417 touching an opponent gate', count: 1, points: 15, tick: 900 },
+        { offender: 'red' as const, act: 'G408 CONTROL of the opponent’s NECTAR', count: 1, points: 5, tick: 1500 },
+      ]
+    : [
+        { offender: 'red' as const, act: 'G408 over-possession', count: 17, points: 85, tick: 900 },
+        { offender: 'red' as const, act: 'G417 touching an opponent gate', count: 1, points: 15, tick: 1500 },
+      ];
+if (calls.length && !versus) hud = { ...hud, oppScore: { ...hud.oppScore, foulPoints: 100 }, fouls: { ...hud.fouls, red: { minor: 17, major: 1 } } };
 const practiceRun = {
   replay: { setups } as unknown as Replay,
-  result: { score: viewer === 'blue' ? { red: hud.oppScore.total, blue: hud.score.total } : { red: hud.score.total, blue: hud.oppScore.total }, foulPoints: { red: 0, blue: 0, [viewer === 'blue' ? 'red' : 'blue']: record ? hud.oppScore.foulPoints : 0 } },
+  result: { score: viewer === 'blue' ? { red: hud.oppScore.total, blue: hud.score.total } : { red: hud.score.total, blue: hud.oppScore.total }, foulPoints: { red: 0, blue: 0, [viewer === 'blue' ? 'red' : 'blue']: hud.oppScore.foulPoints } },
 } as unknown as { replay: Replay; result: ReplayResult };
 if (qp.get('beaten') === '1') {
   const kept = (score: number, replay: Replay): void => {
@@ -216,6 +230,8 @@ const show = (waiting: boolean): void =>
       onReportScore={online ? noop : undefined}
       setups={setups as never}
       recordRun={record}
+      fouls={calls}
+      drivers={qp.get('names') === '1' ? setups.map((s, i) => ({ robotId: s.id, name: ['Alice', 'Bob', 'Maximiliano_Feather', 'Dee'][i] })) : undefined}
       localRobotId={viewer === 'blue' ? setups.find((x) => x.alliance === 'blue')?.id : viewer === 'none' ? undefined : 0}
       returnAt={returnAt}
       revealBus={() => audio.revealBus()}

@@ -4,7 +4,7 @@ description: The default keyboard and gamepad bindings, how to rebind them, hold
 nav: Controls and gamepads
 order: 40
 schema: article
-updated: 2026-11-27
+updated: 2026-12-30
 -->
 <h1>Keyboard and gamepad controls in DSIM</h1>
 <p class="lede">Every default binding, where to change it, and a checklist for a controller that does nothing or drives the wrong way.</p>
@@ -31,8 +31,8 @@ updated: 2026-11-27
 <tr><td>Flip front</td><td><kbd>F</kbd></td><td>Y</td><td>All</td></tr>
 <tr><td>Park mode</td><td><kbd>P</kbd></td><td>X</td><td>All</td></tr>
 <tr><td>Start match</td><td><kbd>ENTER</kbd></td><td>START</td><td>All</td></tr>
-<tr><td>Restart</td><td><kbd>R</kbd></td><td>BACK</td><td>All</td></tr>
-<tr><td>Menu</td><td><kbd>ESC</kbd> (fixed)</td><td>D-RIGHT</td><td>All</td></tr>
+<tr><td>Restart (asks once during a match)</td><td><kbd>R</kbd></td><td>BACK</td><td>All</td></tr>
+<tr><td>Match menu</td><td><kbd>ESC</kbd> (fixed)</td><td>D-RIGHT</td><td>All</td></tr>
 <tr><td>Next flywheel speed</td><td><kbd>Z</kbd></td><td>RS</td><td>DECODE</td></tr>
 <tr><td>Catalyst pick up / place</td><td><kbd>C</kbd></td><td>LB</td><td>Chain Reaction</td></tr>
 <tr><td>Catapult throw</td><td><kbd>V</kbd></td><td>LS</td><td>Chain Reaction</td></tr>
@@ -66,7 +66,7 @@ updated: 2026-11-27
 <dt>Stick axes</dt>
 <dd>For controllers with a non-standard layout. See the checklist below.</dd>
 </dl>
-<p>The Gamepad card holds the rest. <strong>Trigger threshold</strong> (10 to 90 percent of travel, default 35) is how far a trigger must move to count as pressed. <strong>Combo wait</strong> (20 to 200 ms, default 80) is how long a button that belongs to a combo waits before firing alone, and the slider is disabled until a combo is bound. <strong>Controller menu navigation</strong> lets a connected controller move around the menus. In a match the controller drives only the robot.</p>
+<p>The Gamepad card holds the rest. <strong>Trigger threshold</strong> (10 to 90 percent of travel, default 35) is how far a trigger must move to count as pressed. <strong>Combo wait</strong> (20 to 200 ms, default 80) is how long a button that belongs to a combo waits before firing alone, and the slider is disabled until a combo is bound. <strong>Controller menu navigation</strong> lets a connected controller move around the menus. In a match the controller drives only the robot, except while the match menu is open: there it moves through the menu, whatever this setting says.</p>
 <p>Two or three buttons held together can be bound as a combo: hold them while binding.</p>
 
 <h2 id="troubleshooting">Controller not seen, or mapped wrongly</h2>

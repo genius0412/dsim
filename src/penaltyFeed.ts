@@ -1,4 +1,4 @@
-import type { Alliance, CardColor, PinState } from './types';
+import type { Alliance, CardColor, PinState, World } from './types';
 import { parsePenaltyEvent, type CardLine, type PenaltyLine } from './sim/penaltyLog';
 
 /**
@@ -145,6 +145,31 @@ export function pinViews(
     if (a) out.push({ key, pinnerAlliance: a, counting: st.seconds > 0 });
   }
   return out;
+}
+
+/**
+ * THE LINE A DRIVER GETS FOR AS LONG AS LETTING ONE GO HELPS: `HOLDING 5 · LET ONE GO`, or null.
+ * For `robotId` alone, off `PenaltyState.over` (an older server sends none). It stays up once the violation
+ * is called, because holding on is charged again. An entry can stand with a legal `n` while something creeps
+ * along in the intake.
+ */
+export function overLine(world: World, robotId: number, limit: number | undefined): string | null {
+  const over = world.penalties.over?.[robotId];
+  if (!over || limit === undefined || over.n <= limit) return null;
+  const extra = over.n - limit;
+  return `HOLDING ${over.n} · LET ${extra === 1 ? 'ONE' : extra} GO`;
+}
+
+/** a pushed artifact bounces, so the count can pass the limit for under a tenth of a second: too short to read */
+export const OVER_HOLD_MS = 500;
+
+/** `line`, kept up for `OVER_HOLD_MS` at least from when it appeared. Moves `s` on. */
+export function heldLine(s: { line: string | null; at: number }, line: string | null, now: number): string | null {
+  if (line !== null) {
+    if (s.line === null) s.at = now;
+    s.line = line;
+  } else if (now - s.at >= OVER_HOLD_MS) s.line = null;
+  return s.line;
 }
 
 /** how long a latched pin must stay GONE before it counts as ended — longer than any gap a

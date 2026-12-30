@@ -59,7 +59,11 @@ const GOLDEN: Record<number, Record<string, string[]>> = {
     // `fixed.ts` pins the physics apart from it. Stamped 24, the scene still lands on the row it had.
     // `SIM_PATCH` 26 (2026-12-28): a robot over the size rules is trimmed, and the scene's Forager is 14 in long, not 15. No
     // gate, so every 2D row was re-pinned; the StarterBot of the 3D solo is the size it was.
-    'biobuzz 2v2 (2d)': ['e73f4f09835c2a5a', '27f64560727c9c70', '9d19f1a53e220eed', 'd64c33f037509580', '3d1bfd2739841cd6', 'a15d7365ecffd994'],
+    // `SIM_PATCH` 30 (2026-12-30): G407's time to let one go, the AUTO-to-TELEOP break, and G402's shoves (`putThere`) and
+    // one foul for one crossing. Only penalty state moves; `fixed.ts`
+    // pins the physics apart from it. Stamped 29, the scene still lands on the row it had.
+    'biobuzz 2v2 (2d)': ['25e8d6ec972b1b27', 'c7979034d1b14062', '7ae1af8c9891b6d3', '6de898d728fd2781', '96216f4688784783', '59edaded27c0ffa4'],
+    'biobuzz 2v2 (2d) @ patch 29': ['e73f4f09835c2a5a', '27f64560727c9c70', '9d19f1a53e220eed', 'd64c33f037509580', '3d1bfd2739841cd6', 'a15d7365ecffd994'],
     'biobuzz 2v2 (2d) @ patch 24': ['e73f4f09835c2a5a', 'ca9dfa55fb95560b', 'd5a4bf253edd92fd', 'e4914c7d9db812e8', '9a7617d8fb76888e', '899bbd351320f3a4'],
     'biobuzz 2v2 (2d) @ intake down': ['ec629ae50170c3db', 'dd42346db5c48c39', '6a25e70a06139728', 'a431b847689371f0', '722396467768f8bf', 'd5f347c019f56911'],
     'biobuzz 2v2 (2d) @ patch 17': ['ec629ae50170c3db', 'c75565f8d508714b', 'c48a9f9dea1a8660', '3f579555e0d0e90a', '3677df43f3cc10f8', '8edfc9d67800c633'],
@@ -116,6 +120,24 @@ export function goldenChecks(check: Check): void {
             setup(3, 'red', preset(3), 1),
           ]),
         ),
+      step: biobuzzStep,
+      command: bbCommand,
+      ticks: 2400,
+      every: 400,
+    },
+    {
+      name: 'biobuzz 2v2 (2d) @ patch 29',
+      game: 'biobuzz',
+      build: () =>
+        armed(
+          createBiobuzzWorld('match', 31, [
+            setup(0, 'blue', preset(0), 0),
+            setup(1, 'red', preset(1), 0),
+            setup(2, 'blue', preset(2), 1),
+            setup(3, 'red', preset(3), 1),
+          ]),
+        ),
+      patch: 29,
       step: biobuzzStep,
       command: bbCommand,
       ticks: 2400,

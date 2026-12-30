@@ -6,7 +6,7 @@
  * situation is staged at WORLD CONSTRUCTION and never into a running world, because solo
  * practice is recorded and a replay rebuilds from `{seed, setups, commands}` alone.
  */
-export { TutorialRunner } from './runner';
+export { TutorialRunner, tutorialAssists } from './runner';
 export { tutorialSeen, markTutorialSeen, clearTutorialSeen } from './flag';
 export { control, driveHint, hintText, keyFor, padFor, say } from './hints';
 export type { Hint, HintKey, HintPart, TutorialHintCtx, TutorialSpec, TutorialStep, TutorialView } from './types';
