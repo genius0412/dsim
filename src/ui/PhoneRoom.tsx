@@ -201,9 +201,16 @@ export function PhoneRoom(props: RoomScreenProps) {
           <span aria-hidden="true">←</span>
         </button>
         <h1>{props.title}</h1>
-        <button type="button" className="ds-btn ph-key ph-room-code" onClick={props.onCopy} aria-label={`Copy the room code, ${props.code.split('').join(' ')}`}>
-          {props.code} · {props.copied ? 'Copied' : 'Copy'}
-        </button>
+        {props.code && (
+          <button type="button" className="ds-btn ph-key ph-room-code" onClick={props.onCopy} aria-label={`Copy the room code, ${props.code.split('').join(' ')}`}>
+            {props.code} · {props.copied === 'code' ? 'Copied' : 'Copy'}
+          </button>
+        )}
+        {props.onCopyLink && (
+          <button type="button" className="ds-btn ph-key" onClick={props.onCopyLink}>
+            {props.copied === 'link' ? 'Copied' : 'Copy link'}
+          </button>
+        )}
         {props.onInvite && (
           <button type="button" className="ds-btn ph-key" onClick={props.onInvite}>
             Invite

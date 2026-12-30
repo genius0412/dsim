@@ -1090,8 +1090,8 @@ The old P2P lockstep/mesh/TURN/Supabase-lobby is DELETED. Full roadmap: `docs/ne
   many regions, and a CUSTOM room code is BARE: a matchmaker-staged room is `iad-abc123` and
   the proxy routes on the code alone, but a code two friends share carries nothing. A socket
   opened with no hint lands on whichever machine Fly's anycast puts nearest to the JOINER,
-  which has no such room and opens an EMPTY one with the same code — two lobbies, one code,
-  both sides waiting, no error on either screen. So the HOST's region always wins; empty means
+  which has no such room and used to open an EMPTY one with the same code — two lobbies, one code,
+  both sides waiting, no error on either screen (a typed code is refused there now, see ROOM LINKS). So the HOST's region always wins; empty means
   genuinely unknown (an invite from before `0029`, a single-region deploy, or a code typed by
   hand) and keeps the joiner's own pick.
   **The region is an ARGUMENT to `Lobby.join()`, never a component state a caller hopes is
@@ -1106,4 +1106,17 @@ The old P2P lockstep/mesh/TURN/Supabase-lobby is DELETED. Full roadmap: `docs/ne
   The same discipline covers `spectateRoom` (passes `region` for a bare code) and the auto-join
   guard, which was a never-reset `useRef(false)`: accepting a SECOND invite without leaving the
   lobby did nothing at all. It keys on the room CODE.
+- **ROOM LINKS, AND A CODE NOBODY HAS OPEN** (`roomLinkRules.ts`, `roomLink.ts` in `src/ui/`). ⚠️ `mustExist` is a server
+  change; everything else works on an older server.
+  - A code the player was GIVEN (typed, a Browse row, a link) joins with `mustExist` and is refused with `no_room`. An older
+    server ignores the field and opens an empty room, so the client also leaves a room its own join made (`madeByMyJoin`, on
+    the first roster). Never on a LAN, in an activity, for an invite or challenge (its host may still be on the way), on a
+    reconnect, or for a room this screen was already in: after a restart the first one back makes it again.
+  - ⚠️ **A join that may make an ordinary room always carries `RoomConfig.settings`** (`Lobby.roomConfig`), the last ones that
+    room had when it had any; without them the server builds the old kind, with no settings panel. Creation takes only the
+    preset, visibility and run length, so the host then sends the seats and sides back with `roomSettings`.
+  - The address is `/<game>/lobby#<region>-<CODE>`. ⚠️ **The code goes in the FRAGMENT, never the path or a query**: no
+    request log, `Referer`, page count or title sees it. `App.navigate` drops it, so a match start and Leave both do.
+  - A note in the history entry (`noteEntry`) says this tab was in the room, for ten minutes: a reload, Back or Forward goes
+    straight in. Any other opening, a copied link or a restored old session, asks first (`RoomLinkAsk`).
 

@@ -66,8 +66,10 @@ export interface RoomScreenProps {
   code: string;
   /** where the room runs, when there is more than one region */
   region?: string;
-  copied: boolean;
+  copied: 'code' | 'link' | null;
   onCopy: () => void;
+  /** absent where no link reaches the room (LAN, an activity, a record run) */
+  onCopyLink?: () => void;
   /** opens the friends panel's invite list (signed in only) */
   onInvite?: () => void;
   onLeave: () => void;
@@ -354,12 +356,19 @@ export function RoomScreen(props: RoomScreenProps) {
         </button>
         <h1 className="rm-title">{props.title}</h1>
         <div className="rm-code">
-          <span className="rm-code-v" aria-label={`Room code ${props.code.split('').join(' ')}`}>
-            {props.code}
+          <span className="rm-code-v" aria-label={props.code ? `Room code ${props.code.split('').join(' ')}` : 'No room code yet'}>
+            {props.code || '······'}
           </span>
-          <button type="button" className="ds-btn small" onClick={props.onCopy}>
-            {props.copied ? 'Copied' : 'Copy code'}
-          </button>
+          {props.code && (
+            <button type="button" className="ds-btn small" onClick={props.onCopy}>
+              {props.copied === 'code' ? 'Copied' : 'Copy code'}
+            </button>
+          )}
+          {props.onCopyLink && (
+            <button type="button" className="ds-btn small" onClick={props.onCopyLink}>
+              {props.copied === 'link' ? 'Copied' : 'Copy link'}
+            </button>
+          )}
           {props.onInvite && (
             <button type="button" className="ds-btn small" onClick={props.onInvite}>
               Invite

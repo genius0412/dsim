@@ -930,6 +930,9 @@ export type ClientMsg =
       group?: string;
       /** `'rooms3'`: put me on whichever side has more open seats (a fresh join, not a seat pick) */
       anySide?: boolean;
+      /** a code the player was GIVEN (typed, a row, a link): refuse with `no_room` rather than open an
+       *  empty room under it. An older server ignores it and opens one, which the client then leaves. */
+      mustExist?: boolean;
     }
   // reclaim an in-match slot after a transient socket drop (within the grace
   // window) — the server rebinds the robot to the new connection and resyncs
@@ -1311,6 +1314,8 @@ export type ErrorCode =
    * code lets a screen offer the switch instead of just reading it back.
    */
   | 'game_mismatch'
+  /** a join with `mustExist` named a code nobody has open here */
+  | 'no_room'
   /**
    * The account's email address is not verified and this server requires it
    * (`REQUIRE_VERIFIED_EMAIL`, server/auth.ts): ranked queueing, a record room, a practice

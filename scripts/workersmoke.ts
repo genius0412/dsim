@@ -1267,6 +1267,19 @@ async function spread(s: Server): Promise<void> {
 async function seats(s: Server): Promise<void> {
   const L = (name: string): string => `B[${s.label}]: rooms3 ${name}`;
   const open = (): Promise<Sock> => new Sock(s.url).open();
+  // a code the player was given (`mustExist`) opens no empty room; the same code can then be made
+  const given = newCode();
+  const F = await open();
+  F.send({ t: 'join', room: given, config: { kind: 'versus', game: 'decode' }, player: makePlayer('F', 'red', 0), caps: CLIENT_CAPS, mustExist: true });
+  const gone = await F.until('error');
+  check(L('⚠️ mustExist: a code nobody has open is refused as no_room'), gone?.code === 'no_room' && F.clientId === '', gone?.message);
+  const M = await open();
+  M.join(given, { kind: 'versus', game: 'decode' }, 'M', 'red');
+  check(L('...no room was left under it: an ordinary join makes it, as host'), !!(await M.until('roster', (m) => m.players.length === 1 && m.hostId === M.clientId)));
+  F.send({ t: 'join', room: given, config: { kind: 'versus', game: 'decode' }, player: makePlayer('F', 'blue', 0), caps: CLIENT_CAPS, mustExist: true });
+  check(L('...and mustExist joins a room that is there'), !!(await M.until('roster', (m) => m.players.length === 2)));
+  F.close();
+  M.close();
   const code = newCode();
   const cfg: RoomConfig = { kind: 'versus', game: 'decode', settings: { preset: 'casual-1v1', perAlliance: { red: 1, blue: 1 }, teamSwitch: true, listed: false } };
   const H = await open();

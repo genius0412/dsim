@@ -156,11 +156,13 @@ export class LobbyClient {
    * see `src/net/credentials.ts` for why that check lives at the send boundary rather than at
    * this call site and the two others like it. Do NOT re-derive the rule here.
    */
-  join(room: string, player: Omit<LobbyPlayer, 'clientId'>, config?: RoomConfig, group?: string, anySide?: boolean): void {
+  join(room: string, player: Omit<LobbyPlayer, 'clientId'>, config?: RoomConfig, group?: string, anySide?: boolean, mustExist?: boolean): void {
     const doJoin = async (): Promise<void> => {
       const authToken = (await getAuthToken()) ?? undefined;
       this.transport.send(
-        encodeMsg({ t: 'join', room, player, config, authToken, caps: CLIENT_CAPS, channel: appChannel(), group, ...(anySide ? { anySide: true } : {}) }),
+        encodeMsg({ t: 'join', room, player, config, authToken, caps: CLIENT_CAPS, channel: appChannel(), group, ...(anySide ? { anySide: true } : {}),
+          // not on a reconnect to a room we were in: a restarted server has none of them yet
+          ...(mustExist && this.clientId === '' ? { mustExist: true } : {}) }),
       );
       // `send` drops a frame on a socket that closed during the token read
       if (this.joinSentAt === null && this.transport.isOpen) this.joinSentAt = Date.now();

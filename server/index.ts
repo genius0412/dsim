@@ -3641,6 +3641,11 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
      * reasoning is in the comment below; this is only its value moved earlier.
      */
     const wantGroup = typeof msg.group === 'string' ? msg.group.replace(/[^A-Za-z0-9._:-]/g, '').slice(0, 64) : '';
+    // the player was given this code, so an empty room under it is never what they meant
+    if (!r && msg.mustExist === true) {
+      send({ t: 'error', code: 'no_room', message: 'No room with that code.' });
+      return;
+    }
     if (!r && MAX_ROOMS > 0 && roomsHoldingCapacity() >= MAX_ROOMS) {
       // AT CAPACITY. Refuse to HOST anything new; joining a room that already exists
       // here is always allowed, because that player's partner is already on this

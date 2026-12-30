@@ -59936,5 +59936,65 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
   check('part colors: a deleted part keeps its colour for Restore all; nothing of a colour names a body after a new file is read', J(em.deleteBodies(c1, [2], false).setup.colors) === J(red) && em.readSetup(c1.setup, {}).colors === undefined);
 }
 
+/**
+ * ROOMS BY CODE AND BY LINK: a code nobody has open is said rather than opened empty, a room is made with
+ * its settings, and its address brings this tab back but asks anybody else first (docs/area/netcode.md,
+ * ROOM LINKS; the server's own refusal is run through its real door in workersmoke "mustExist").
+ */
+{
+  const link = await import('../src/ui/roomLinkRules');
+  const J = (x: unknown): string => JSON.stringify(x);
+  const lob = readFileSync('src/ui/Lobby.tsx', 'utf8').replace(/\r\n/g, '\n');
+  const appSrc = readFileSync('src/ui/App.tsx', 'utf8').replace(/\r\n/g, '\n');
+  const seat = (id: string) => ({ clientId: id }) as unknown as import('../src/net/protocol').LobbyPlayer;
+
+  // ONLINE-1 (`lobbyClient.ts` reads `import.meta.env`, so its frame is pinned here and run in workersmoke)
+  check('room links: a given code must exist only until the room has answered; a reconnect may make it again',
+    /\(mustExist && this\.clientId === '' \? \{ mustExist: true \} : \{\}\)/.test(readFileSync('src/net/lobbyClient.ts', 'utf8')) &&
+      /if \(!r && msg\.mustExist === true\) \{\s*send\(\{ t: 'error', code: 'no_room'/.test(readFileSync('server/index.ts', 'utf8')));
+  const by = link.madeByMyJoin;
+  check('room links: an older server’s empty room is known by its first roster (alone, host, nobody watching)',
+    by([seat('me')], 'me', 0, 'me') && !by([seat('me')], 'me', 1, 'me') && !by([seat('me'), seat('b')], 'me', 0, 'me') &&
+      !by([seat('me')], 'b', 0, 'me') && !by([], '', 0, ''));
+  check('room links: a typed code, a Browse row and a link are looked for; an invite and a challenge are not',
+    (appSrc.match(/find: true \}/g) ?? []).length === 3 &&
+      /setPendingAutoJoin\(\{ room: invite\.room, config, region: invite\.region \?\? undefined \}\)/.test(appSrc) &&
+      /const find = findRef\.current && !adopted && !lanActive\(\) && !group && !isRecord && !how\.inRoom && keptRef\.current\?\.code !== roomCode;/.test(lob));
+  check('room links: the “No room” card offers to make it, with its settings',
+    /errorCode === 'no_room' \?[\s\S]{0,900}makeRoom\(code\);[\s\S]{0,80}Make a room with this code/.test(lob));
+
+  // ONLINE-2 and ONLINE-10: every ordinary room this screen can open carries settings
+  check('room links: a challenge, an invite and TRY AGAIN send the room’s settings, the last known ones first',
+    /const shape = creatingRef\.current \|\| \(autoEntry && config\.kind === 'versus' && !find && !group && !lanActive\(\)\);/.test(lob) &&
+      /settings: kept\s*\? kept\s*: shape\s*\? coerceRoomSettings\(/.test(lob) &&
+      /keptRef\.current = \{ code: roomCode, settings: set \};/.test(lob) &&
+      /creatingRef\.current = !isRecord && \(serverRooms2 \|\| !lanActive\(\)\);/.test(lob) &&
+      /madeByMyJoin\([^\n]*\n\s*lobby\.roomSettings\(\{ perAlliance: was\.perAlliance, teamSwitch: was\.teamSwitch \}\);/.test(lob));
+
+  // UI-3
+  const screenSrc = readFileSync('src/ui/RoomScreen.tsx', 'utf8');
+  const phoneSrc = readFileSync('src/ui/PhoneRoom.tsx', 'utf8');
+  check('room links: no code and nothing to copy until the room has answered',
+    /code="" \/\/ held back/.test(lob) && /\{props\.code && \(\s*<button[^>]*onClick=\{props\.onCopy\}/.test(screenSrc) &&
+      /\{props\.code && \(\s*<button[^>]*onClick=\{props\.onCopy\}/.test(phoneSrc));
+
+  // ONLINE-4: the address
+  const R = ['iad', 'lhr'];
+  const p = (h: string) => J(link.parseRoomHash(h, R));
+  check('room links: the address round-trips with and without a region, and an unknown region is left out',
+    p(link.roomHash('bcd234', 'lhr')) === J({ code: 'BCD234', region: 'lhr' }) && p(link.roomHash('BCD234')) === J({ code: 'BCD234' }) &&
+      p('#syd-BCD234') === J({ code: 'BCD234' }));
+  check('room links: another fragment is not a room',
+    ['', '#', '#standing', '#tab=users', '#BCD23', '#BCD2345', '#OOOOOO', '#iad-abc123'].every((h) => link.parseRoomHash(h, R) === null));
+  const mark = { code: 'BCD234', at: 1_000_000, name: 'Alice' };
+  const fresh = (at: number, m: unknown = mark, code = 'BCD234') => link.freshMark(m, code, at) !== null;
+  check('room links: only this tab’s own room of the last ten minutes opens by itself; a link or an old session asks',
+    fresh(1_000_000) && fresh(1_000_000 + 9 * 60_000) && !fresh(1_000_000 + 10 * 60_000) && !fresh(999_999) &&
+      !fresh(1_000_000, null) && !fresh(1_000_000, {}) && !fresh(1_000_000, mark, 'BCD235'));
+  check('room links: the code goes in the fragment only, and every in-app way out (a match start, Leave) drops it',
+    /`\$\{origin\}\/\$\{game\}\/lobby\$\{roomHash\(code, region\)\}`/.test(readFileSync('src/ui/roomLink.ts', 'utf8')) &&
+      /setRoomAsk\(null\);\n    dropRoomAddress\(\);[\s\S]{0,700}pushRoute\(url\)/.test(appSrc));
+}
+
 console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAILURES`);
 process.exit(failures === 0 ? 0 : 1);
