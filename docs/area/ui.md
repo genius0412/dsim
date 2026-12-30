@@ -451,21 +451,36 @@ that are hardest to test.
 ### The in-match contract
 
 **In a match the pad is the robot's.** `GameView` calls `suspendPadNav('match')` for its whole
-mount, so there are no focus moves and no synthetic clicks while somebody is driving. The
+mount except while the match menu is open, so there are no focus moves and no synthetic clicks while
+somebody is driving. A direction still held from the match when the menu opens moves nothing (`spent`). The
 Controls screen stands the layer down the same way while a rebind is armed
 (`suspendPadNav('capture')`) — without it, A-to-activate binds A to whatever row was just opened.
 
 - **A registry, not a boolean.** The two reasons OVERLAP (Controls is reachable from a match),
   and with a boolean the second release would undo the first.
-- ⚠️ **`GameView`'s effect is MOUNT-ONCE, with `onExit` in a ref.** It is a fresh arrow every
+- ⚠️ **`GameView`'s handler is MOUNT-ONCE, with `menuKey` in a ref.** `onExit` is a fresh arrow every
   render and `App` re-renders on its own every few seconds (the presence poll), so depending on
-  it would tear the suspension down and rebuild it mid-match — the same trap the capture effects
+  it would tear the handler down and rebuild it mid-match — the same trap the capture effects
   above document.
 - **The way back in is the MENU button**, watched even while the layer is suspended because it
   is the way back out. Default `PAD_MENU_BUTTON` (15, D-RIGHT): the one standard-mapping index
   no default bind uses, and `npm test` asserts that against `DEFAULT_BINDINGS` rather than
   trusting the comment, because a future default taking it would make the button that leaves a
   match also drive the robot.
+- **THE MATCH MENU IS ON EVERY DEVICE** (2026-12-30; ⚠️ Esc opening it awaits the owner's OK). While a run is
+  going (AUTO, transition, driver-controlled, Free Drive), Esc, MENU, `?` and the pad's menu button open the
+  menu a phone already had, and Esc resumes. Everywhere else Esc still leaves at once: loading, the start card, the
+  countdown, the results, a lost link, watching (`menuKey`, `running`).
+  - **R / pad Back, RESET and NEW RUN open it on Start over while the clock runs** (`GameController.asksRestart`);
+    R again, Enter or pad A confirms. R in a menu opened by Esc only moves there. The start card, Free Drive and a
+    co-op vote stay instant.
+  - Solo pauses. Online the match goes on and the robot gets no commands: `InputManager.setCovered` stands the
+    keyboard and pad down (so Enter and Space work the menu's buttons), and a press or a held key from before or
+    under the menu counts only once pressed again.
+  - It closes itself when the match ends or the link drops. Losing the window leaves it open.
+  - `ControlsTable` (first-time setup's) lists the live binds, wherever there is a keyboard or a pad.
+  - **THE CONTROLS LINE** (`ControlHint`): the first 10 s of a device's first three runs, on the device in use, never
+    in the tutorial. It is in the event log's column under the pinned notices, so it covers none of them.
 - ⚠️ **EDGE CONSUMPTION.** The press that opens the menu must not also drive, and the press that
   closes it must not fire a shot. `maskPadButtons(held)` records everything held at that instant;
   `GamepadInput.sample` runs `applyPadMask` over the held list **before the chord resolver sees
@@ -1134,6 +1149,7 @@ names a setpoint wheel's speed (and preset) and READY / SPIN UP.
   the card (`queueShrink.ts`, owner: obvious that you are in the queue): a copy of the panel travels to
   the bar's box over `--ds-dur-shrink` as the bar fades in. Only a bar mounting right after a popup
   unmounted plays it; not the overlay chip, not a reload, not under `prefers-reduced-motion`.
+- **Leaving a match replaces its `/play` history entry** (`navigate`), so Back never lands on a match that is gone.
 - Visible MENU/RESET buttons on the game screen (don't rely on Esc/R knowledge); "MATCH
   BEGINS IN" text lead-in before the 3-2-1 digits.
 - END GAME at 20 s left (`ENDGAME_START` / `CHAIN_ENDGAME_S`): warning cue + HUD label/tint.
@@ -1237,7 +1253,8 @@ names a setpoint wheel's speed (and preset) and READY / SPIN UP.
   the field has been framed around it (`framed`, two frames), then fades. It used to leave ~240 ms before the
   first HUD, and over the 2D view it flashed from dark to the light page: `.flat` is that view's themed ground.
 - **THE START CARD** (solo practice, before the countdown; `.pre-card`): the side as a filled band, robot,
-  auto and motif as label and value rows, then START MATCH, MENU and RESET as buttons that carry their key.
+  auto and motif as label and value rows, then START MATCH, MENU and RESET as buttons that carry their key, or the
+  pad's button while one is connected.
   The mouse can start a match now. The field behind it is not blurred. Free Drive has no card: it is drivable
   from tick 0.
 - **`data-hud-band` goes on the thing that covers the field, not on its wrapper.** It is on

@@ -862,7 +862,11 @@ export function App() {
     }
     if (isWebHistory) {
       const url = urlFor(next, a, game) + (anchor ? `#${anchor}` : '');
-      if (window.location.pathname + window.location.search + (anchor ? window.location.hash : '') !== url) pushRoute(url);
+      if (window.location.pathname + window.location.search + (anchor ? window.location.hash : '') !== url) {
+        // a match that was left cannot be gone back to, so the page after it takes its place
+        if (screen === 'game') replaceRoute(url);
+        else pushRoute(url);
+      }
     }
     arrive(anchor, again);
   };

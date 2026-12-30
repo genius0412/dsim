@@ -151,6 +151,8 @@ interface Held {
 
 export function PadNavLayer(): JSX.Element | null {
   const prefs = useSyncExternalStore(subscribePadNavPrefs, padNavPrefs, padNavPrefs);
+  // read as state, so the button legend goes as a match menu closes
+  const standDown = useSyncExternalStore(subscribePadNavPrefs, padNavSuspended, padNavSuspended);
   const [connected, setConnected] = useState(false);
   const [family, setFamily] = useState<PadFamily>('generic');
   /** is a PAD the active input right now? drives the focus ring and the legend, so a mouse user
@@ -218,6 +220,8 @@ export function PadNavLayer(): JSX.Element | null {
     let raf = 0;
     const held = new Map<string, Held>();
     let prevButtons: boolean[] = [];
+    /** the match had the pad: a direction still held from it (the D-RIGHT that opened its menu) moves nothing */
+    let spent = false;
     /** the slot of the pad `prevButtons` describes */
     let padSlot = -1;
 
@@ -396,6 +400,7 @@ export function PadNavLayer(): JSX.Element | null {
 
       if (padNavSuspended()) {
         held.clear();
+        spent = true;
         prevButtons = pad.buttons.map((_, i) => btn(i));
         return;
       }
@@ -410,10 +415,14 @@ export function PadNavLayer(): JSX.Element | null {
         return Math.abs(v) < 0.5 ? 0 : v;
       };
       // D-pad on a standard pad, left stick everywhere
-      const left = (std && btn(14)) || ax(0) < 0;
-      const right = (std && btn(15)) || ax(0) > 0;
-      const up = (std && btn(12)) || ax(1) < 0;
-      const down = (std && btn(13)) || ax(1) > 0;
+      let left = (std && btn(14)) || ax(0) < 0;
+      let right = (std && btn(15)) || ax(0) > 0;
+      let up = (std && btn(12)) || ax(1) < 0;
+      let down = (std && btn(13)) || ax(1) > 0;
+      if (spent) {
+        spent = left || right || up || down;
+        left = right = up = down = false;
+      }
 
       const target = document.activeElement as HTMLElement | null;
       const slider = isRange(target) ? target : null;
@@ -501,7 +510,7 @@ export function PadNavLayer(): JSX.Element | null {
           onDone={() => closeOsk(true)}
         />
       )}
-      {padActive && !padNavSuspended() && !osk && (
+      {padActive && !standDown && !osk && (
         <div className="ds-padhint" role="note" aria-live="off">
           <span className="ds-key fixed">{g.confirm}</span> Select
           <span className="ds-key fixed">{g.back}</span> Back

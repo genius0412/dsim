@@ -119,7 +119,7 @@
 .ph-match .eventlog > :nth-child(n + 3 of .eventlog-line):not(.eventlog-pinned) {
   display: none;
 }
-/* ---- THE MATCH MENU, on every touch screen (`GameView.tsx`) ---- */
+/* ---- THE MATCH MENU, on every device (`GameView.tsx`) ---- */
 .overlay-panel.ph-match-menu {
   box-sizing: border-box;
   width: min(500px, 100%);

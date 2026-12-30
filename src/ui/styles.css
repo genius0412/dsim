@@ -1720,6 +1720,26 @@ button {
    toast it must NOT fade: it stays exactly as long as `BiobuzzPinnedNotice` keeps rendering
    it. Same warning voice as `.chip.warn`, since it is one, just living in the log instead of
    the HUD card. */
+/* the controls on one line, for the first runs on a device (`ControlHint`) */
+.ctl-hint {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ds-s-1) var(--ds-s-2);
+  padding: var(--ds-s-1) var(--ds-s-2);
+  border: 1px solid var(--ds-hud-line);
+  border-radius: var(--ds-round-sm);
+  background: var(--ds-hud);
+  color: var(--ds-ink);
+  font-size: var(--ds-t-sm);
+  white-space: nowrap;
+}
+.ctl-hint kbd {
+  font-family: var(--ds-font-mono);
+  font-weight: 700;
+}
+.ctl-hint kbd + kbd {
+  margin-left: var(--ds-s-1);
+}
 .eventlog-pinned {
   color: var(--ds-warn);
   border-left-color: var(--ds-warn);

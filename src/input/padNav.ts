@@ -229,9 +229,11 @@ const suspended = new Set<string>();
 
 export function suspendPadNav(reason: string): void {
   suspended.add(reason);
+  for (const fn of prefSubs) fn();
 }
 export function resumePadNav(reason: string): void {
   suspended.delete(reason);
+  for (const fn of prefSubs) fn();
 }
 export function padNavSuspended(): boolean {
   return suspended.size > 0;

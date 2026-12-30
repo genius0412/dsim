@@ -141,7 +141,15 @@ export class Keyboard {
     this.underMeta.clear();
   }
 
+  /** a card is over the match: every key is the card's, Enter and Space on its buttons included */
+  private paused = false;
+  setPaused(on: boolean): void {
+    this.paused = on;
+    this.releaseAll();
+  }
+
   private onKeyDown = (e: KeyboardEvent): void => {
+    if (this.paused) return;
     if (typingInto(e.target)) {
       // ...and anything already held is RELEASED, so clicking into a field mid-drive does not
       // leave the robot pinned on the last key down (the same reason `onBlur` clears).

@@ -611,7 +611,8 @@ const BASELINE = {
   // the tolerance); the rest is the preset picker, its data and the New robot popup.
   main: { gzip: 1134.4 * 1000 },
   // 2026-12-28: NEW, MEASURED: first-time setup, fetched once by a device that has never opened DSIM.
-  setup: { gzip: 2.9 * 1000 },
+  // 2026-12-30: 2.9 -> 2.53, LOWERED: its controls table is the match menu's too, so it is in `main`.
+  setup: { gzip: 2.53 * 1000 },
   // 2026-12-26: NEW, MEASURED: the winter decor's components. Its stylesheet is a lazy file beside it (2 KB), and the
   // boot screen's half is in `index.html` (+4.3 KB). `main` grew 0.67 KB for the loader and the wiring, inside
   // the tolerance, so its baseline stays.

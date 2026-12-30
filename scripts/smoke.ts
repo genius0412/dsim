@@ -34219,7 +34219,7 @@ const dumperSetup = (): RobotSetup => {
   );
   check(
     'game view: Escape leaves through the live onExit, not the mount-time copy',
-    /if \(e\.key === 'Escape' && !e\.defaultPrevented && !e\.repeat\) exitRef\.current\(\);/.test(gv) && !/e\.key === 'Escape'[^\n]*\bonExit\(\);/.test(gv),
+    /if \(e\.defaultPrevented \|\| e\.repeat\) return;\n\s+if \(e\.key === 'Escape'\) menuKey\.current\(\);/.test(gv) && !/e\.key === 'Escape'[^\n]*\bonExit\(\);/.test(gv),
     'and never on a press a popup over the match has taken, or a held key',
   );
   for (const [file, gameExpr] of [
@@ -60542,7 +60542,7 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
       phoneApp.includes("if (setup && screen === (phonePages ? 'home' : 'modes'))") && phoneApp.includes('!inDiscordActivity() && setupPending(!hasStoredSettings())') &&
         phoneApp.includes('onSetup={inActivity ? undefined : runSetup}'));
     check('setup: the robot is asked in every version, and a keyboard’s last page is the keys as bound, not a phone’s buttons',
-      /phone \? \['game', 'robot', 'drive', 'forward', 'buttons'\] : \['game', 'robot', 'forward', touch \? 'buttons' : 'keys'\]/.test(setupText) && setupText.includes('bindings.keys[a].slice(0, 1).map(keyLabel)'));
+      /phone \? \['game', 'robot', 'drive', 'forward', 'buttons'\] : \['game', 'robot', 'forward', touch \? 'buttons' : 'keys'\]/.test(setupText) && setupText.includes('<ControlsTable rows={controlRows(settings.bindings, game,'));
     check('builder: Pick a robot and Build are two halves, and Play’s Edit opens the build',
       text('src/ui/Menu.tsx').includes("{view === 'pick' && (") && text('src/ui/Menu.tsx').includes("{view === 'build' && (") && /onEditRobot: \(\) => \{\s+setNewRobot\(false\);\s+showRobotBuild\(\);/.test(phoneApp));
   }
@@ -60614,6 +60614,52 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
       press.join() === 'true,true,false' && hold.join() === 'true,true,false' && im.parkPressed);
     check('⚠️ touch: a solo match waits under its menu and the button editor, and a hidden button is pressed once the menu is gone',
       gv.includes('const covered = turned || menuOpen || editingLayout;') && gv.includes('if (b && input && !menuOpen) pressFromMenu(input, b);'));
+    // THE MATCH MENU ON EVERY DEVICE (UX audit UI-1, UI-13, UI-15, UI-20, 2026-12-30)
+    const held = new InputManager(DEFAULT_BINDINGS);
+    const kb = held.keyboard as unknown as { onKeyDown(e: unknown): void };
+    const stroke = (key: string) => {
+      let kept = true;
+      kb.onKeyDown({ key, code: '', repeat: false, metaKey: false, target: null, preventDefault: () => (kept = false) });
+      return kept;
+    };
+    stroke('w');
+    stroke('r');
+    const before = held.poll(undefined, 1000);
+    const asked = held.restartPressed;
+    held.setVirtualInput({ fire: true });
+    held.setCovered(true);
+    const kept = [stroke('w'), stroke('r'), stroke('enter'), stroke(' ')];
+    const under = held.poll(undefined, 1100);
+    const spent = !held.restartPressed && !held.startPressed;
+    held.releaseVirtual();
+    held.setCovered(false);
+    const after = held.poll(undefined, 1200);
+    check('⚠️ match menu: nothing drives the robot under it, its keys stay the menu’s, and no press leaks out as it closes',
+      before.driveY === 1 && asked && kept.every(Boolean) && Object.values(under).every((v) => !v) && spent && after.driveY === 0 && !held.restartPressed && !held.startPressed);
+    stroke('w');
+    check('match menu: a key pressed after it drives again', held.poll(undefined, 1300).driveY === 1);
+    const ctl = text('src/game.ts');
+    check('⚠️ match menu: the restart binding asks first while the clock runs, solo and on a record run, and a vote does not',
+      ctl.includes('if (this.input.restartPressed && !this.asksRestart()) this.restart();') && ctl.includes('} else if (restart && this.restartRequestCb && !this.asksRestart()) {') &&
+        /if \(restart && this\.rematchTally\(\)\) \{\n\s+this\.toggleRematch\(\);/.test(ctl) && gv.includes('controller.setRestartAsk(() => openMenu(true));'));
+    check('⚠️ match menu: Esc and the pad’s menu button open it in a run and leave at once everywhere else',
+      gv.includes('menuKey.current = () => (menuOpen ? setMenuOpen(false) : running && !covered ? openMenu() : onExit());') &&
+        gv.includes("if (e.key === 'Escape') menuKey.current();") && gv.includes('if (!revealing.current) menuKey.current();') &&
+        gv.includes("if (hud?.phase === 'post' || lostLink) setMenuOpen(false);"));
+    check('⚠️ match menu: the pad moves through it, and is the robot’s again when it closes',
+      /if \(menuOpen\) return;\n\s+suspendPadNav\('match'\);\n\s+return \(\) => resumePadNav\('match'\);/.test(gv));
+    check('⚠️ history: the page after a match takes its place, so Back never lands on a dead /play',
+      /if \(screen === 'game'\) replaceRoute\(url\);\n\s+else pushRoute\(url\);/.test(text('src/ui/App.tsx')));
+    const { controlRows } = await import('../src/ui/ControlsTable');
+    const table = (g: GameId, tank: 'normal' | 'traditional' = 'normal', drivetrain?: 'tank') => {
+      const bd = build(g);
+      return controlRows(DEFAULT_BINDINGS, g, drivetrain ? { ...bd, spec: { ...bd.spec, drivetrain } } : bd, tank);
+    };
+    check('match menu: it lists driving, then every mechanism of this robot, on both devices',
+      GAME_IDS.every((g) => {
+        const rows = table(g);
+        return rows[0].keys.join() === 'W,A,S,D' && rows.some((r) => r.id === 'fire' && r.keys.length === 1 && r.pad.length === 1) && new Set(rows.map((r) => r.label)).size === rows.length;
+      }) && table('decode', 'traditional', 'tank').slice(0, 2).map((r) => r.label).join() === 'Left side,Right side');
   }
   check('controller: its events bring the touch pad back, and a missed frame of getGamepads cannot',
     text('src/ui/usePad.ts').includes("'gamepaddisconnected', on)") && /return pad;\n\}/.test(text('src/ui/usePad.ts')) && gv.includes('const pad = usePad();'));

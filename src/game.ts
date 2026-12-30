@@ -1199,9 +1199,24 @@ export class GameController {
   /** the turn screen, a touch screen's menu or the button editor is over the match (`GameView`) */
   private covered = false;
   /** SOLO WAITS under them: nothing is stepped, recorded or timed until it is gone. An online
-   *  match cannot wait, so there this changes nothing. */
+   *  match cannot wait, so there the robot gets no commands until it is gone. */
   setCovered(on: boolean): void {
     this.covered = on;
+    this.input.setCovered(on);
+  }
+
+  /** the screen's question before the restart binding throws a run away (`GameView`'s match menu) */
+  private restartAsk: (() => void) | null = null;
+  setRestartAsk(cb: (() => void) | null): void {
+    this.restartAsk = cb;
+  }
+  /** true when it was asked instead: only while the clock runs. The start card and free drive have
+   *  nothing to lose. */
+  private asksRestart(): boolean {
+    const { phase } = this.world.match;
+    if (!this.restartAsk || !(phase === 'auto' || phase === 'transition' || phase === 'teleop')) return false;
+    this.restartAsk();
+    return true;
   }
 
   /** expose input manager for mobile controls */
@@ -2342,7 +2357,7 @@ export class GameController {
     }
     if (!this.revealing) {
       if (this.input.startPressed) this.startMatch();
-      if (this.input.restartPressed) this.restart();
+      if (this.input.restartPressed && !this.asksRestart()) this.restart();
     }
 
     /**
@@ -2551,7 +2566,7 @@ export class GameController {
     const restart = this.input.restartPressed && !this.revealing;
     if (restart && this.rematchTally()) {
       this.toggleRematch();
-    } else if (restart && this.restartRequestCb) {
+    } else if (restart && this.restartRequestCb && !this.asksRestart()) {
       this.restartRequestCb();
       return; // the session is going away this frame; don't predict into it
     }

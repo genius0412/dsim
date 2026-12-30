@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { livePadBinds, keyLabel, padBindLabel, type KeyAction, type PadAction } from '../input/bindings';
 import type { GameSettings } from '../types';
 import type { GameId } from '../games/types';
 import { getCameraPref, setCameraPref } from '../games/biobuzz/graphics/store';
@@ -10,7 +9,7 @@ import { PadPicture, ThumbPicks, touchBuild } from './PhoneConfigure';
 import { matchViewOf, matchViews, type MatchView } from './matchView';
 import { touchPresetOf, visibleTouchButtons, withTouchPreset } from './mobileActions';
 import { withAssists } from './sandboxKept';
-import { ACTION_LABELS } from './controlsLayout';
+import { ControlsTable, controlRows } from './ControlsTable';
 import { pickPreset } from './Menu';
 import { RobotPicker } from './RobotPicker';
 import { useCoarsePointer } from './useCoarsePointer';
@@ -97,47 +96,6 @@ const STEPS: Record<Step, { title: string; sub: string }> = {
   buttons: { title: 'Your buttons', sub: 'Move any of them later in Settings.' },
   keys: { title: 'Your controls', sub: 'Change any of them later in Configure.' },
 };
-
-/** the keys and the controller's buttons for this robot: driving, then each mechanism it has, as bound now */
-function ControlsTable({ settings }: { settings: GameSettings }) {
-  const { bindings, game } = settings;
-  const { pad } = bindings;
-  const [drive, turn] = pad.driveStick === 'left' ? ['Left stick', 'Right stick'] : ['Right stick', 'Left stick'];
-  const keys = (...of: KeyAction[]): string[] => of.flatMap((a) => bindings.keys[a].slice(0, 1).map(keyLabel));
-  const own = visibleTouchButtons(game, touchBuild(settings)).filter((b) => b.action in pad.buttons);
-  const rows: { label: string; keys: string[]; pad: string[] }[] = [
-    { label: 'Drive', keys: keys('driveUp', 'driveLeft', 'driveDown', 'driveRight'), pad: [drive] },
-    { label: 'Turn', keys: keys('rotateCCW', 'rotateCW'), pad: pad.turnWith === 'triggers' ? ['LT', 'RT'] : [turn] },
-    ...own.map((b) => ({
-      label: ACTION_LABELS[b.action],
-      keys: keys(b.action),
-      pad: livePadBinds(pad, b.action as PadAction).slice(0, 1).map(padBindLabel),
-    })),
-  ];
-  const caps = (list: string[]) => (list.length ? list.map((k) => <kbd key={k} className="ds-key fixed">{k}</kbd>) : 'None');
-  return (
-    <table className="ph-setup-keys">
-      <thead>
-        <tr>
-          <th scope="col">
-            <span className="ds-sr">Control</span>
-          </th>
-          <th scope="col">Keyboard</th>
-          <th scope="col">Controller</th>
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((r) => (
-          <tr key={r.label}>
-            <th scope="row">{r.label}</th>
-            <td>{caps(r.keys)}</td>
-            <td>{caps(r.pad)}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
-  );
-}
 
 export function FirstSetup({
   phone,
@@ -251,7 +209,7 @@ export function FirstSetup({
         {last && (
           <>
             <div>
-              {step === 'keys' ? <ControlsTable settings={settings} /> : <PadPicture settings={settings} />}
+              {step === 'keys' ? <ControlsTable rows={controlRows(settings.bindings, game, build, settings.tankControlMode)} /> : <PadPicture settings={settings} />}
               {controller && <p>Turn it on in your phone’s Bluetooth settings, then press any button on it.</p>}
             </div>
             {(step !== 'keys' || cams.length > 0) && (

@@ -1,4 +1,4 @@
-import type { ComponentType } from 'react';
+import type { ComponentType, ReactNode } from 'react';
 import type { HudSnapshot } from '../game';
 
 /**
@@ -10,12 +10,13 @@ import type { HudSnapshot } from '../game';
  * corner could not afford to lose. With the toggle off and nothing pinned the column is empty and draws
  * nothing. The canvas label's promise ("announced in the event log") holds either way.
  */
-export function EventLog({ hud, show, Pinned }: { hud: HudSnapshot; show: boolean; Pinned?: ComponentType<{ hud: HudSnapshot }> }) {
+export function EventLog({ hud, show, Pinned, hint }: { hud: HudSnapshot; show: boolean; Pinned?: ComponentType<{ hud: HudSnapshot }>; hint?: ReactNode }) {
   return (
     <div className="eventlog" aria-live="polite">
       {Pinned && <Pinned hud={hud} />}
       {hud.overLine && <div className="eventlog-line eventlog-pinned eventlog-over">{hud.overLine}</div>}
       {hud.net?.waitingFor && <div className="eventlog-line eventlog-pinned">WAITING · {hud.net.waitingFor}</div>}
+      {hint}
       {/* the pre-match countdown, spoken: the big digits are keyed per tick and in no live
           region, so "3, 2, 1" was never announced (17-10). A changing text node in a polite
           region is. */}
