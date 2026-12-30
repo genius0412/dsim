@@ -53,7 +53,7 @@ export interface GameControllerZenithAuto extends ZenithAutoSetup {
 }
 import { practiceSetups } from './settings';
 import { moduleFor, gameOf } from './games';
-import { TutorialRunner } from './tutorial/runner';
+import { TutorialRunner, tutorialAssists } from './tutorial/runner';
 import { markTutorialSeen } from './tutorial/flag';
 import type { TutorialHintCtx, TutorialSpec, TutorialView } from './tutorial/types';
 import type { GameModule } from './games';
@@ -1275,7 +1275,8 @@ export class GameController {
         id: 0,
         alliance: s.alliance,
         spec: s.spec,
-        assists: s.assists,
+        // back to the player's own the moment the last step is done, or the tutorial is left
+        assists: this.tutorial && !this.tutorial.isFinished ? tutorialAssists(s.assists) : s.assists,
         startIndex: s.startIndex,
         startPose: s.startPose ?? undefined,
         // no `.pp` path: that import is gone (owner, 2026-09-25). Autos are Zenith files, below.
@@ -2464,6 +2465,7 @@ export class GameController {
    * mid-session, and the card re-renders at 10 Hz anyway.
    */
   private hintCtx(): TutorialHintCtx {
+    const { autoFire, autoIntake } = this.localRobot();
     return {
       // the EFFECTIVE map, so a hint names the key this season is actually on — and never
       // names a control for an action this season does not have.
@@ -2471,6 +2473,10 @@ export class GameController {
       gamepad: this.input.gamepadConnected,
       touch: this.mqCoarse?.matches ?? false,
       touchRight: this.settings.mobileLayout.rightDrive,
+      spec: this.settings.spec,
+      tankSides: this.settings.tankControlMode === 'traditional',
+      autoFire,
+      autoIntake,
     };
   }
 

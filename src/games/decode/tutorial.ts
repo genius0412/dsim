@@ -118,7 +118,7 @@ const steps: TutorialStep[] = [
   {
     id: 'drive',
     title: 'Drive into your launch zone',
-    hint: (c) => say`${driveHint(c)}. You can only shoot from inside a launch zone.`,
+    hint: (c) => say`${driveHint(c)}. In a match, you can only shoot from inside a launch zone.`,
     stage: (w, id) => place(w, id, 34, -22, Math.PI / 2),
     done: (w, id) => {
       const r = me(w, id);
@@ -178,7 +178,7 @@ const steps: TutorialStep[] = [
   {
     id: 'score',
     title: 'Score in your goal',
-    hint: (c) => say`${holdControl(c, 'fire', 'fire', true)}. The turret aims for you.`,
+    hint: (c) => say`${holdControl(c, 'fire', 'fire', true)}. Your robot aims for you.`,
     stage: (w, id) => place(w, id, 30, 12, Math.PI / 2),
     done: (w, id) => {
       const r = me(w, id);

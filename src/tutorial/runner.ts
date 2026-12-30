@@ -1,10 +1,20 @@
 import { SIM_DT } from '../config';
-import type { RobotSpec, World } from '../types';
+import type { AssistConfig, RobotSpec, World } from '../types';
 import { resolveHint } from './hints';
-import type { TutorialHintCtx, TutorialSpec, TutorialStep, TutorialView } from './types';
+import type { Hint, TutorialHintCtx, TutorialSpec, TutorialStep, TutorialView } from './types';
 
 /** the default nudge delay, in seconds, for a step that names none. */
 const DEFAULT_NUDGE_S = 45;
+
+/**
+ * THE PLAYER'S ASSISTS WHILE A STEP IS UP: theirs, with auto fire and auto intake off, so the step
+ * teaches the button instead of finishing itself (DECODE's pick-up step fired each artifact as it
+ * arrived and never ended). `GameController.makeWorld` and the TUTORIAL lane both build their robot
+ * with it. Nothing saves the result.
+ */
+export function tutorialAssists(own: AssistConfig): AssistConfig {
+  return { ...own, autoFire: false, autoIntake: false };
+}
 
 /**
  * THE TUTORIAL STATE MACHINE. DOM-free, clock-free, and owned by whoever is stepping the
@@ -136,7 +146,7 @@ export class TutorialRunner {
         // a next action, not a sign-off (design review 12-16): the card's eyebrow already says
         // the tutorial is complete, so the title and hint point at the full match.
         title: 'Try a Solo practice match',
-        hint: ['Open MENU and pick Solo practice for a full scored match.'],
+        hint: finishedHint(ctx),
         elapsedS,
         stuck: false,
         finished: true,
@@ -153,4 +163,11 @@ export class TutorialRunner {
       finished: false,
     };
   }
+}
+
+/** the sign-off line; it says what the assists will do in a match only when this robot has them on */
+function finishedHint({ spec, autoFire, autoIntake }: TutorialHintCtx): Hint {
+  const does = [autoFire && 'fires', autoIntake && spec?.intake !== 'none' && 'picks up'].filter(Boolean).join(' and ');
+  if (!does) return ['Open MENU and pick Solo practice for a full scored match.'];
+  return [`Open MENU and pick Solo practice. In a match, your robot ${does} for you. Change that in Configure.`];
 }

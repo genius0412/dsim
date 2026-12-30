@@ -1331,6 +1331,13 @@ next step **REBUILDS** the world and stages that one, exactly as `startMatch`/`r
   so none is kept. ⚠️ **DECODE's penalty engine DOES run in `freeplay`** (`src/sim/penalties.ts`
   says so), so a DECODE step staged near the gate can bill the player; the TUTORIAL lane asserts
   every scripted run ends with zero fouls.
+- ⚠️ **AUTO FIRE AND AUTO INTAKE ARE OFF WHILE A STEP IS UP, and only then** (`tutorialAssists`,
+  `src/tutorial/runner.ts`; `GameController.makeWorld` applies it, nothing saves it). Left on, DECODE's
+  pick-up step fired each artifact as it arrived and never ended, and its scoring step finished with
+  nobody at the controls. It also puts INTAKE and SHOOT on a phone's pad, so the card names buttons that
+  exist. The player's own come back with the finished card, and the TUTORIAL lane builds its robots
+  through the same helper, on the assists each build loads with. A 3D physics chunk that fails to load
+  keeps the run's settings (`effectiveSettings`), so the tutorial stays the tutorial.
 - **It is not a `GameSettings` field.** A run is not a preference: settings persist to
   localStorage and sync to Postgres per account, so a "in the tutorial right now" bit would follow
   the account to another machine and survive a reload onto a screen with no idea what was staged.
@@ -1354,7 +1361,7 @@ next step **REBUILDS** the world and stages that one, exactly as `startMatch`/`r
   they press what it says, nothing happens, and the step they are stuck on is the one that was
   meant to teach them the control. A connected pad names the BUTTON instead.
   **Compose them with the `say` template tag** (`src/tutorial/hints.ts`):
-  `` say`Hold ${control(c, 'fire', 'fire')}. The turret aims for you.` ``. A hint is a list of
+  `` say`Hold ${control(c, 'fire', 'fire')}. Your robot aims for you.` ``. A hint is a list of
   parts: prose, and controls that `TutorialCard` renders as `.ds-key.fixed` keycaps with the
   key's spoken name in a `.ds-sr` span (an `aria-label` on a `<kbd>` may be ignored). **An
   unbound control collapses the WHOLE hint** to "Shoot has no key. Bind one in Controls." via
@@ -1362,20 +1369,25 @@ next step **REBUILDS** the world and stages that one, exactly as `startMatch`/`r
   nested `driveHint` would collapse mid-sentence. The TUTORIAL lane holds the prose: **≤ 25
   words** on every device, opens with a capital, **game nouns lowercase** in hint prose (the
   caps belong to the HUD chips; a keycap part keeps its own), and aim assist worded once, the
-  same in both games: "The turret aims for you."
+  same in both games: "Your robot aims for you." (a fixed launcher has no turret; the chassis turns)
 - **The finished card** reads eyebrow "Tutorial complete", title "Try a Solo practice match",
   hint "Open MENU and pick Solo practice for a full scored match." (sentence case, matching the
-  mode tile) — a next action, not a sign-off.
+  mode tile) — a next action, not a sign-off. With an assist on, the hint says what it will do in a match
+  and that Configure changes it.
 - **A step may not apply to a build.** `TutorialStep.applies(spec)` is resolved once, when the
   runner is constructed, so the card numbers the steps that are actually going to be asked for.
   BIOBUZZ's two FLOWER steps are exactly complementary (place a NECTAR needs a Box Tube *and* a
   launcher that carries NECTAR; retrieve a POLLEN needs neither), and the lane asserts every build
-  is offered exactly one of them.
+  is offered exactly one of them. The retrieve step lends side rollers to a sweeper build only; a
+  FLOWER ramp keeps its ramp, and its hint names the ramp's own button. A hint reads the player's own
+  build off `TutorialHintCtx.spec`, because the robot on the field may be wearing the lent part.
 - **The card is a `data-hud-band` element, never an overlay** — no popups over the field, per the
   HUD rules above, and a step card is up for the whole of a step. `data-hud-band` is load-bearing:
   `GameController.refreshHudInsets` measures it so the 3D camera reframes the field above it, and
   `.game-root.view-3d [data-hud-band]` is what gives it the fixed dark scrim a lit 3D background
-  needs. Its CSS is `src/ui/tutorial.css`, imported last from `main.tsx`
+  needs. The 2D camera does not reframe, so there the card stands BESIDE the field wherever a mouse
+  window has the room (8:5 or wider, 576px tall), and only a smaller window keeps it at the bottom, over
+  the robot's own end. Its CSS is `src/ui/tutorial.css`, imported last from `main.tsx`
   as its own file so its additive rules merge without conflicts.
 - **Surfaces**: the first-run card on the Modes page (hidden once THIS game's flag is set), and a
   permanent "{Season} tutorial" row with a Start button in Controls ▸ All games (`activeGame`), running the

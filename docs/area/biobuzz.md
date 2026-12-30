@@ -2578,8 +2578,9 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
     chassis's wheel sits far outside a FLOWER's own plate half-width** (measured: `bbSideRollerY`
     ≈6.4–7.65 in against a 2.976-in plate half-width, at every buildable chassis width) — reaching
     one still works because the ROBOT, not the wheel, is what gets driven off-centre to line it up
-    (the flush pose's HEADING absorbs the offset — see `mouthPoint`, `tutorial.ts` — never the
-    stage position's `y`), but a few CAD-derived numbers that assumed the wheel sat near the
+    (the tutorial's FLOWER step stages it square to the wall, the wheel level with the opening —
+    `flowerMouth`, `tutorial.ts` — and a tank with its intake on a flank parallel to the wall, since it
+    cannot strafe in), but a few CAD-derived numbers that assumed the wheel sat near the
     chassis centreline (drive-in standoff, the FULL-predictor wall-standoff comparison) now read a
     wider but still-passing tolerance; their own comments carry the measurement.
   - ⚠️ **SIDE ROLLERS TUCKED IN FRONT OF THE DRIVE WHEELS, 2026-09-20** (owner: "right in front of

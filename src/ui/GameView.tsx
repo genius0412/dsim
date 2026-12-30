@@ -531,7 +531,8 @@ export function GameView({
           // instead of degrading, because the board is one solve.
           // eslint-disable-next-line no-console
           console.warn('BIOBUZZ 3D physics failed to load; playing this practice on 2D physics.', err);
-          effectiveSettings = { ...settings, practicePhysics: '2d' };
+          // the RUN's settings, not the player's: a tutorial or a test drive stays one
+          effectiveSettings = { ...effectiveSettings, practicePhysics: '2d' };
           physicsFallbackNotice = 'Couldn’t load 3D physics. Playing this practice on 2D physics.';
         }
       }

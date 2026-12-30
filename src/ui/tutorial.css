@@ -244,6 +244,31 @@
   }
 }
 
+/*
+ * BESIDE THE FIELD in the flat view, where the window has the room: at the bottom it lay over the
+ * near wall, the robot's own end. The 3D camera moves the field out from under a band; the 2D one
+ * does not. The width is what is left right of the field, whose half-width is just over half the
+ * height `camera.ts` gives it (the window less its 56 + 96 bands). Up off the bottom right corner,
+ * which is the frame rate's. A touch screen keeps its own place: its gutters are the thumbs'.
+ */
+@media (pointer: fine) and (min-aspect-ratio: 8/5) and (min-height: 576px) {
+  .game-root:not(.view-3d) .ds-tut {
+    flex-direction: column;
+    align-items: stretch;
+    box-sizing: border-box;
+    bottom: 25%;
+    left: auto;
+    right: var(--ds-s-3);
+    transform: none;
+    width: min(320px, calc(50% - 51vh + 77px - var(--ds-s-5)));
+    max-width: none;
+  }
+
+  .game-root:not(.view-3d) .ds-tut-acts {
+    flex-direction: row;
+  }
+}
+
 /* a thumb's target, keyed on the POINTER alone: a narrow mouse window keeps the 32px floor */
 @media (pointer: coarse) {
   .ds-tut .game-btn {

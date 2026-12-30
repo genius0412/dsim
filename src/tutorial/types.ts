@@ -44,6 +44,14 @@ export interface TutorialHintCtx {
   touch: boolean;
   /** on touch, the right thumb drives (`MobileLayout.rightDrive`) */
   touchRight?: boolean;
+  /** the player's OWN build: a step may lend the robot on the field a part */
+  spec?: RobotSpec;
+  /** a tank on "One side each" (`GameSettings.tankControlMode`) */
+  tankSides?: boolean;
+  /** what the robot on the field does by itself: read by the finished card, once the player's own
+   *  assists are back on it */
+  autoFire?: boolean;
+  autoIntake?: boolean;
 }
 
 /**

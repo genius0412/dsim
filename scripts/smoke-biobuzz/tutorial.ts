@@ -1,13 +1,13 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { SIM_DT } from '../../src/config';
-import { rot } from '../../src/math';
+import { ROBOT_PRESETS, SIM_DT } from '../../src/config';
+import { rot, wrapAngle } from '../../src/math';
 import type { Alliance, Physics, RobotCommand, RobotSpec, RobotState, World } from '../../src/types';
-import { DEFAULT_ASSISTS, coerceSpec, type RobotSetup } from '../../src/sim/spawn';
+import { PLAYER_ASSISTS, coerceAssists, coerceSpec, type RobotSetup } from '../../src/sim/spawn';
 import { moduleFor } from '../../src/games';
 import { DEFAULT_BINDINGS, cloneBindings, setActionMode } from '../../src/input/bindings';
-import { TutorialRunner } from '../../src/tutorial/runner';
+import { TutorialRunner, tutorialAssists } from '../../src/tutorial/runner';
 import { markTutorialSeen, tutorialSeen } from '../../src/tutorial/flag';
 import { TUTORIAL_SEEN_KEY } from '../../src/storageKeys';
 import { control, driveHint, hintText } from '../../src/tutorial/hints';
@@ -17,16 +17,18 @@ import { createBiobuzzWorld } from '../../src/games/biobuzz/spawn';
 import { biobuzzStep } from '../../src/games/biobuzz/step';
 import { BB_DEFAULT_SPEC } from '../../src/games/biobuzz/robotConfig';
 import { BB_FLOWERS, BB_GARDEN, BB_HIVE_CELL_DY, BB_HIVE_X, BB_LZ } from '../../src/games/biobuzz/config';
-import { bbCarriesNectar, bbLiftOf } from '../../src/games/biobuzz/mechs';
+import { bbCarriesNectar, bbIntakeKindOf, bbLiftOf } from '../../src/games/biobuzz/mechs';
+import { BB_INTAKE_MOUNTS, bbIntakeEdges } from '../../src/games/biobuzz/mounts';
 import { bbFlowerInReach } from '../../src/games/biobuzz/robot';
 import { bbHopperCap } from '../../src/games/biobuzz/robot';
 import { DECODE_TUTORIAL } from '../../src/games/decode/tutorial';
 import { createWorld as createDecodeWorld, DEFAULT_SPEC } from '../../src/sim/spawn';
 import { step as decodeStep } from '../../src/sim/world';
 import { robotInLaunchZone } from '../../src/sim/robot';
-import { baseZone, goalCenter } from '../../src/sim/field';
+import { baseZone, goalCenter, loadZone, viewAngleOf } from '../../src/sim/field';
 import { wheelContacts } from '../../src/sim/physics';
 import { BB_PRESET_LIST } from '../../src/games/biobuzz/presets';
+import { touchButtonsFor } from '../../src/ui/mobileActions';
 import type { Check } from './harness';
 
 /**
@@ -83,22 +85,17 @@ function cmd(p: Partial<RobotCommand>): RobotCommand {
 }
 
 /**
- * The tutorial's own robot setup: the player's assists, minus the two that would answer a step
- * FOR the player.
- *
- * `autoIntake` and `autoFire` are ON for a real player by default and the tutorial does not turn
- * them off — a step still completes with them on, and they are the player's chosen difficulty.
- * They are off HERE so that what this lane proves is that the step is completable BY DRIVING,
- * which is the claim. Aim assist stays on because it is not switchable at all
- * (`coerceAssists` forces it, `docs/area/ui.md`), so a check that turned it off would be
- * measuring a configuration nobody can play.
+ * The robot setup `GameController` builds for a step: the assists a player who loaded this build has
+ * (`coerceAssists`, every one on unless the build says otherwise), through the app's own
+ * `tutorialAssists`. It was a hand-written set with auto fire and auto intake off while the app left
+ * them on, and DECODE's pick-up step could not be finished by a real player with this lane green.
  */
 function tutorialSetup(alliance: Alliance, spec: RobotSpec): RobotSetup {
   return {
     id: 0,
     alliance,
     spec,
-    assists: { ...DEFAULT_ASSISTS, fieldCentric: false, autoIntake: false, autoFire: false },
+    assists: tutorialAssists(coerceAssists(spec.assists, PLAYER_ASSISTS)),
     startIndex: 0,
   };
 }
@@ -122,6 +119,20 @@ function toward(r: RobotState, tx: number, ty: number, gain = 1): RobotCommand {
   const d = Math.sqrt(dx * dx + dy * dy);
   if (d < 0.4) return cmd({});
   gain *= Math.min(1, Math.max(0.2, d / 24));
+  if (r.spec.drivetrain === 'tank') {
+    // a tank turns onto its target, nose or tail first, and then drives
+    const to = wrapAngle(Math.atan2(dy, dx) - r.heading);
+    const back = Math.abs(to) > Math.PI / 2;
+    const err = back ? wrapAngle(to + Math.PI) : to;
+    const turn = Math.max(-1, Math.min(1, err * 2)) * 0.6;
+    const fwd = Math.abs(err) < 0.35 ? (back ? -gain : gain) * 0.8 : 0;
+    return cmd({ leftDrive: fwd - turn, rightDrive: fwd + turn });
+  }
+  // field-centric: the stick is the world bearing seen from the driver's side of the field
+  if (r.fieldCentric) {
+    const f = rot({ x: dx / d, y: dy / d }, viewAngleOf(r.alliance));
+    return cmd({ driveX: f.x * gain, driveY: f.y * gain });
+  }
   // robot-centric: `driveY` is forward (+x robot) and `driveX` strafes RIGHT (−y robot) —
   // `src/sim/robot.ts`'s own comment on the stick vector.
   const l = rot({ x: dx / d, y: dy / d }, -r.heading);
@@ -143,6 +154,71 @@ function boxTubeSpec(): RobotSpec {
     'biobuzz',
   );
 }
+
+/**
+ * STRAIGHT ON, which is all a FLOWER step asks: it stages the mechanism in line with the FLOWER. A tank
+ * drives along its own heading, toward the wall or (a mechanism on its flank) along it.
+ */
+function intoFlower(r: RobotState, gain: number): RobotCommand {
+  const sgn = r.alliance === 'blue' ? 1 : -1;
+  if (r.spec.drivetrain !== 'tank') return toward(r, r.pos.x + sgn * 24, r.pos.y, gain);
+  const g = Math.cos(r.heading) * sgn < -0.5 ? -gain : gain;
+  return cmd({ leftDrive: g, rightDrive: g });
+}
+
+/** the kit's default in tank form, and a ramp on every mouth the builder offers one on */
+const BB_TANK: RobotSpec = coerceSpec({ ...BB_DEFAULT_SPEC, name: 'default tank', drivetrain: 'tank' }, BB_DEFAULT_SPEC, 'biobuzz');
+const BB_TROWEL = BB_PRESET_LIST.find((p) => p.name === 'Trowel')!;
+const BB_RAMPS: RobotSpec[] = BB_INTAKE_MOUNTS.flatMap((mount) =>
+  bbIntakeEdges(mount).flatMap((edge) =>
+    (['mecanum', 'tank'] as const).map((drivetrain) =>
+      coerceSpec(
+        {
+          ...BB_TROWEL,
+          name: `${drivetrain} ramp ${mount}/${edge}`,
+          drivetrain,
+          intakeMount: mount,
+          bbMech: { ...BB_TROWEL.bbMech!, intake: { kind: 'ramp', feed: 'mixed', rampEdge: edge } },
+        },
+        BB_DEFAULT_SPEC,
+        'biobuzz',
+      ),
+    ),
+  ),
+);
+/** a Box Tube on a flank and on a corner, on a drivetrain that cannot strafe onto a FLOWER */
+const BB_TANK_TUBES: RobotSpec[] = (['left', 'frontright'] as const).map((mount) =>
+  coerceSpec({ ...BB_TANK, name: `tank tube ${mount}`, bbMech: { ...BB_TROWEL.bbMech!, lift: { kind: 'vslide', mount }, intake: { kind: 'sweeper', feed: 'mixed' } } }, BB_DEFAULT_SPEC, 'biobuzz'),
+);
+
+/** ten seconds with nobody at the controls: true when the step finished itself */
+function finishesAlone(step: TutorialStep, w: World, tick: typeof biobuzzStep): boolean {
+  step.stage?.(w, 0);
+  for (let t = 0; t < Math.round(10 / SIM_DT); t++) {
+    tick(w, SIM_DT, new Map([[0, cmd({})]]));
+    if (step.done(w, 0)) return true;
+  }
+  return false;
+}
+
+/**
+ * THE BUTTONS THE CARD DOES NOT NAME, of the ones the scripted driver just used: "following the card"
+ * is only proven if every press it made is one the card asked for, on a keyboard, a pad and a phone.
+ */
+function unnamed(step: TutorialStep, spec: RobotSpec, used: ReadonlySet<TeachKey>): string[] {
+  return DEVICES.flatMap(([device, d]) => {
+    const c = { bindings: DEFAULT_BINDINGS, spec, ...d };
+    const keys = step.hint(c).flatMap((p) => (typeof p === 'string' ? [] : [p.key]));
+    return [...used].filter((k) => !keys.includes(control(c, k, k).key)).map((k) => `${device}: ${k}`);
+  });
+}
+const TEACH_KEYS = ['intake', 'fire', 'bbRamp', 'bbPlaceNectar'] as const;
+type TeachKey = (typeof TEACH_KEYS)[number];
+const DEVICES = [
+  ['keyboard', { gamepad: false, touch: false }],
+  ['gamepad', { gamepad: true, touch: false }],
+  ['touch', { gamepad: false, touch: true }],
+] as const;
 
 /** the scripted driver for one step, per tick. */
 function driveFor(step: TutorialStep, world: World, r: RobotState): RobotCommand {
@@ -176,25 +252,13 @@ function driveFor(step: TutorialStep, world: World, r: RobotState): RobotCommand
       const cy = sgn * (BB_HIVE_CELL_DY + 22);
       return { ...toward(r, cx, cy, 0.6), fire: true };
     }
-    case 'nectar': {
-      const f = BB_FLOWERS[a === 'blue' ? 2 : 0];
-      return {
-        ...toward(r, f.x - sgn * 4, f.y, 0.35),
-        bbPlaceNectar: bbFlowerInReach(world, r) !== null,
-      } as RobotCommand;
-    }
+    case 'nectar':
+      return { ...intoFlower(r, 0.35), bbPlaceNectar: bbFlowerInReach(world, r) !== null };
     case 'retrieve': {
-      // ⚠️ NO LATERAL OFFSET HERE (owner, 2026-09-20: side rollers are `edgeGrip`, not the
-      // centreline) — `mouthPoint` (`src/games/biobuzz/tutorial.ts`) already bakes the wheel's
-      // own offset into the STAGED HEADING, not into the robot's position: `stageAtFlower` sets
-      // `r.pos.y = FLOWER.y` exactly and rotates the chassis by the angle that puts the OFFSET
-      // wheel, not the centreline, on the world-+x line back to the flower. So the drive target
-      // is the SAME line the stage already put the robot on — `f.y`, unchanged — and adding a
-      // lateral term here would walk the chassis OFF the heading-encoded alignment instead of
-      // along it (measured: it broke the RED alliance's mirrored heading outright, never
-      // completing, while blue happened to drift the other way and still passed by luck).
-      const f = BB_FLOWERS[a === 'blue' ? 2 : 0];
-      return { ...toward(r, f.x - sgn * 4, f.y, 0.35), intake: true };
+      // a ramp build presses its ramp button first and gives it the second a person would
+      const ramp = bbIntakeKindOf(r.spec) === 'ramp';
+      const down = !ramp || world.time > 1;
+      return { ...(down ? intoFlower(r, 0.35) : cmd({})), intake: true, bbRamp: ramp && world.time < 0.2 };
     }
     case 'park': {
       const z = BB_LZ[a];
@@ -255,6 +319,23 @@ export function tutorialChecks(check: Check): void {
     check('runner: the finished title points at Solo Practice rather than repeating "complete"', /Solo practice/i.test(vEnd.title) && !/complete/i.test(vEnd.title), vEnd.title);
     check('runner: the finished hint has no dash', !/[—–]/.test(hintText(vEnd.hint)), hintText(vEnd.hint));
     check('runner: advance() past the end stays finished rather than throwing', runner.advance() === false);
+    {
+      // the last card says what the assists will do, only when this robot has them on
+      const end = (c: Partial<TutorialHintCtx>): string => hintText(runner.view({ ...ctx, ...c }).hint);
+      const both = end({ autoFire: true, autoIntake: true, spec: DEFAULT_SPEC });
+      check('runner: the finished card says the robot fires and picks up by itself in a match, and where to change it', /In a match, your robot fires and picks up for you\. Change that in Configure\.$/.test(both) && both.split(/\s+/).length <= 25, both);
+      check('runner: …names only the assist that is on', /your robot picks up for you/.test(end({ autoIntake: true, spec: DEFAULT_SPEC })) && /your robot fires for you/.test(end({ autoFire: true, autoIntake: true, spec: { ...DEFAULT_SPEC, intake: 'none' } })));
+      check('runner: …and says nothing of them when both are off', !/your robot/.test(end({})), end({}));
+    }
+    {
+      const own = { ...PLAYER_ASSISTS };
+      const run = tutorialAssists(own);
+      check('assists: a step runs with auto fire and auto intake off, and the player’s own are untouched', !run.autoFire && !run.autoIntake && run.fieldCentric === own.fieldCentric && own.autoFire && own.autoIntake);
+      const game = readFileSync(join(root, 'src/game.ts'), 'utf8');
+      check('assists: the app builds a step’s robot through the same helper as this lane, and hands the player’s back after the last step', /assists: this\.tutorial && !this\.tutorial\.isFinished \? tutorialAssists\(s\.assists\) : s\.assists,/.test(game));
+      const view = readFileSync(join(root, 'src/ui/GameView.tsx'), 'utf8');
+      check('a 3D physics chunk that fails to load leaves the tutorial a tutorial (the run’s settings, not the saved ones)', /effectiveSettings = \{ \.\.\.effectiveSettings, practicePhysics: '2d' \}/.test(view));
+    }
     // STAGING IS A NO-OP ONCE FINISHED — this is what makes the last rebuild an ordinary free
     // drive rather than a seventh staged step.
     const w = tutorialWorld('blue', BB_DEFAULT_SPEC, '2d');
@@ -419,7 +500,26 @@ export function tutorialChecks(check: Check): void {
       newTrig.startsWith('Shoot has no button.'),
       newTrig,
     );
+    // ...and for the builds whose own hint differs: a tank driven one side each, a ramp, side rollers
+    const sides = { spec: BB_TANK, tankSides: true };
+    const rollers = coerceSpec({ ...BB_TROWEL, bbMech: { ...BB_TROWEL.bbMech!, intake: { kind: 'siderollers' } } }, BB_DEFAULT_SPEC, 'biobuzz');
     const ctxs: TutorialHintCtx[] = [kb, pad, touch, { bindings: rightStick, gamepad: true, touch: false }, trig];
+    for (const c of [kb, pad, touch]) ctxs.push({ ...c, ...sides }, { ...c, spec: BB_TANK }, { ...c, spec: BB_TROWEL }, { ...c, spec: rollers });
+    {
+      const line = (c: TutorialHintCtx): string => hintText(driveHint(c));
+      check('hint: a tank on One side each is told what its two sides are on', /^WS drive the left wheels, .+ the right wheels$/.test(line({ ...kb, ...sides })) && /^Each stick/.test(line({ ...pad, ...sides })), `${line({ ...kb, ...sides })} | ${line({ ...pad, ...sides })}`);
+      check('hint: a tank on One stick each is not told to strafe', line({ ...kb, spec: BB_TANK }).startsWith('WS to drive, '), line({ ...kb, spec: BB_TANK }));
+      const take = BIOBUZZ_TUTORIAL.steps.find((s) => s.id === 'retrieve')!;
+      const t = (c: TutorialHintCtx): string => hintText(take.hint(c));
+      check(
+        'hint: a ramp build is told to lower its own ramp, by the control in the driver’s hands',
+        t({ ...kb, spec: BB_TROWEL }).startsWith('Press Z to lower your flower ramp') && t({ ...pad, spec: BB_TROWEL }).startsWith('Press RS to lower') && t({ ...touch, spec: BB_TROWEL }).startsWith('Press DEPLOY to lower'),
+        [kb, pad, touch].map((c) => t({ ...c, spec: BB_TROWEL })).join(' | '),
+      );
+      check('hint: only a sweeper is told it is lent side rollers', /lends you/.test(t({ ...kb, spec: BB_DEFAULT_SPEC })) && !/lends you/.test(t({ ...kb, spec: rollers }) + t({ ...kb, spec: BB_TROWEL })));
+      const off = TEACH_KEYS.filter((k) => touchButtonsFor('biobuzz').find((b) => b.action === k)?.label !== control(touch, k).key);
+      check('hint: every on-screen button a card names is called what the button says', off.length === 0, off.join(', '));
+    }
     const lower: string[] = [];
     const long: string[] = [];
     const caps: string[] = [];
@@ -440,8 +540,8 @@ export function tutorialChecks(check: Check): void {
     // caps belong to the HUD chips only.
     check('hint: no all-caps game noun in hint prose, on every device (19-24)', caps.length === 0, caps.join(' | '));
     // 12-17: aim assist is ONE idea, so it is one sentence in both games
-    const aim = [...BIOBUZZ_TUTORIAL.steps, ...DECODE_TUTORIAL.steps].filter((s) => /turret/i.test(hintText(s.hint(kb))));
-    check('hint: both games word aim assist the same way (12-17)', aim.length === 2 && aim.every((s) => hintText(s.hint(kb)).endsWith('The turret aims for you.')), aim.map((s) => s.id).join(','));
+    const aim = [...BIOBUZZ_TUTORIAL.steps, ...DECODE_TUTORIAL.steps].filter((s) => /aims/i.test(hintText(s.hint(kb))));
+    check('hint: both games word aim assist the same way (12-17)', aim.length === 2 && aim.every((s) => hintText(s.hint(kb)).endsWith('Your robot aims for you.')), aim.map((s) => s.id).join(','));
   }
 
   // ═══════════════════════════════════════════════════════════════════════════
@@ -578,10 +678,15 @@ export function tutorialChecks(check: Check): void {
   // consistent and wrong, which is the failure `bbMirror`'s own header warns about.
   for (const physics of ['2d', '3d'] as const) {
     for (const alliance of ['blue', 'red'] as const) {
-      for (const spec of [BB_DEFAULT_SPEC, boxTubeSpec()]) {
+      // every step for every offered build in 2D; in 3D, and for the ramp and tank-tube variants, the
+      // FLOWER step alone, which is the one whose staging reads the build
+      const base = [{ ...BB_DEFAULT_SPEC, name: 'default' }, { ...boxTubeSpec(), name: 'box tube' }];
+      const whole = physics === '2d' ? [...base, BB_TANK, ...BB_PRESET_LIST] : base;
+      for (const spec of [...whole, ...BB_RAMPS, ...BB_TANK_TUBES, ...(physics === '3d' ? [BB_TANK] : [])]) {
         const runner = new TutorialRunner(BIOBUZZ_TUTORIAL, spec);
         for (const step of runner.steps) {
-          const tag = `${step.id} (${physics}, ${alliance}, ${bbLiftOf(spec) ? 'box tube' : 'default'})`;
+          if (!whole.includes(spec) && step.id !== 'retrieve' && step.id !== 'nectar') continue;
+          const tag = `${step.id} (${physics}, ${alliance}, ${spec.name})`;
           const w = tutorialWorld(alliance, spec, physics);
           const ballsBefore = w.balls.length;
           BIOBUZZ_TUTORIAL.seedWorld?.(w, 0);
@@ -595,10 +700,13 @@ export function tutorialChecks(check: Check): void {
           check(`stage: ${tag} seats the robot inside the field`, posOk, `${r0.pos.x.toFixed(1)},${r0.pos.y.toFixed(1)}`);
 
           let at = -1;
+          const used = new Set<TeachKey>();
           const ticks = Math.round(BUDGET_S / SIM_DT);
           for (let t = 0; t < ticks; t++) {
             const r = w.robots[0]!;
-            biobuzzStep(w, SIM_DT, new Map([[0, driveFor(step, w, r)]]));
+            const c = driveFor(step, w, r);
+            for (const k of TEACH_KEYS) if (c[k]) used.add(k);
+            biobuzzStep(w, SIM_DT, new Map([[0, c]]));
             if (step.done(w, 0)) {
               at = t;
               break;
@@ -609,6 +717,11 @@ export function tutorialChecks(check: Check): void {
             at >= 0,
             at >= 0 ? `${(at * SIM_DT).toFixed(1)}s` : 'never',
           );
+          const dumb = unnamed(step, spec, used);
+          check(`card: ${tag} names every button it takes, on a keyboard, a pad and a phone`, dumb.length === 0, dumb.join(', '));
+          // what a step does untouched comes from its staging and the assists: one build of each kind says it
+          if (physics === '2d' && alliance === 'blue' && [...base, BB_TANK, BB_TROWEL].includes(spec))
+            check(`idle: ${tag} does not complete by itself in 10 s`, !finishesAlone(step, tutorialWorld(alliance, spec, physics), biobuzzStep));
           // and the robot survived it: a staged pose overlapping a static explodes the solve, and
           // the symptom is a position in the thousands rather than an exception.
           const rEnd = w.robots[0]!;
@@ -648,14 +761,16 @@ export function tutorialChecks(check: Check): void {
     );
 
     for (const alliance of ['blue', 'red'] as const) {
-      for (const step of new TutorialRunner(dec, DEFAULT_SPEC).steps) {
-        const tag = `${step.id} (decode, ${alliance})`;
-        const w = createDecodeWorld('free', 20260918, [tutorialSetup(alliance, { ...DEFAULT_SPEC })]);
+      for (const spec of [{ ...DEFAULT_SPEC, name: 'default' }, { ...DEFAULT_SPEC, name: 'default tank', drivetrain: 'tank' as const }, { ...DEFAULT_SPEC, name: 'no intake', intake: 'none' as const }, ...ROBOT_PRESETS])
+      for (const step of new TutorialRunner(dec, spec).steps) {
+        const tag = `${step.id} (decode, ${alliance}, ${spec.name})`;
+        const w = createDecodeWorld('free', 20260918, [tutorialSetup(alliance, { ...spec })]);
         const ballsBefore = w.balls.length;
         step.stage?.(w, 0);
         check(`stage: ${tag} conserves world.balls`, w.balls.length === ballsBefore, `${ballsBefore} \u2192 ${w.balls.length}`);
         check(`stage: ${tag} is NON-VACUOUS (done is false at tick 0)`, !step.done(w, 0));
         let at = -1;
+        const used = new Set<TeachKey>();
         const ticks = Math.round(BUDGET_S / SIM_DT);
         const g = goalCenter(alliance);
         const bz = baseZone(alliance);
@@ -680,14 +795,25 @@ export function tutorialChecks(check: Check): void {
             // this step put down, and each hop restarted the approach — it never arrived.
             const b = intakeTarget === null ? undefined : w.balls.find((x) => x.id === intakeTarget);
             c = { ...(b ? toward(r, b.pos.x, b.pos.y) : cmd({})), intake: true };
+          } else if (step.id === 'load') {
+            const z = loadZone(alliance);
+            c = toward(r, (z.x0 + z.x1) / 2, (z.y0 + z.y1) / 2);
           } else if (step.id === 'score') c = cmd({ fire: true });
           else c = toward(r, (bz.x0 + bz.x1) / 2, (bz.y0 + bz.y1) / 2);
+          for (const k of TEACH_KEYS) if (c[k]) used.add(k);
           decodeStep(w, SIM_DT, new Map([[0, c]]));
           if (step.done(w, 0)) {
             at = t;
             break;
           }
         }
+        const dumb = unnamed(step, spec, used);
+        check(`card: ${tag} names every button it takes, on a keyboard, a pad and a phone`, dumb.length === 0, dumb.join(', '));
+        if (alliance === 'blue' && ['default', 'no intake', 'StarterBot'].includes(spec.name))
+          check(
+            `idle: ${tag} does not complete by itself in 10 s`,
+            !finishesAlone(step, createDecodeWorld('free', 20260918, [tutorialSetup(alliance, { ...spec })]), decodeStep),
+          );
         check(
           `drive: ${tag} completes within ${BUDGET_S}s of scripted driving`,
           at >= 0,
