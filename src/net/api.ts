@@ -1,4 +1,5 @@
 import type { Replay } from '../sim/replay';
+import { playedOnly } from '../rankedDecay';
 import type { AwardRow } from '../awards';
 import type { EquippedBadge } from '../badges';
 import { WRAPPED_YEAR, type WrappedData } from '../wrapped';
@@ -316,12 +317,14 @@ export interface UserStats {
 
 /** One round-trip: a user's whole competitive profile for the current season
  * (ranks computed server-side — no full board pulled to the client). */
+const played = (s: UserStats): UserStats => ({ ...s, elo: playedOnly(s.elo) });
+
 export function fetchUserStats(userId: string, season?: number, game?: GameId): Promise<UserStats> {
   const p = new URLSearchParams();
   if (season != null) p.set('season', String(season));
   if (needsGameParam(game)) p.set('game', game as GameId);
   const qs = p.toString();
-  return getJson(`/api/user/${encodeURIComponent(userId)}/stats${qs ? `?${qs}` : ''}`);
+  return getJson<UserStats>(`/api/user/${encodeURIComponent(userId)}/stats${qs ? `?${qs}` : ''}`).then(played);
 }
 
 export interface GlobalStats {
@@ -621,7 +624,7 @@ export function fetchUserStatsByUsername(username: string, season?: number, game
   if (season != null) p.set('season', String(season));
   if (needsGameParam(game)) p.set('game', game as GameId);
   const qs = p.toString();
-  return getJson(`/api/profile/${encodeURIComponent(username)}/stats${qs ? `?${qs}` : ''}`);
+  return getJson<UserStats>(`/api/profile/${encodeURIComponent(username)}/stats${qs ? `?${qs}` : ''}`).then(played);
 }
 
 // ---- unified match history (Career + public profile) -----------------------

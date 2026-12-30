@@ -59962,5 +59962,36 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
   /* eslint-enable @typescript-eslint/no-explicit-any */
 }
 
+{
+  // ── profiles on small screens, and one uploading tab ───────────────────────
+  const src = (f: string): string => readFileSync(f, 'utf8').replace(/\r\n/g, '\n');
+  const rule = (css: string, sel: string): string => css.split(`\n${sel} {`)[1]?.split('}')[0] ?? '';
+  /* eslint-disable @typescript-eslint/no-explicit-any */
+  const played = ((await import('../src/rankedDecay')) as any).playedOnly;
+  const elo = [{ mode: '1v1', rating: 1200, games: 3 }, { mode: '2v2', rating: 1000, games: 0 }];
+  check('ACCT-4: a mode never played has no rating on any profile',
+    played?.(elo).map((e: { mode: string }) => e.mode).join() === '1v1' && (src('src/net/api.ts').match(/\.then\(played\);/g) ?? []).length === 2);
+
+  const W = await import('../src/wrapped');
+  const { SAMPLE_SHORT } = await import('../src/ui/wrapped/sample');
+  const none = { ...SAMPLE_SHORT, totals: { ...SAMPLE_SHORT.totals, matches: 0, seconds: 0 } };
+  check('ACCT-7: no match played is one card', W.wrappedCards(none).join() === 'title', W.wrappedCards(none).join());
+  check('ACCT-7: ...that says to play one, with nothing to download or share',
+    src('src/ui/wrapped/cards.tsx').includes("const NO_MATCHES = 'Play a match first';") && src('src/ui/wrapped/Wrapped.tsx').includes('data.totals.matches > 0 && <StoryShare'));
+
+  const css = src('src/ui/shell.css');
+  check('ACCT-10: a long name is cut with an ellipsis inside its card, the whole of it on hover',
+    rule(css, '.appr-name').includes('text-overflow: ellipsis') && src('src/ui/Appearance.tsx').includes('className="appr-name" title={name}'));
+  check('ACCT-11: a stretched link button centres its text', rule(css, 'a.ds-cta').includes('text-align: center'));
+
+  const app = src('src/ui/App.tsx');
+  check('NET-7: one tab drains the practice backlog at a time, reading it inside the lock',
+    /const drain = async \(\): Promise<void> => \{\s*const sent = [^\n]*navigator\.locks\?\.query\(\)[^\n]*\s*do \{\s*flushPracticeAgain\.current = false;\s*for \(const meta of pendingPracticeUploads\(\)\)/.test(app) &&
+      app.includes("if (navigator.locks) await navigator.locks.request('dsim-practice-upload', drain);\n      else await drain();"));
+  check('NET-7: ...and skips a run another tab names as sent, mark or no mark',
+    app.includes('if (sent.has(sentName(meta.id))) continue;') && app.includes('navigator.locks?.request(sentName(meta.id), () => new Promise<never>(() => {}));'));
+  /* eslint-enable @typescript-eslint/no-explicit-any */
+}
+
 console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAILURES`);
 process.exit(failures === 0 ? 0 : 1);

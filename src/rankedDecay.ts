@@ -115,3 +115,6 @@ export function decayAfterMatch(
 export function boardRating(s: DecayState, rating: number, now: number): number {
   return rating - Math.round(decayTo(s, rating, now).points);
 }
+
+/** the server sends a mode never played at its 1000 starting rating: no profile shows that */
+export const playedOnly = <T extends { games: number }>(elo: T[]): T[] => elo.filter((e) => e.games > 0);

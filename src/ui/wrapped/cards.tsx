@@ -240,6 +240,8 @@ function TopHero({ top }: { top: number }) {
   );
 }
 
+const NO_MATCHES = 'Play a match first';
+
 /** `pos` is the card's 1-based place in this player's run, printed in its eyebrow */
 export function cardView(id: WrappedCardId, d: WrappedData, summary: ReactNode, pos = 0): CardView {
   const lead = leadOf(id, d) ?? '';
@@ -247,7 +249,7 @@ export function cardView(id: WrappedCardId, d: WrappedData, summary: ReactNode, 
     case 'title':
       return {
         label: 'Wrapped',
-        speech: `DSIM Wrapped ${d.year}. ${d.handle}${d.username ? `, @${d.username}` : ''}.`,
+        speech: `DSIM Wrapped ${d.year}. ${d.handle}${d.username ? `, @${d.username}` : ''}.${d.totals.matches === 0 ? ` ${NO_MATCHES}.` : ''}`,
         body: (
           <>
             <FieldMat />
@@ -261,6 +263,7 @@ export function cardView(id: WrappedCardId, d: WrappedData, summary: ReactNode, 
               <div className="wr-who">
                 <p className="wr-name">{d.handle}</p>
                 {d.username && <p className="wr-user ds-num">@{d.username}</p>}
+                {d.totals.matches === 0 && <p className="wr-user">{NO_MATCHES}</p>}
               </div>
             </div>
           </>
