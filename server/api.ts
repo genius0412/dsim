@@ -86,6 +86,7 @@ import {
   claimKofiPayment,
   recordKofiPayment,
   deleteAccount,
+  DeletionBusy,
   exportAccount,
   listSeasonsCached,
   recordLeaderboard,
@@ -1590,7 +1591,11 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse): Prom
         return json(400, { error: 'bad request' }), true;
       }
       if (confirm !== 'DELETE') return json(400, { error: 'confirmation required' }), true;
-      const gone = await deleteAccount(user.userId);
+      const gone = await deleteAccount(user.userId).catch((e: unknown) => {
+        if (e instanceof DeletionBusy) return e;
+        throw e;
+      });
+      if (gone instanceof DeletionBusy) return json(503, { error: gone.message }), true;
       console.log(`[api] account deleted: ${user.userId} -> ${gone}`);
       return json(200, { ok: true, deleted: gone }), true;
     }

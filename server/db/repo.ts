@@ -3703,12 +3703,37 @@ export async function searchProfiles(
  * SIDES and A DUO RECORD IS THE PARTNER'S TOO in the body. `src/legalText.ts` and the delete panel
  * (`DeleteAccount`) list everything that stays, so a change to what is kept here changes them too.
  *
- * Returns false if there was no such profile.
+ * Returns false if there was no such profile, and throws `DeletionBusy` when it has to be asked for again.
+ *
+ * ONE AT A TIME IN THIS PROCESS, waiting before a connection is taken: each one waiting inside its
+ * transaction held one of the pool's few, and six behind a recalculation left none for anything else.
  */
-export async function deleteAccount(userId: string, tries = 3): Promise<boolean> {
+export async function deleteAccount(userId: string): Promise<boolean> {
+  if (leaving.has(userId)) throw new DeletionBusy('This account is already being deleted. Check again in a minute.');
+  leaving.add(userId);
+  const gone = lastDeletion.then(() => removeAccount(userId));
+  lastDeletion = gone.catch(() => {});
+  try {
+    return await gone;
+  } catch (e) {
+    // the `lock_timeout` below
+    if ((e as { code?: string }).code === '55P03') throw new DeletionBusy('The server is busy, so the account was not deleted. Try again in a minute.');
+    throw e;
+  } finally {
+    leaving.delete(userId);
+  }
+}
+const leaving = new Set<string>();
+let lastDeletion: Promise<unknown> = Promise.resolve();
+
+/** a deletion that did not happen and can be asked for again; `message` is written for the player */
+export class DeletionBusy extends Error {}
+
+async function removeAccount(userId: string, tries = 3): Promise<boolean> {
   return tx(async (query) => {
     if (isStandIn(userId)) return false;
-    // one deletion at a time: two duo partners' would each wait for the other's profile
+    await query(`set local lock_timeout = '5s'`);
+    // ...and one at a time over every machine: two duo partners' would each wait for the other's profile
     await query(`select pg_advisory_xact_lock(hashtext('account-delete'))`);
     const exists = await query<{ user_id: string }>(
       `select user_id from profiles where user_id = $1`,
@@ -3863,12 +3888,11 @@ export async function deleteAccount(userId: string, tries = 3): Promise<boolean>
     }
     /* A MATCH THAT IS BEING SAVED FINISHES FIRST, AND NONE STARTS UNTIL THIS COMMITS: a seat written after
        the move below would go with the profile. The save waits, finds no account, and is run again on
-       a new one (`onProfiles`, server/persist.ts). The order is the one the others take, so none of
-       them can hold what this waits for: the tables as a recalculation locks them, then the rating
-       rows (match save, refund), the standing row (charge), and the profile last. */
-    await query(`lock table elo_ratings, elo_history, match_participants in row exclusive mode`);
-    await query(`select 1 from elo_ratings where user_id = $1 order by game, mode, act for update`, [userId]);
-    await query(`select 1 from account_standing where user_id = $1 for update`, [userId]);
+       a new one (`onProfiles`, server/persist.ts). A match save, a refund and a charge hold a rating or
+       standing row before they point at the profile, so those come first here too, as whole tables: a
+       lock on this account's rows would miss one made after it, and that save and this would each hold
+       what the other waits for. Reads go on. */
+    await query(`lock table elo_ratings, account_standing in exclusive mode`);
     await query(`select 1 from profiles where user_id = $1 for update`, [userId]);
     // replays before the profile — see the note above about the missing back-reference. PRACTICE runs are
     // in this list for the same reason: `practice_runs` cascades away with the profile, which
@@ -3957,7 +3981,7 @@ export async function deleteAccount(userId: string, tries = 3): Promise<boolean>
     },
     (e: unknown) => {
       // it met a write that locks the other way round (a friend request being answered) and gave way
-      if ((e as { code?: string }).code === '40P01' && tries > 1) return deleteAccount(userId, tries - 1);
+      if ((e as { code?: string }).code === '40P01' && tries > 1) return removeAccount(userId, tries - 1);
       throw e;
     },
   );
@@ -4047,6 +4071,8 @@ export interface AccountExport {
     friends: Record<string, unknown>[];
     requestsReceived: Record<string, unknown>[];
     requestsSent: Record<string, unknown>[];
+    /** requests this account declined (0070) */
+    requestsDeclined: Record<string, unknown>[];
     blocked: Record<string, unknown>[];
     invitesReceived: Record<string, unknown>[];
     invitesSent: Record<string, unknown>[];
@@ -4097,7 +4123,7 @@ export async function exportAccount(userId: string): Promise<AccountExport | nul
 
   const [
     presets, records, practice, lan, matches, ratings, history, standing, events, activity,
-    friends, reqIn, reqOut, blocked, invIn, invOut, payments, notices,
+    friends, reqIn, reqOut, reqDeclined, blocked, invIn, invOut, payments, notices,
   ] = await Promise.all([
     q<Record<string, unknown>>(
       `select slot, name, spec, updated_at from robot_presets where user_id = $1 order by slot`,
@@ -4180,6 +4206,13 @@ export async function exportAccount(userId: string): Promise<AccountExport | nul
       `select pr.handle, pr.username, r.created_at
          from (${OUTGOING_SQL}) r join profiles pr on pr.user_id = r.to_user_id
         order by r.created_at`,
+      [userId],
+    ),
+    // never in the sender's own file: they are not told (`OUTGOING_SQL`)
+    q<{ handle: string; username: string | null; created_at: string; declined_at: string }>(
+      `select pr.handle, pr.username, d.created_at, d.declined_at
+         from friend_declines d join profiles pr on pr.user_id = d.from_user_id
+        where d.to_user_id = $1 order by d.declined_at`,
       [userId],
     ),
     q<{ handle: string; username: string | null; created_at: string }>(
@@ -4277,6 +4310,7 @@ export async function exportAccount(userId: string): Promise<AccountExport | nul
       friends: named(friends),
       requestsReceived: named(reqIn),
       requestsSent: named(reqOut),
+      requestsDeclined: reqDeclined.map((r) => ({ handle: r.handle, username: r.username, since: r.created_at, declinedAt: r.declined_at })),
       blocked: named(blocked),
       invitesReceived: invIn,
       invitesSent: invOut,
@@ -6403,7 +6437,8 @@ export async function addActivity(
   seconds: number,
   game?: Game,
 ): Promise<void> {
-  const ids = [...new Set(userIds.filter(Boolean))];
+  // sorted, as in `getRatingsFull`: two matches with the same two players lock the rows in the same order
+  const ids = [...new Set(userIds.filter(Boolean))].sort();
   if (!ids.length) return;
   const secs = Math.max(0, Math.round(seconds));
   await q(

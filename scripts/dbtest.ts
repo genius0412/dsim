@@ -8900,18 +8900,38 @@ async function main(): Promise<void> {
       const http = createServer((rq, rs) => void handleApi(rq, rs, new URL(rq.url ?? '/', 'http://x')));
       await new Promise<void>((r) => http.listen(0, '127.0.0.1', r));
       const token = await new SignJWT({ name: 'dk-a' }).setProtectedHeader({ alg: 'RS256', kid: 'k' }).setSubject('dk-a').setExpirationTime('5m').sign(privateKey);
-      const claim = (transactionId: string) => new Promise<string>((ok) => {
-        const to = { port: (http.address() as { port: number }).port, host: '127.0.0.1', method: 'POST', path: '/api/user/claim-kofi', headers: { authorization: `Bearer ${token}` } };
+      const post = (path: string, send: object) => new Promise<string>((ok) => {
+        const to = { port: (http.address() as { port: number }).port, host: '127.0.0.1', method: 'POST', path, headers: { authorization: `Bearer ${token}` } };
         request(to, (rs) => {
           let body = '';
           rs.on('data', (c) => (body += c));
           rs.on('end', () => ok(`${rs.statusCode} ${(JSON.parse(body) as { error: string }).error}`));
-        }).end(JSON.stringify({ transactionId }));
+        }).end(JSON.stringify(send));
       });
+      const claim = (transactionId: string) => post('/api/user/claim-kofi', { transactionId });
       const typo = await claim('x');
       const late = await claim('00000000-1111-2222-3333-444444444444');
       check('claim: text that cannot be an id is told to check the receipt', typo === '404 We can’t find that transaction. Check the ID on your receipt.', typo);
       check('claim: an id not arrived yet is still told to try again', late.startsWith('404 ') && late.includes('Try again shortly.'), late);
+
+      // a deletion that waited too long for a lock: the player reads why, and nothing is deleted
+      const base = (await import('../server/db/pool')).pool!;
+      let limited = false;
+      setPoolForTests({ ...base, connect: async () => {
+        const c = await base.connect();
+        return { ...c, query: (async (sql: string, params?: unknown[]) => {
+          if (/^set local lock_timeout/.test(sql)) limited = true;
+          if (/lock table elo_ratings/.test(sql)) throw Object.assign(new Error('canceling statement due to lock timeout'), { code: '55P03' });
+          return c.query(sql, params);
+        }) as DbPool['query'] };
+      } });
+      const quiet = console.error;
+      console.error = () => {};
+      const busy = await post('/api/user/delete', { confirm: 'DELETE' });
+      console.error = quiet;
+      setPoolForTests(base);
+      check('deletion: one that waits too long for a lock tells the player to try again in a minute, and deletes nothing',
+        limited && /^503 .*Try again in a minute\.$/.test(busy) && /in a minute/.test(readFileSync(join(ROOT, 'src/ui/Account.tsx'), 'utf8')) && !!(await repo.getProfile('dk-a')), `${limited} ${busy}`);
       http.close();
       globalThis.fetch = realFetch;
     }
@@ -9020,6 +9040,50 @@ async function main(): Promise<void> {
       check('deletion: ...one that finishes while the match is being saved does not cost the opponent the match', left && !!saved.matchId && sides.length === 2, JSON.stringify(saved));
       await db.query(`delete from matches where id = $1::uuid`, [saved.matchId ?? null]);
       await db.query(`delete from elo_ratings where user_id = 'dk-late'`);
+
+      // ---- a save the database ends because it and a deletion waited for each other is run again, whole
+      const two = ['dk-dead-a', 'dk-dead-b'];
+      for (const u of two) await repo.ensureProfile(u, u);
+      const tally = async () => (await all<{ n: string }>(
+        `select concat_ws('/', (select count(*) from replays), (select count(*) from matches), (select count(*) from match_participants where user_id = any($1)),
+                (select sum(games) from elo_ratings where user_id = any($1)), (select sum(games) from elo_history where user_id = any($1)),
+                (select count(*) from records where user_id = any($1)), (select sum(games) from user_activity where user_id = any($1))) as n`, [two]))[0].n;
+      const [replays, matches] = (await tally()).split('/').map(Number);
+      const ended = new Set<string>();
+      const first = (query: DbPool['query']): DbPool['query'] => (async (sql: string, params?: unknown[]) => {
+        const into = /insert into (match_participants|records|user_activity)/.exec(sql)?.[1];
+        if (into && !ended.has(into)) { ended.add(into); throw Object.assign(new Error('deadlock detected'), { code: '40P01' }); }
+        return query(sql, params);
+      }) as DbPool['query'];
+      setPoolForTests({ query: first(base.query), connect: async () => { const c = await base.connect(); return { ...c, query: first(c.query) }; } });
+      console.error = () => {};
+      const replay = { format: 2, balanceVersion: S, sim: 2, physics: '3d', game: G, mode: 'match', seed: 5, ticks: 60, tracks: { 0: [1, 2, 3, 4, 5, 6, 7] }, setups: [] };
+      const result = { score: { red: 88, blue: 77 }, foulPoints: { red: 0, blue: 0 }, hash: 0, ticks: 60 };
+      const again = await persistMatch({ ranked: true, game: G, config: { kind: 'versus', game: G }, participants: [seat(two[0], 'red', 88), seat(two[1], 'blue', 77)], result, replay } as unknown as Parameters<typeof persistMatch>[0]);
+      const duo = await persistMatch({ ranked: false, game: G, config: { kind: 'record', record: 'duo' }, participants: two.map((u) => seat(u, 'red', 88)), result, replay } as unknown as Parameters<typeof persistMatch>[0]);
+      console.error = quiet;
+      setPoolForTests(base);
+      const now = await tally();
+      check('deletion: ...a match or run whose save deadlocks with one is saved on the next try, both sides, and nothing twice',
+        ended.size === 3 && !!again.matchId && !!duo.record && now === `${replays + 2}/${matches + 1}/2/2/2/1/4`, `${[...ended].join()} ${now} after ${replays}/${matches}`);
+      await db.query(`delete from matches where id = $1::uuid`, [again.matchId ?? null]);
+      await db.query(`delete from replays where id in (select replay_id from records where user_id = any($1))`, [two]);
+
+      // ---- deletions queue before they take a connection, and one account is in the queue once
+      const queue = [...two, 'dk-dead-c', 'dk-dead-d'];
+      for (const u of queue) await repo.ensureProfile(u, u);
+      let taken = 0;
+      let go = (): void => {};
+      setPoolForTests({ ...base, connect: () => { taken++; return base.connect(); } });
+      slow = { match: (text) => /hashtext\('account-delete'\)/.test(text), until: new Promise<void>((r) => (go = r)) };
+      const leaving = queue.map((u) => repo.deleteAccount(u));
+      const second = await Promise.race([repo.deleteAccount(two[0]).then(String, (e: Error) => e.message), new Promise<string>((r) => setTimeout(() => r('waits'), 200))]);
+      const held = taken;
+      go();
+      const left4 = await Promise.allSettled(leaving);
+      setPoolForTests(base);
+      check('deletion: four at once hold one connection between them, and all go through', held === 1 && left4.every((r) => r.status === 'fulfilled' && r.value), `${held} ${JSON.stringify(left4)}`);
+      check('deletion: ...asking again for an account already in the queue answers at once', second === 'This account is already being deleted. Check again in a minute.', second);
     }
 
     // ---- the name in other players' notices, and the id beside a refund
@@ -9120,6 +9184,10 @@ async function main(): Promise<void> {
     await repo.sendFriendRequest(F[0], F[1]);
     const undecided = { list: await lists(F[0]), again: await repo.sendFriendRequest(F[0], F[1]) };
     check('friends: a decline takes the request away from the player who declined', (await repo.declineFriendRequest(F[1], F[0])) && (await lists(F[1])).in === 0);
+    const files = [(await repo.exportAccount(F[1]))!.friends, (await repo.exportAccount(F[0]))!.friends];
+    check('export: a request the player declined is in their file, and still only a sent one in the sender’s',
+      files[0].requestsDeclined.length === 1 && files[0].requestsDeclined[0].handle === F[0] && !!files[0].requestsDeclined[0].declinedAt &&
+        files[1].requestsDeclined.length === 0 && files[1].requestsSent.length === 1, JSON.stringify(files.map((f) => [f.requestsDeclined, f.requestsSent])));
     const declined = { list: await lists(F[0]), again: await repo.sendFriendRequest(F[0], F[1]) };
     check('friends: ...and the sender sees and is told exactly what they were before it, so nothing says it was declined',
       JSON.stringify(declined) === JSON.stringify(undecided) && declined.again === 'duplicate' && (await lists(F[1])).in === 0, JSON.stringify({ undecided, declined }));

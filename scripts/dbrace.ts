@@ -1,21 +1,24 @@
 /**
  * ACCOUNT DELETION AGAINST THE WRITES IT MEETS, on a real Postgres (`dbtest`'s PGlite has one connection, so
- * nothing there ever overlaps). 200 rounds of a match save, a duo save, a charge, a refund, a recalculation
- * and both partners leaving, started together. By hand, after a change to a lock in `deleteAccount`,
- * `persistVersusMatch` or `ratingRecalc.ts`, on an EMPTY local database:
+ * nothing there ever overlaps). First more deletions than the pool has connections, behind a held table lock.
+ * Then at least 200 rounds and 45 seconds of a match save, a duo save, a charge, a refund, a recalculation and
+ * both partners leaving, with an account that has no rating row yet in three matches at once and leaving too,
+ * started together. By hand, after a change to a lock in `deleteAccount`, `persistVersusMatch` or
+ * `ratingRecalc.ts`, on an EMPTY local database:
  *
  *   DATABASE_URL=postgres://postgres@localhost:5499/race DB_POOL_MAX=12 npx tsx scripts/dbrace.ts
  */
 import { DEFAULT_ASSISTS, DEFAULT_SPEC } from '../src/sim/spawn';
 import * as repo from '../server/db/repo';
 import { migrate } from '../server/db/migrate';
-import { q } from '../server/db/pool';
+import { pool, q } from '../server/db/pool';
 import { persistMatch } from '../server/persist';
 import { recalcAct } from '../server/ratingRecalc';
 
 if (!/@(localhost|127\.0\.0\.1)[:/]/.test(process.env.DATABASE_URL ?? '')) throw new Error('an empty LOCAL database only (DATABASE_URL)');
 
 const ROUNDS = Number(process.env.ROUNDS ?? 200);
+const SECONDS = Number(process.env.SECONDS ?? 45);
 const G = 'biobuzz' as const;
 let failed = 0;
 const errors: string[] = [];
@@ -43,20 +46,50 @@ const later = async (f: () => Promise<unknown>): Promise<void> => {
   await new Promise((r) => setTimeout(r, Math.random() * 40));
   await f().catch((e: unknown) => errors.push(String(e)));
 };
+
+// deletions behind a recalculation, one more than the pool has connections
+{
+  const leaving = Array.from({ length: Number(process.env.DB_POOL_MAX ?? 5) }, (_, i) => `race-w${i}`);
+  for (const u of leaving) await repo.ensureProfile(u, u);
+  const recalc = await pool!.connect();
+  await recalc.query('begin');
+  await recalc.query('lock table elo_ratings, elo_history, match_participants in share row exclusive mode');
+  await repo.ensureProfile('race-late', 'race-late');
+  const late = await repo.deleteAccount('race-late').catch((e: unknown) => e);
+  check('a deletion that waits too long says to try again', late instanceof repo.DeletionBusy, String(late));
+  const gone = Promise.allSettled(leaving.map((u) => repo.deleteAccount(u)));
+  await new Promise((r) => setTimeout(r, 500));
+  const at = Date.now();
+  const answered = await Promise.race([q('select 1').then(() => true), new Promise<boolean>((r) => setTimeout(() => r(false), 2000))]);
+  check('a query answers at once while deletions wait', answered, `${leaving.length} deletions, ${Date.now() - at} ms`);
+  await recalc.query('commit');
+  recalc.release();
+  check('...and every one of them goes through', (await gone).every((r) => r.status === 'fulfilled' && r.value));
+}
+
 const saved = { asked: 0, got: 0 };
-for (let i = 0; i < ROUNDS; i++) {
-  const [a, b] = [`race-a${i % 7}`, `race-b${i % 7}`];
+let versus = 0;
+let rounds = 0;
+const began = Date.now();
+for (let i = 0; i < ROUNDS || Date.now() - began < SECONDS * 1000; i++, rounds++) {
+  const [a, b, fresh] = [`race-a${i % 7}`, `race-b${i % 7}`, `race-n${i}`];
   await persistMatch(outcome(a, b, true));
   const first = await persistMatch(outcome(a, b, false));
+  if (first.matchId) versus++;
   const run = (o: Outcome) => async () => {
     saved.asked++;
     const r = await persistMatch(o);
     if (r.matchId || r.record) saved.got++;
+    if (r.matchId) versus++;
   };
   await Promise.all([
     later(run(outcome(a, b, false))),
     later(run(outcome(b, `race-c${i % 3}`, false))),
     later(run(outcome(b, a, true))),
+    later(run(outcome(fresh, b, false))),
+    later(run(outcome(`race-c${i % 3}`, fresh, false))),
+    later(run(outcome(fresh, `race-d${i % 3}`, false))),
+    later(() => repo.deleteAccount(fresh)),
     later(() => repo.deleteAccount(a)),
     later(() => repo.deleteAccount(b)),
     later(() => repo.chargeRatingForBehaviour(a, '1v1', 1, 20, 100, G)),
@@ -66,10 +99,12 @@ for (let i = 0; i < ROUNDS; i++) {
 }
 const one = async (sql: string): Promise<number> => Number((await q<{ n: string }>(sql))[0].n);
 const dead = await one(`select deadlocks as n from pg_stat_database where datname = current_database()`);
-check('no write waited for another in a circle', dead === 0, `${dead} deadlocks over ${ROUNDS} rounds`);
+check('no write waited for another in a circle', dead === 0, `${dead} deadlocks over ${rounds} rounds, ${Math.round((Date.now() - began) / 1000)} s`);
 check('every match and run was saved', saved.got === saved.asked, `${saved.got} of ${saved.asked}`);
+const rows = await one(`select count(*) as n from matches`);
+check('...once', rows === versus, `${rows} match rows for ${versus} matches`);
 const lost = await one(`select count(*) as n from matches m where (select count(*) from match_participants p where p.match_id = m.id) <> 2`);
-check('every match still has both sides', lost === 0, `${lost} of ${await one(`select count(*) as n from matches`)} lost one`);
+check('every match still has both sides', lost === 0, `${lost} of ${rows} lost one`);
 const other = errors.filter((e) => !/violates foreign key/.test(e));
 check('nothing failed for another reason', other.length === 0, other[0]?.slice(0, 200) ?? '');
 const re = await recalcAct({ game: G, apply: false, adminId: 't' });

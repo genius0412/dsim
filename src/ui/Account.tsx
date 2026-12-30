@@ -397,13 +397,16 @@ export function DeleteAccount() {
       // The privacy policy promises deletion either way, so a failure has to fall
       // back to the promise we can always keep - a human answering the mailbox -
       // rather than leaving someone stuck on a button that does nothing.
-      // The server's wording is logged, not shown: it is not written for a person.
+      // The server's wording is logged, not shown: it is not written for a person. Except that it
+      // is busy (`DeletionBusy`), which is.
       const msg = e instanceof Error ? e.message : '';
       console.warn('[account] delete failed:', msg);
       setErr(
-        /404|not found|unavailable/i.test(msg)
-          ? `Self-service deletion isn’t available on this server yet. Email ${LEGAL_CONTACT} and your account will be deleted.`
-          : `Couldn’t delete the account. Try again, or email ${LEGAL_CONTACT} and it will be deleted for you.`,
+        /in a minute/.test(msg)
+          ? msg
+          : /404|not found|unavailable/i.test(msg)
+            ? `Self-service deletion isn’t available on this server yet. Email ${LEGAL_CONTACT} and your account will be deleted.`
+            : `Couldn’t delete the account. Try again, or email ${LEGAL_CONTACT} and it will be deleted for you.`,
       );
       setBusy(false);
     }

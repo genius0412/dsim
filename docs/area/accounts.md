@@ -151,9 +151,11 @@ canonicalizes `pathname + search` on mount, so anything put there is stripped.
   the act still recalculates. **Any new read that lists, counts, finds or opens players off `profiles` or
   `match_participants` leaves it out with `isStandIn` / `NOT_STAND_IN`**, and a read that prints a match
   shows `shownId`, never the row's own id. ⚠️ **It locks in the order every other writer does** (one
-  deletion at a time, the recalculation's tables, the rating rows, the standing row, the profile), so a new
-  transaction that writes a rating and a row pointing at the profile takes the rating row first. A save it
-  overtakes is refused by its foreign key and run again (`onProfiles`, `server/persist.ts`). `scripts/dbrace.ts` runs them against each other on a
+  deletion at a time, the rating and standing tables whole, the profile), so a new transaction that writes a
+  rating or a standing and a row pointing at the profile takes the rating or standing row first. A save it
+  overtakes, or that deadlocks, is run again (`onProfiles`, `server/persist.ts`). Deletions queue in the process
+  before they take a connection, and one that waits 5 seconds for a lock throws `DeletionBusy`, whose
+  sentence the player reads. `scripts/dbrace.ts` runs them against each other on a
   local Postgres. A duo record goes to the partner. What is kept is listed in
   `src/legalText.ts` and the delete panel: change them together.
 - **The other four things a moderator can now do**, all on the account panel, all audited:

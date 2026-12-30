@@ -136,13 +136,15 @@ async function archiveMatch(o: MatchOutcome, archived: ArchivedIds): Promise<Per
     // `fresh`: past the memo. A deleted account that is still signed in has no row, and a stale
     // memo here turned that into an FK violation in the middle of everybody's result.
     for (const p of authed) await ensureProfile(p.userId!, p.handle ?? 'Player', true);
-    /** run a save, and again when it lost an account to a deletion that finished under it (each player
-     *  can leave once): one player leaving must not cost the others their result */
-    const onProfiles = async <T>(save: () => Promise<T>, tries = authed.length): Promise<T> => {
+    /** run a save, and again when it lost an account to a deletion that finished under it (23503) or was
+     *  the one ended because it and another write waited for each other (40P01). Each player can leave
+     *  once and cost it both: one player leaving must not cost the others their result. Every save here
+     *  is one transaction or one statement, so one that failed wrote nothing. */
+    const onProfiles = async <T>(save: () => Promise<T>, tries = authed.length * 2): Promise<T> => {
       try {
         return await save();
       } catch (e) {
-        if ((e as { code?: string }).code !== '23503' || tries < 1) throw e;
+        if (!['23503', '40P01'].includes((e as { code?: string }).code ?? '') || tries < 1) throw e;
         for (const p of authed) await ensureProfile(p.userId!, p.handle ?? 'Player', true);
         return onProfiles(save, tries - 1);
       }
