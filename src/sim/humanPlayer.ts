@@ -1,6 +1,6 @@
 import type { Alliance, ArtifactColor, World } from '../types';
 import * as C from '../config';
-import { loadSlots, loadZone, inRect, type Rect } from './field';
+import { baseZone, loadSlots, loadZone, inRect, type Rect } from './field';
 import { heldSlotPos, robotIntersectsRect } from './physics';
 import { hyp, rot } from '../math';
 import { allocBallId } from './ballIds';
@@ -15,6 +15,7 @@ export function updateHumanPlayers(world: World): void {
   // transition); free-drive practice counts as always-teleop.
   const phase = world.match.phase;
   if (phase !== 'teleop' && phase !== 'freeplay') return;
+  const v30 = C.simPatchAtLeast(world, 30);
   for (const a of ['red', 'blue'] as Alliance[]) {
     const hp = world.humanPlayers[a];
     const slots = loadSlots(a);
@@ -34,8 +35,17 @@ export function updateHumanPlayers(world: World): void {
     // ball it was still approaching (not yet within that ball's own tiny radius)
     // and usually win, vacuuming it into the box before the robot's own intake
     // ever got a shot — the balls a driver saw "sucked up" without landing in
-    // the hopper.
-    const robotInZone = world.robots.some((r) => inRect(r.pos, approachZone));
+    // the hopper. (From `SIM_PATCH` 30 only a robot that could want them counts: this alliance's,
+    // with room, and not parked in BASE, which the padded zone covers. An opponent used to stop it.)
+    const base = baseZone(a);
+    const robotInZone = world.robots.some(
+      (r) =>
+        inRect(r.pos, approachZone) &&
+        (!v30 ||
+          (r.alliance === a &&
+            r.hopper.length < C.HOPPER_CAPACITY &&
+            !(inRect(r.pos, base) && hyp(r.vel.x, r.vel.y) <= C.HP_HAND_LOAD_MAX_SPEED))),
+    );
     if (hp.box.length < 6 && !robotInZone) {
       for (let i = world.balls.length - 1; i >= 0; i--) {
         const b = world.balls[i];
@@ -57,8 +67,10 @@ export function updateHumanPlayers(world: World): void {
           (b.state.kind === 'ground' || b.state.kind === 'flight') &&
           hyp(b.pos.x - slot.x, b.pos.y - slot.y) < C.BALL_RADIUS * 2.2,
       );
-      const robotNear = world.robots.some(
-        (r) => hyp(r.pos.x - slot.x, r.pos.y - slot.y) < 16,
+      // an opponent holds a slot up only by standing on it
+      const spot = { x0: slot.x - C.BALL_RADIUS, x1: slot.x + C.BALL_RADIUS, y0: slot.y - C.BALL_RADIUS, y1: slot.y + C.BALL_RADIUS };
+      const robotNear = world.robots.some((r) =>
+        v30 && r.alliance !== a ? robotIntersectsRect(r, spot) : hyp(r.pos.x - slot.x, r.pos.y - slot.y) < 16,
       );
       if (!occupied && !robotNear) {
         const color = hp.box.shift()!;
@@ -114,7 +126,7 @@ function handLoad(world: World, a: Alliance, zone: Rect): boolean {
       b.vz = 0;
     } else {
       world.balls.push({
-        id: world.balls.reduce((m, b) => Math.max(m, b.id), 0) + 1,
+        id: C.simPatchAtLeast(world, 30) ? allocBallId(world) : world.balls.reduce((m, b) => Math.max(m, b.id), 0) + 1,
         color,
         state,
         pos,

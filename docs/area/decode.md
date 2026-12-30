@@ -280,8 +280,9 @@ handle (`GATE_ARM_SHORT`) pokes OUT into the gate zone (what a robot pushes) and
   and free drive only: from the box first, else a ground artifact off the zone's floor (no artifact is
   created or lost). It goes straight into the next slot. A hand-off is that tick's one action, so
   staging the grab row waits. **Robots with an intake are not hand loaded**, though the rule allows
-  it: the human player stages the grab row for them as before, and a world without a no-intake robot
-  steps byte-identically (the shared pins). Chain Reaction and BIOBUZZ coerce `none` to `sloped`. The
+  it: the human player stages the grab row for them. It leaves the zone's floor to a robot of
+  ITS OWN alliance within 20 in that has hopper room and is not parked in BASE, and to nobody else
+  (`SIM_PATCH` 30). A world without a no-intake robot steps byte-identically (the shared pins). Chain Reaction and BIOBUZZ coerce `none` to `sloped`. The
   touch pad drops INTAKE for it, the import editor has no intake span to place, and the DECODE
   tutorial swaps its intake step for a load step (drive into the zone, wait).
 - BASE PARKING counts only the four WHEEL ground-contact points (`wheelContacts`, inset

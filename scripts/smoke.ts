@@ -754,11 +754,13 @@ const GOLDEN: Record<number, Record<string, string[]>> = {
     // `SIM_PATCH` 30 (2026-12-30), all three: G408 gives a driver time to let one go, an artifact the robot has left stops
     // counting, and a pin starts over in TELEOP. Only penalty state and the points it gives move. Stamped 29, each scene
     // still lands on the row it had. The 2v2 also keeps who shoved whom at the line and the gates (`putThere`).
+    // And the human player no longer waits for an opponent or a robot parked in BASE (the 2v2's last checkpoint, the
+    // endgame), which moves the artifacts it stages.
     'decode solo': ['2d126b8eff58a52e', '69880a216f5edbfc', '43fec73b03b36692', 'be59a3d52ce6c79c', 'c70c1ba6c1062f1f', '523dd1a09e25d9a6'],
     'decode solo @ patch 29': ['2d126b8eff58a52e', '69880a216f5edbfc', '43fec73b03b36692', 'be59a3d52ce6c79c', 'a366239b68377195', '523dd1a09e25d9a6'],
-    'decode 2v2': ['4dd22a434e8d7a43', 'f051428adffd5fbf', '16b7ae90179c6d71', 'e80adbcc059b36e4', '5e1d600544c6ff02', 'c2e9af684822e4ea'],
+    'decode 2v2': ['4dd22a434e8d7a43', 'f051428adffd5fbf', '16b7ae90179c6d71', 'e80adbcc059b36e4', '5e1d600544c6ff02', 'cf36b3a635be3d44'],
     'decode 2v2 @ patch 29': ['d3022bac45c08d85', '27a27dbacf93a19e', '30957503e8bb1ace', '0a9156d4ac7e7195', 'f239c0530136017d', 'deab4f9a69fa97a2'],
-    'decode endgame': ['de0863e8fe2c5598', 'f48283325370278f', '99ba8335a8135ad4', '402e405d559507cd'],
+    'decode endgame': ['2030f1c53bbe3ce9', 'c68e9735bc4fd453', 'a614d4d07fd4daf9', '11c733b7b39413c7'],
     'decode endgame @ patch 29': ['3b9d810c02bd3914', '1c20b9abda179361', '36656dec80993361', '0e6f99892e5fa0bb'],
     // (2026-12-30, `SIM_PATCH` 30: G06's calls, and the robot in the foul line. Robots and particles do not move)
     'chain 2v2': ['7812f1564d90b2fe', '629eb8e1d65e2a65', 'a5e607c7b0ebe3f1', 'fcb5db6de2d81f66', '84095a6d40b105ba', '03a1d35f00736903'],
@@ -1006,6 +1008,72 @@ const goldenScore = (w: World): number => w.match.scores.red.total + w.match.sco
 }
 
 // ---- untrusted-input edges that must not move a valid input ----------------
+// ---- the human player stands down for its own robot only (`SIM_PATCH` 30) --------------------------
+{
+  // any robot within 20 in of the LOADING ZONE used to stop it, and BASE is inside that: a partner parked early
+  // ended the recycling, and so did an opponent standing outside the zone
+  const z = loadZone('blue');
+  const slots = loadSlots('blue');
+  const run = (alliance: Alliance, pos: { x: number; y: number }, opts: { patch?: number; hopper?: ArtifactColor[]; ticks?: number; speed?: number } = {}): { box: number; staged: number } => {
+    const w = createWorld('match', 7, [{ id: 0, alliance, spec: DEFAULT_SPEC, assists: DEFAULT_ASSISTS, startIndex: 0 }]);
+    if (opts.patch) w.simPatch = opts.patch;
+    w.match.phase = 'teleop';
+    w.match.phaseTimeLeft = 110;
+    w.balls = [];
+    w.humanPlayers.blue.box = [];
+    w.humanPlayers.red.box = [];
+    const r = w.robots[0];
+    r.pos = { ...pos };
+    r.vel = { x: opts.speed ?? 0, y: 0 };
+    r.hopper = opts.hopper ?? [];
+    for (let i = 0; i < 6; i++) {
+      w.balls.push({ id: 600 + i, color: 'purple', state: { kind: 'ground' }, pos: { x: z.x0 + 4 + (i % 2) * 6, y: z.y0 + 12 + (i >> 1) * 5.2 }, vel: { x: 0, y: 0 }, z: 0, vz: 0 });
+    }
+    for (let i = 0; i < (opts.ticks ?? 300); i++) {
+      w.time += SIM_DT;
+      updateHumanPlayers(w);
+    }
+    return { box: w.humanPlayers.blue.box.length, staged: slots.filter((s) => w.balls.some((b) => b.pos.x === s.x && b.pos.y === s.y)).length };
+  };
+  const works = (x: { box: number; staged: number }): boolean => x.box === 3 && x.staged === 3;
+  const BASE = { x: 33, y: -39 };
+  const scenes: [string, Alliance, { x: number; y: number }][] = [
+    ['its own robot parked in BASE', 'blue', BASE],
+    ['an opponent parked in that BASE', 'red', BASE],
+    ['an opponent 18 in outside the zone', 'red', { x: 31, y: -60 }],
+    ['an opponent just outside the zone, by a grab slot', 'red', { x: 37, y: -63 }],
+  ];
+  for (const [name, a, pos] of scenes) {
+    const now = run(a, pos);
+    const old = run(a, pos, { patch: 29 });
+    check(`human player: works on with ${name}, and stood down before patch 30`, works(now) && old.box === 0 && old.staged === 0, `${JSON.stringify(now)} / ${JSON.stringify(old)}`);
+  }
+  check('human player: still stands down for its own robot at the zone with room', run('blue', { x: 45, y: -45 }).box === 0);
+  check('human player: ...but not for one that is full', run('blue', { x: 45, y: -45 }, { hopper: ['purple', 'green', 'purple'] }).box > 0);
+  check('human player: ...and still stands down for one driving through BASE to the zone', run('blue', BASE, { ticks: 6, speed: 50 }).box === 0);
+
+  // a hand-loaded artifact took `max(id) + 1`, the id of the newest one if that had just left the field
+  const handId = (patch?: number): { got: number; left: number } => {
+    const w = createWorld('match', 7, [{ id: 0, alliance: 'blue', spec: coerceSpec({ ...DEFAULT_SPEC, intake: 'none' }), assists: DEFAULT_ASSISTS, startIndex: 0 }]);
+    if (patch) w.simPatch = patch;
+    w.match.phase = 'teleop';
+    w.time = 5;
+    const left = allocBallId(w); // handed out, then gone from the field
+    const r = w.robots[0];
+    r.pos = { x: 56, y: -55 };
+    r.vel = { x: 0, y: 0 };
+    r.hopper = [];
+    w.humanPlayers.blue.box = ['purple'];
+    w.humanPlayers.red.nextPlaceAt = 1e9;
+    const had = new Set(w.balls.map((b) => b.id));
+    updateHumanPlayers(w);
+    return { got: w.balls.find((b) => !had.has(b.id))?.id ?? -1, left };
+  };
+  const id = handId();
+  const idOld = handId(29);
+  check('ball ids: a hand-loaded artifact does not take the id of one that left', id.got > id.left && idOld.got === idOld.left, `${JSON.stringify(id)} / ${JSON.stringify(idOld)}`);
+}
+
 {
   // sanitizeReplay: an id is an INTEGER slot. It used to test the raw value for duplicates and
   // round afterwards, so 0.6 and 1.4 were two robots that both spawned as robot 1.
@@ -8090,6 +8158,7 @@ function ramOffCentreSamples(
   const FULL = cmd({ driveY: 1, leftDrive: 1, rightDrive: 1 });
   const COAST: Partial<RobotSpec> = { zeroPower: 'coast' };
   const zpWorld = (g: GameId | 'bb3d', specs: Partial<RobotSpec>[]) => {
+  let zpPatch: number | undefined; // the rules the pinned scenes run under
     const mod = simModuleFor(g === 'bb3d' ? 'biobuzz' : g);
     const w = mod.createWorld(
       'free',
@@ -8105,6 +8174,7 @@ function ramOffCentreSamples(
       g === 'biobuzz' ? '2d' : g === 'bb3d' ? '3d' : undefined,
     ) as World;
     w.balls.length = 0;
+    if (zpPatch) w.simPatch = zpPatch;
     return { w, st: (c: Map<number, RobotCommand>) => mod.step(w, SIM_DT, c) };
   };
   /** launched at its top speed along the long diagonal from a corner, then let go */
@@ -8150,7 +8220,7 @@ function ramOffCentreSamples(
   // and these scenes (the stop from top speed, and a tank shoving an idle robot head-on and
   // side-on) land on exactly the hash and distance they had. The four-game standard-robot pins
   // (`IMP_STANDARD_PINS`) hold the same thing for the chase scenes.
-  const BRAKE_PINS: Record<string, string> = {
+  const BRAKE_PINS_29: Record<string, string> = {
     'stop mecanum': '2529714645 12.17', 'stop tank': '4183663842 12.55', 'stop swerve': '47113628 10.32',
     'stop xdrive': '356902229 15.13', 'stop butterfly': '2538575459 12.63',
     'push-fwd mecanum': '1478392048 70.01', 'push-fwd tank': '3793689136 43.81', 'push-fwd swerve': '1687532168 56.34',
@@ -8159,16 +8229,24 @@ function ramOffCentreSamples(
     'push-side xdrive': '2019590497 11.08', 'push-side butterfly': '2341718357 7.05',
   };
   const brakeGot: string[] = [];
-  for (const dt of DTS) {
+  // `SIM_PATCH` 30 (2026-12-30): the human player no longer waits for an opponent, so these worlds stage other artifacts.
+  // The hash moves with them and the distance does not. Stamped 29, every scene still lands on the row it had.
+  const BRAKE_PINS: Record<string, string> = {
+    ...BRAKE_PINS_29,
+    'stop mecanum': '1939188261 12.17', 'stop tank': '898028178 12.55', 'stop swerve': '4211918532 10.32',
+    'stop xdrive': '882246101 15.13', 'stop butterfly': '3742546706 12.63',
+  };
+  for (const [patch, pins] of [[29, BRAKE_PINS_29], [undefined, BRAKE_PINS]] as const) for (const dt of DTS) {
+    zpPatch = patch;
     const s = zpStop('decode', { drivetrain: dt });
     const f = zpPush('decode', { drivetrain: dt }, false);
     const sd = zpPush('decode', { drivetrain: dt }, true);
     for (const [k, v] of [[`stop ${dt}`, s], [`push-fwd ${dt}`, f], [`push-side ${dt}`, sd]] as const) {
       const got = `${v.hash} ${v.d.toFixed(2)}`;
-      if (got !== BRAKE_PINS[k]) brakeGot.push(`${k}: ${got} (pinned ${BRAKE_PINS[k]})`);
+      if (got !== pins[k]) brakeGot.push(`${k}${patch ? ` @ patch ${patch}` : ''}: ${got} (pinned ${pins[k]})`);
     }
   }
-  check('zero power: BRAKE (no field) stops and is shoved exactly as before the setting existed, every drivetrain (hash + distance)', brakeGot.length === 0, brakeGot.join('; ') || '15 scenes');
+  check('zero power: BRAKE (no field) stops and is shoved exactly as before the setting existed, every drivetrain (hash + distance)', brakeGot.length === 0, brakeGot.join('; ') || '15 scenes, twice');
   const bb3dBrake = zpStop('bb3d', { drivetrain: 'mecanum' });
   check('zero power: ...and in BIOBUZZ 3D', `${bb3dBrake.hash} ${bb3dBrake.d.toFixed(2)}` === '2708904990 11.79', `${bb3dBrake.hash} ${bb3dBrake.d.toFixed(2)}`);
 
@@ -8436,7 +8514,7 @@ function ramOffCentreSamples(
 
   // ---- THE COAST NUMBERS, pinned (2026-11-04): hash + distance (in) or degrees -------------
   // 300 rpm / 30 lb so every roll fits the field diagonal; spins from 6 rad/s at the default build
-  const COAST_PINS: Record<string, string> = {
+  const COAST_PINS_29: Record<string, string> = {
     'roll mecanum': '2702007345 25.99', 'strafe mecanum': '1851512076 8.18', 'spin mecanum': '993971154 61.70',
     'roll tank': '910241960 39.62', 'spin tank': '556929212 13.87',
     'roll swerve': '957659362 29.53', 'spin swerve': '253156530 16.92',
@@ -8445,27 +8523,35 @@ function ramOffCentreSamples(
     'push-side mecanum': '4066368451 63.51', 'reverse-100ms mecanum': '1976094312 15.91', 'reverse-100ms tank': '3349082702 17.57',
   };
   const coastGot: string[] = [];
+  // (`SIM_PATCH` 30, as `BRAKE_PINS`: the hashes move, the distances do not)
+  const COAST_PINS: Record<string, string> = {
+    ...COAST_PINS_29,
+    'strafe mecanum': '1159908644 8.18', 'roll tank': '1014179496 39.62', 'roll xdrive': '1960953767 16.43',
+    'strafe xdrive': '561540913 16.43', 'reverse-100ms mecanum': '1350940520 15.91',
+  };
   const pinned = (k: string, hash: number, v: number) => {
     const got = `${hash} ${v.toFixed(2)}`;
-    if (got !== COAST_PINS[k]) coastGot.push(`'${k}': '${got}'`);
+    if (got !== (zpPatch ? COAST_PINS_29 : COAST_PINS)[k]) coastGot.push(`${zpPatch ? '@29 ' : ''}'${k}': '${got}'`);
   };
-  for (const dt of DTS) {
-    const s = { drivetrain: dt, driveRpm: 300, massLb: 30, ...COAST } as Partial<RobotSpec>;
-    const top = driveParams(coerceSpec({ ...DEFAULT_SPEC, ...s })).maxSpeed;
-    const f = zpRoll(s, top, false);
-    pinned(`roll ${dt}`, f.hash, f.d);
-    if (dt === 'mecanum' || dt === 'xdrive') {
-      const l = zpRoll(s, top * driveParams(coerceSpec({ ...DEFAULT_SPEC, ...s })).strafeMult, true);
-      pinned(`strafe ${dt}`, l.hash, l.d);
+  for (zpPatch of [29, undefined]) {
+    for (const dt of DTS) {
+      const s = { drivetrain: dt, driveRpm: 300, massLb: 30, ...COAST } as Partial<RobotSpec>;
+      const top = driveParams(coerceSpec({ ...DEFAULT_SPEC, ...s })).maxSpeed;
+      const f = zpRoll(s, top, false);
+      pinned(`roll ${dt}`, f.hash, f.d);
+      if (dt === 'mecanum' || dt === 'xdrive') {
+        const l = zpRoll(s, top * driveParams(coerceSpec({ ...DEFAULT_SPEC, ...s })).strafeMult, true);
+        pinned(`strafe ${dt}`, l.hash, l.d);
+      }
+      const sp = zpRoll({ drivetrain: dt, ...COAST }, 0, false, 6);
+      pinned(`spin ${dt}`, sp.hash, sp.deg);
     }
-    const sp = zpRoll({ drivetrain: dt, ...COAST }, 0, false, 6);
-    pinned(`spin ${dt}`, sp.hash, sp.deg);
-  }
-  const sideCoast = zpPush('decode', { drivetrain: 'mecanum', ...COAST }, true, undefined, true);
-  pinned('push-side mecanum', sideCoast.hash, sideCoast.d);
-  for (const dt of ['mecanum', 'tank'] as const) {
-    const rv = zpReverse({ drivetrain: dt, ...COAST }, 6);
-    pinned(`reverse-100ms ${dt}`, rv.hash, rv.d);
+    const sideCoast = zpPush('decode', { drivetrain: 'mecanum', ...COAST }, true, undefined, true);
+    pinned('push-side mecanum', sideCoast.hash, sideCoast.d);
+    for (const dt of ['mecanum', 'tank'] as const) {
+      const rv = zpReverse({ drivetrain: dt, ...COAST }, 6);
+      pinned(`reverse-100ms ${dt}`, rv.hash, rv.d);
+    }
   }
   check('zero power: COAST stops, strafes, spins down and is shoved at its pinned numbers', coastGot.length === 0, coastGot.join(', '));
 
@@ -39261,7 +39347,9 @@ function impPlayCheck(g: GameId): void {
 const L2_MECH_PINS: Record<string, string> = {
   // `decode` and `biobuzz` re-recorded 2026-12-30 for `SIM_PATCH` 30 (when an over-possession is one): the physics is
   // unchanged. `biobuzz`'s worldHash halves show it; `decode`'s moved too, because they include the score. The patch-29 runs must still be `L2_MECH_PINS_PATCH29`.
-  decode: 'held=3611 2430428444:3700320878 4058774007:1741989022 2817596130:3307393908',
+  // `decode` again for the human player, who no longer waits for an opponent: other artifacts are staged. With that taken out it is
+  // the pin it had, held=3611 2430428444:3700320878 4058774007:1741989022 2817596130:3307393908
+  decode: 'held=3567 1816429412:107170924 3649389231:618981366 3153700567:68293051',
   chain: 'held=2913 280568408:432347152 3067491810:3978456955 2730570165:2501872899',
   // both re-recorded 2026-12-28 for `SIM_PATCH` 23, no gate: 2D starts folded, and the 3D scene's ramp tap in its first
   // four ticks is kept (with that tap taken out, the 3D run is bit-identical to the code before)
@@ -43771,7 +43859,9 @@ const IMP_REVIEW_HULLS: Record<string, ImportedRobot> = {
 // Both re-recorded 2026-12-30 for `SIM_PATCH` 30 (when an over-possession is one, so the foul points in the worldHash
 // too). Stamped 29 each still lands on the pin it had.
 const FX_PINS: Record<'teleop' | 'teleop @ patch 29' | 'auto' | 'auto @ patch 29', string> = {
-  teleop: 'fired=10 1000575407:3851984484 973562454:1505454890 381087064:4056666569',
+  // (`teleop` again the same day: the human player no longer waits for an opponent, so other artifacts are staged. With that
+  // taken out it is the pin it had, fired=10 1000575407:3851984484 973562454:1505454890 381087064:4056666569)
+  teleop: 'fired=10 3199283551:441346854 2672325350:4139026065 3071718549:1272259727',
   'teleop @ patch 29': 'fired=10 1820613857:1576364050 1451436679:823477921 1378729317:1398275420',
   auto: 'fired=8 3464808430:1823719257 651313304:2925214400 2252794951:2165278253',
   'auto @ patch 29': 'fired=8 431843382:2910236645 1945519580:504647061 861924408:79712380',
@@ -44960,7 +45050,8 @@ function fxImportFixed(): RobotSpec {
     const count0 = w.balls.length;
     run(w, cmd({}), 0.2);
     const after1 = r.hopper.length;
-    run(w, cmd({}), 0.9);
+    // (to the tick it is full: from there the human player goes back to clearing the zone's floor)
+    for (let i = 0; i < 54 && r.hopper.length < HOPPER_CAPACITY; i++) run(w, cmd({}), SIM_DT);
     const held = w.balls.filter((b) => b.state.kind === 'held' && b.state.robot === r.id);
     check(
       'hand loading: a robot with no intake, partly in its loading zone and still, is loaded one artifact per HP_HAND_LOAD_S',

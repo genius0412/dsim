@@ -410,7 +410,8 @@ export const SIM_VERSION = 7;
  *  29  BIOBUZZ: a FLOWER ramp counts toward R105's 24 in at its furthest out, on its way down (`BB_RAMP_SWING_OUT`), so a
  *      ramp robot may be up to 1.5 in shorter. NOT gated, as 26 is not. 2026-12-29, `alpha`.
  *
- *  30  Fouls in all three games, one release in parts; what each part changes is listed here. 2026-12-30, `alpha`.
+ *  30  Fouls in all three games, and gameplay in DECODE and Chain Reaction, one release in parts; what each part changes is
+ *      listed here. 2026-12-30, `alpha`.
  *      · OVER-POSSESSION: a loose artifact stops counting `POSSESSION_BRIDGE_S` after the robot leaves it, both games.
  *        BIOBUZZ G407 gives a driver time to let one go (`overGrace`), one hold draws one MAJOR at most, and an
  *        unbroken hold is a new instance every `BB_CONTROL_AGAIN_S`. DECODE G408 gives the same time, at the same price
@@ -429,6 +430,9 @@ export const SIM_VERSION = 7;
  *        robot that keeps driving at the other is billed again every `CHAIN_FOUL_REPEAT_S`. G06 bills nobody when both
  *        are at home, and otherwise only a robot that goes for the other or stands in its half.
  *      · THE FOUL LINE names the robot, without the control characters a typed name may hold (`cardSubject`).
+ *      · DECODE HUMAN PLAYER: stands down only for a robot of its own alliance with hopper room that is not parked in
+ *        BASE, and an opponent holds up a grab slot only by standing on it. A hand-loaded artifact gets an id of its
+ *        own (`allocBallId`).
  *
  *  LEDGER NOTES (comment only; the next patch is 31).
  *  · THE IMPORT FOOT FIRST SHIPPED UNDER 14 (013dbfe3, 2026-12-09) and moved under 15. An import
