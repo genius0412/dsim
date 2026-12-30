@@ -384,7 +384,14 @@ export function bbIntakeLay(spec: RobotSpec, m: ReturnType<typeof bbMouths>[numb
   const launcher = bbLauncherOf(spec, BB_HOOD_DEFAULT_DEG);
   // (a fixed shooter's plinth has corners past its ring, and a turret at a corner has the panel's lobe round it)
   const ringAir = (k: { cx: number; cy: number }): number => (launcher.kind === 'fixed' ? 0.6 : Math.min(Math.abs(k.cx), Math.abs(k.cy)) > 1 ? 0.2 : 0.1);
-  const over = bbChassisKeepOuts(spec).map((k) => (k.what === 'turretRing' ? box({ ...k, r: k.r! + ringAir(k) }, k.z0 - 0.3, k.z1) : box(k, k.z0, k.z1)));
+  // (a turret's head is taken as the whole drum it turns in, so what only sweeps by may shave that, `slim`)
+  const heads = new Set<ReturnType<typeof box>>();
+  const over = bbChassisKeepOuts(spec).map((k) => {
+    if (k.what === 'turretRing') return box({ ...k, r: k.r! + ringAir(k) }, k.z0 - 0.3, k.z1);
+    const b = box(k, k.z0, k.z1);
+    if (k.what === 'turretHead') heads.add(b);
+    return b;
+  });
   // the panel run out over the mouth to carry it, with what holds that up
   const D = bbDeck(spec);
   if (body && D.lip[m.edge] > 0) {
@@ -403,11 +410,11 @@ export function bbIntakeLay(spec: RobotSpec, m: ReturnType<typeof bbMouths>[numb
       // (each stands on the top panel, on its foot)
       for (const v of [span, -span]) for (const [l, z0, z1] of [[foot + 0.05, BB_DECK_Z - 0.1, BB_DECK_Z + 0.9], [foot * 0.77, BB_DECK_Z + 0.9, 7]]) over.push(box({ cx: x ? x * back : v, cy: x ? v : y * back, hx: x ? l : 0.15, hy: x ? 0.15 : l }, z0 + lift, z1 + lift));
     }
-  const hits = (u0: number, u1: number, v0: number, v1: number, z0: number, z1: number, air = 0.08): boolean =>
+  const hits = (u0: number, u1: number, v0: number, v1: number, z0: number, z1: number, air = 0.08, slim = 0): boolean =>
     over.some((k) => {
       const du = Math.max(0, u0 - k.u - k.hu, k.u - k.hu - u1);
       const dv = Math.max(0, v0 - k.v - k.hv, k.v - k.hv - v1);
-      return k.z0 < z1 && k.z1 > z0 && Math.hypot(du, dv) < k.r + air;
+      return k.z0 < z1 && k.z1 > z0 && Math.hypot(du, dv) < k.r + air - (heads.has(k) ? slim : 0);
     });
 
   // the second stage's wheels: over the body's feed (none on an import, or where a low robot's top plate
@@ -625,9 +632,9 @@ export function bbIntakeLay(spec: RobotSpec, m: ReturnType<typeof bbMouths>[numb
   /** THE ARMS THE RAMP IS ON ARE IN THE PLANE OF THE FRAME'S SIDE PLATES: does one round (`x`, `z`) at every point of
    *  `P` stay above those, and clear of what overhangs? */
   const armClear = (P: readonly Pt[], a: number, gap = 0.05): boolean =>
-    P.every(([u, w]) => (u - a > rail || w - a > low(Math.min(u, rail)) + gap) && ![1, -1].some((q) => hits(u - a, u + a, q > 0 ? half - 0.28 : 0.16 - half, q > 0 ? half - 0.16 : 0.28 - half, w - a, w + a, 0.02)));
+    P.every(([u, w]) => (u - a > rail || w - a > low(Math.min(u, rail)) + gap) && ![1, -1].some((q) => hits(u - a, u + a, q > 0 ? half - 0.28 : 0.16 - half, q > 0 ? half - 0.16 : 0.28 - half, w - a, w + a, 0.02, gap < 0.05 ? 0.1 : 0)));
   const line = ([x0, z0]: Pt, [x1, z1]: Pt): Pt[] => Array.from({ length: 9 }, (_, i): Pt => [x0 + ((x1 - x0) * i) / 8, z0 + ((z1 - z0) * i) / 8]);
-  const armsClear = (V: Pt, x: number, z: number, a: number, gap?: number): boolean => armClear(line(V, [x, z]), gap === undefined ? 0.34 : 0.27, gap) && armClear(turned(RAMP_ARM, x, z, a), 0, gap);
+  const armsClear = (V: Pt, x: number, z: number, a: number, gap?: number): boolean => armClear(line(V, [x, z]), 0.34, gap) && armClear(turned(RAMP_ARM, x, z, a), 0, gap);
   type Visor = NonNullable<BbIntakeLay['visor']>;
   /** THE RAMP'S WAY THERE, up and over its hinge: the smoothest run of arm and turn from its place in play to its place at
    *  the start that keeps its sheet clear of the stage folding meanwhile and of the robot, and its arms over the frame.
