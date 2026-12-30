@@ -1245,6 +1245,10 @@ async function workersAlive(s: Server): Promise<void> {
 }
 
 async function spread(s: Server): Promise<void> {
+  // rooms the blocks above left behind close when their grace ends, and one closing in the middle of the
+  // count would look like a new room gone missing: wait until they have
+  const total = (ws: { rooms: number }[]): number => ws.reduce((n, w) => n + w.rooms, 0);
+  for (let i = 0; i < 45 && total((await perf(s)).workers ?? []) > 0; i++) await sleep(2000);
   const before = (await perf(s)).workers ?? [];
   const socks: Sock[] = [];
   for (let i = 0; i < 4; i++) {
@@ -1258,10 +1262,9 @@ async function spread(s: Server): Promise<void> {
   // a new room goes to the worker holding the FEWEST, so four new rooms even out whatever was
   // already there (a match still inside its reconnect grace, say) rather than adding two each
   const counts = after.map((w) => w.rooms);
-  const total = (ws: { rooms: number }[]): number => ws.reduce((n, w) => n + w.rooms, 0);
   check(
     `B[${s.label}]: ⚠️ the new rooms are on the workers`,
-    total(after) > total(before) && counts.every((n) => n > 0),
+    total(after) === total(before) + 4 && counts.every((n) => n > 0),
     `${JSON.stringify(before.map((w) => w.rooms))} → ${JSON.stringify(counts)}`,
   );
   check(
