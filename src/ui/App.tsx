@@ -424,6 +424,8 @@ function parseScreen(rest: string): { screen: Screen } & RouteArgs {
 
   const replay = rest.match(/^\/replay\/(.+)$/);
   if (replay) return at('replay', { replayId: decodePart(replay[1]) });
+  // no id: a run kept on this device, which a reload cannot reopen. My records lists it
+  if (/^\/replay\/?$/.test(rest)) return at('records', { sub: 'career' });
   const profile = rest.match(/^\/profile\/(.+)$/);
   if (profile) return at('profile', { username: decodePart(profile[1]) });
   // competitions: the play screen first, it is the more specific of the two
@@ -721,6 +723,8 @@ export function App() {
   const [replayRobot, setReplayRobot] = useState<number | null>(null);
   /** where that replay opens: the call pressed on the results screen, else its start */
   const [replayTick, setReplayTick] = useState(0);
+  /** the Records tab a run kept on this device was opened from, which Back returns to; null after a match */
+  const [replayTab, setReplayTab] = useState<string | null>(null);
   /**
    * The MATCH a replay opened from a moderation surface belongs to, so the viewer can offer
    * the score editor beside it.
@@ -2627,6 +2631,7 @@ export function App() {
         onWatchReplay={(r, tick) => {
           setReplayObj(r);
           setReplayTick(tick ?? 0);
+          setReplayTab(null);
           // capture the seat NOW: `session` is torn down on the way out of the game
           setReplayRobot(session?.localRobotId ?? null);
           navigate('replay');
@@ -2704,7 +2709,10 @@ export function App() {
         startTick={replayObj ? replayTick : 0}
         volume={settings.audio.volume}
         adminMatchId={isAdmin ? replayMatch : null}
-        onClose={() => navigate(replayObj || phonePages ? 'home' : 'records')}
+        onClose={() => {
+          if (replayObj && replayTab && !phonePages) navigate('records', { sub: replayTab });
+          else navigate(replayObj || phonePages ? 'home' : 'records');
+        }}
         paceKeys={
           settings.pace === 'replay'
             ? Object.values(settings.paceReplays ?? {}).map((r) => r.key)
@@ -3334,6 +3342,7 @@ export function App() {
             // viewer, the same path the just-played run takes off the results screen
             setReplayObj(r);
             setReplayTick(0);
+            setReplayTab(recordsView);
             setReplayRobot(r.setups[0]?.id ?? null);
             navigate('replay');
           }}

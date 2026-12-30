@@ -411,6 +411,7 @@ import {
   trackStride,
   type CommandSource,
   replayViewpoint,
+  isReplay,
   replayFidelity,
   ReplayPlayer,
   type Replay,
@@ -534,7 +535,7 @@ import { GRAVITY, DECODE_KIT_HOOD_DEG, FLY_EXIT_EFFICIENCY, FLY_FEED_MIN_FRAC, T
 import { decodeFixedAim, decodeFixedAimErr, decodeFixedAimTol, decodeFixedRelease } from '../src/sim/fixedShot';
 import { coerceFlywheel, flyExitSpeedAt } from '../src/sim/flywheelSpec';
 import { flyReady, flySetpoint } from '../src/sim/flywheel';
-import { initPhysics3d } from '../src/games/biobuzz/sim3d/engine';
+import { disposePhysics3dFor, initPhysics3d } from '../src/games/biobuzz/sim3d/engine';
 import { simModuleFor } from '../src/games/sim';
 import { arcadeCancel, coastDecel, zeroPowerOf } from '../src/sim/zeroPower';
 import { LeadController, LEAD_GAP_MS, LEAD_MAX_FAST, LEAD_MAX_SLOW, LEAD_TARGET_MAX } from '../src/net/leadControl';
@@ -16913,7 +16914,7 @@ for (const patch of [undefined, 29]) {
      * same field and the same season. Only a container we cannot parse, a different SEASON, and
      * the format-1 tank log are refused. See `replayFidelity`.
      */
-    const patched: Replay = { ...r, sim: (r.sim ?? 0) + 1 };
+    const patched: Replay = { ...r, sim: (r.sim ?? 0) - 1 };
     check(
       'replay: a SIM bump DRIFTS an older replay, it does not retire it',
       replayPlayable(patched, patched.balanceVersion, SIM_VERSION) &&
@@ -28665,10 +28666,9 @@ const dumperSetup = (): RobotSetup => {
   check('load failed: rows already on screen stay when a later load fails, and an empty list never stands for a failure',
     !showFailed(true, [1]) && showFailed(true, []) && showFailed(true, null) && !showFailed(false, []) &&
       ['RoomBrowser', 'WatchLive', 'CompList'].every((f) => readFileSync(`src/ui/${f}.tsx`, 'utf8').includes('showFailed(')));
-  // the replay viewer's own block goes with the replay rework
-  const own = readdirSync('src/ui').filter((f) => f.endsWith('.tsx') && f !== 'ReplayView.tsx' && f !== 'LoadFailed.tsx' && /className="big">\s*Couldn’t (load|reach)/.test(readFileSync(`src/ui/${f}`, 'utf8')));
+  const own = readdirSync('src/ui').filter((f) => f.endsWith('.tsx') && f !== 'LoadFailed.tsx' && /className="big">\s*Couldn’t (load|reach)/.test(readFileSync(`src/ui/${f}`, 'utf8')));
   check('load failed: no page writes its own', own.length === 0, own.join(', '));
-  const told = readdirSync('src/ui').filter((f) => f.endsWith('.tsx') && f !== 'ReplayView.tsx' && /(Check your connection[^.<]*|Couldn’t load[^<]*)(reload the page|reopen this page)/i.test(readFileSync(`src/ui/${f}`, 'utf8')));
+  const told = readdirSync('src/ui').filter((f) => f.endsWith('.tsx') && /(Check your connection[^.<]*|Couldn’t load[^<]*)(reload the page|reopen this page)/i.test(readFileSync(`src/ui/${f}`, 'utf8')));
   check('load failed: nothing tells a saved phone app to reload', told.length === 0, told.join(', '));
   // `api.ts` cannot be imported here (`import.meta.env`)
   const api = readFileSync('src/net/api.ts', 'utf8');
@@ -28918,6 +28918,89 @@ const dumperSetup = (): RobotSetup => {
     check(`replay seek (${game}): every jump, back, ahead and twice to one tick, is the state a run from the start reaches`, off.length === 0, `off at ${off}`);
     check(`replay seek (${game}): ...without starting over`, steps < 6 * 60, `${steps} ticks stepped for six jumps`);
   }
+
+  // A LONG SEEK IN SLICES (`seekSome`), as the viewer steps it: 37 ticks a frame, forward and back, and dropped
+  // half way for another seek or for Play
+  await initPhysics3d();
+  for (const [game, physics] of [['decode', '2d'], ['chain', '2d'], ['biobuzz', '2d'], ['biobuzz', '3d']] as const) {
+    const s = { ...setup, spec: coerceSpec({ ...DEFAULT_SPEC }, DEFAULT_SPEC, game) };
+    const r = runRecordMatch(0x9004, [s], drive, { stopTick: 600, game, physics }).replay;
+    const state = (p: ReplayPlayer): string => JSON.stringify([p.world, p.log]);
+    const straight = new ReplayPlayer(r);
+    const at = new Map<number, string>();
+    while (straight.stepOnce()) if (straight.world.tick % 50 === 0) at.set(straight.world.tick, state(straight));
+    let p = new ReplayPlayer(r, true);
+    let frames = 0;
+    const slice = (target: number): boolean => {
+      let n = 0;
+      frames++;
+      return p.seekSome(target, () => n++ < 37);
+    };
+    const go = (target: number): boolean => {
+      while (!slice(target));
+      return p.world.tick === target && state(p) === at.get(target);
+    };
+    const there = go(600) && frames > 10;
+    const back = go(250) && go(50) && go(550);
+    disposePhysics3dFor(p.world);
+    p = new ReplayPlayer(r, true); // one that has been nowhere yet
+    slice(600);
+    slice(600);
+    const half = p.world.tick === 74;
+    const other = go(450) && go(50); // another seek takes over from there
+    disposePhysics3dFor(p.world);
+    p = new ReplayPlayer(r, true);
+    slice(600);
+    while (p.world.tick % 50 !== 0) p.stepOnce(); // Play takes over
+    const play = state(p) === at.get(p.world.tick);
+    check(`replay seek (${game} ${physics}): in slices, ahead, back and dropped half way, is the state a straight run reaches`, there && back && half && other && play, JSON.stringify({ there, back, half, other, play, frames }));
+    disposePhysics3dFor(p.world);
+    disposePhysics3dFor(straight.world);
+  }
+
+  // A DAMAGED FILE is told from a replay by its shape, and a newer sim's rules are not this build's to play
+  {
+    const good = JSON.parse(JSON.stringify(run.replay)) as Replay;
+    const bad: [string, unknown][] = [
+      ['nothing', null], ['empty', {}], ['no setups', { ...good, setups: undefined }], ['no robot', { ...good, setups: [{ ...good.setups[0], spec: {} }] }],
+      ['no tracks', { ...good, tracks: undefined }], ['cut short', { ...good, tracks: { 0: good.tracks[0].slice(0, 8) } }], ['a hole', { ...good, tracks: { 0: [1, 0, 0, null, 0, 0, 0] } }],
+      ['another game', { ...good, game: 'zzz' }], ['no length', { ...good, ticks: undefined }],
+    ];
+    const let_in = bad.filter(([, x]) => isReplay(x)).map(([n]) => n);
+    check('replay damaged: its shape is checked, and a good one and one from before games were named still pass',
+      let_in.length === 0 && isReplay(good) && isReplay({ ...good, game: undefined }), let_in.join(', '));
+    check('replay version: one from a newer sim than this build is refused as newer, never played as an old one',
+      replayRefusal({ ...good, sim: SIM_VERSION + 1 }, good.balanceVersion, SIM_VERSION) === 'future' && replayFidelity({ ...good, sim: SIM_VERSION + 1 }, good.balanceVersion, SIM_VERSION) === 'stale');
+  }
+}
+
+/* ---- the replay viewer: seeking, the foul list, saving, a load that failed ---- */
+{
+  // both read `import.meta.env` through `net/api.ts`, so they are read here
+  const rail = readFileSync('src/ui/ReplayRail.tsx', 'utf8');
+  check('replay fouls: a press lands 2 s before the call, and the calls still ahead are grey, on both lists',
+    rail.includes('const CALL_LEAD = 120;') && rail.split('onSeek(Math.max(0, e.tick - CALL_LEAD))').length === 3 && !rail.includes('onSeek(e.tick)') &&
+      rail.split("e.tick > tick ? ").length === 3 && /\.rr-pen-row\.ahead \*,\n\.ph-fouls li > \.ahead \* \{/.test(readFileSync('src/ui/shell.css', 'utf8')));
+
+  const rv = readFileSync('src/ui/ReplayView.tsx', 'utf8').replace(/\r\n/g, '\n');
+  check('replay fouls: going back never takes a call off the list, and a new replay starts it over',
+    rv.includes('if (p.log.length > logLen.current) {') && /const replacePlayer = [\s\S]{0,400}?logLen\.current = -1;/.test(rv));
+  check('replay seek: the viewer steps a slice a frame, and its one other whole seek is the load’s own, a second at a time',
+    /seekSome\(seeking\.current!\.target, \(\) => performance\.now\(\) < until\)/.test(rv) && /if \(seeking\.current\) \{\s*seekSlice\(\);/.test(rv) && rv.split('.seekTo(').length === 2);
+  check('replay seek: a new seek, Play and leaving end the one under way, and the two that need it finished wait for it',
+    /const seek = [^\n]*\n\s+endSeek\(false\);/.test(rv) && rv.includes('if (v) endSeek(false);') && /const replacePlayer = [\s\S]{0,300}?seeking\.current\?\.done\(false\);/.test(rv) &&
+      rv.includes('if (await seek(total)) setPlay(false);') && rv.includes('await rebuild();'));
+  check('replay video: a save that fails says so with Try again, and only the data button saves the data',
+    rv.includes('Couldn’t save the video') && rv.includes('onClick={() => saveVideo(videoFailed)}') && rv.split('setVideoFailed(id)').length === 5 &&
+      rv.split('downloadData').length === 4 && rv.split('pick(downloadData)').length === 3);
+  check('replay data: the file is what it is, and nothing says DSIM opens it', rv.split('The raw input log, for tools and bug reports.').length === 3 && !/plays in DSIM/i.test(rv));
+  check('replay load: Try again loads it again, a removed one says so, and one that cannot play is never left loading',
+    rv.includes('<LoadFailed what="the replay" onRetry={() => setRetry((n) => n + 1)}>') && rv.includes('}, [replayId, preloadReplay, retry]);') &&
+      rv.includes('It was removed, or the link is wrong.') && /if \(!\(r\?\.format > REPLAY_FORMAT\) && !isReplay\(r\)\) \{\s*setStatus\('broken'\);/.test(rv) && rv.split('cannotPlay(e)').length === 4);
+  const app = readFileSync('src/ui/App.tsx', 'utf8').replace(/\r\n/g, '\n');
+  check('replay local: Back returns to the Records tab it was opened from, and a reload opens My records',
+    app.includes('setReplayTab(recordsView);') && app.includes("if (replayObj && replayTab && !phonePages) navigate('records', { sub: replayTab });") &&
+      app.includes("if (/^\\/replay\\/?$/.test(rest)) return at('records', { sub: 'career' });"));
 }
 
 /* ---- the replay viewer shows penalties to EVERYONE --------------------------

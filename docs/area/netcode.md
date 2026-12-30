@@ -118,7 +118,10 @@ The old P2P lockstep/mesh/TURN/Supabase-lobby is DELETED. Full roadmap: `docs/ne
   ReplayPlayer(r, true)` keeps a `structuredClone` of the world each second as it plays (each 4 s in 3D, with
   Rapier's own world beside it, `keepEngine`), and going back loads the nearest and steps the rest. ⚠️ State the
   sim keeps OUTSIDE the `World` breaks it: put that in the keyframe too. `replay seek` in both suites compares every
-  jump with a run from the start. `player.world` is replaced by a seek, so never hold it.
+  jump with a run from the start. `player.world` is replaced by a seek, so never hold it. ⚠️ **The viewer never
+  calls `seekTo` on the player on screen**: `ReplayView`'s `seek` runs `seekSome` for `SEEK_SLICE_MS` a frame, with
+  "Loading…" beside the bar, and answers when it is there. Another seek, Play or leaving drops it where it has got
+  to, and code that needs it finished awaits it (`playToEnd`, the real-time capture).
 - ⚠️ **A MISSING INPUT TICK KEEPS THE LAST APPLIED BUTTONS** (`frameCommands`, 2026-09-25).
   Inputs ride the unreliable lane, one tick per packet, and a tick with none of its own is filled
   from `latest`, the newest command BY TICK. A client runs ahead, so that is usually a FUTURE
@@ -829,7 +832,8 @@ The old P2P lockstep/mesh/TURN/Supabase-lobby is DELETED. Full roadmap: `docs/ne
   build could not reproduce anyway. That is the last moment a replay is provably the real match.
   - **THE REFUSAL HAS TO SAY WHICH REFUSAL IT IS.** `replayRefusal` is the real function and
     `replayPlayable` is `=== null` over it; it names one of five situations, because they are
-    five different things to be told: `future` (THEY are behind — refresh), `balance`,
+    five different things to be told: `future` (THEY are behind — refresh: a newer format, or a newer
+    SIM_VERSION, whose rules this build does not have), `balance`,
     `behaviour`, `unstamped` (recorded before SIM_VERSION was stamped, so genuinely unknown)
     and `tank` (a format-1 container that never stored tank drive). The viewer printed one
     sentence for all of them — "recorded on an older version of the sim (Season N)" — off
@@ -838,6 +842,9 @@ The old P2P lockstep/mesh/TURN/Supabase-lobby is DELETED. Full roadmap: `docs/ne
     split only; the policy stays exactly `(r.sim ?? 0) !== simVersion`, so a build running
     SIM_VERSION 0 still accepts an unstamped log (which is what keeps format-1 replays
     playable). Smoke pins both halves.
+  - **A DAMAGED RECORDING SAYS IT CAN'T BE PLAYED** (`isReplay`, `ReplayView`'s `cannotPlay`): its shape is checked
+    before a player is built, and a build or a step that throws ends on the same words. Never `sanitizeReplay`
+    here: it clamps geometry, which would play an old match back as another. Only a load that failed has Try again.
   - ⚠️ **`DRIFT_TEXT.behaviour` SAYS HOW FAR A DRIFTED REPLAY CAN LAND** (`ReplayView.tsx`, merge audit,
     2026-11-26). Playbacks of sim 4 replays on this build were MEASURED to end on other scores and
     sometimes other winners (DECODE 88-163 replayed as 182-107, a winner flip in two of three), so
