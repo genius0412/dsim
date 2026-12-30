@@ -885,8 +885,12 @@ worktree that did it; frame sheets in HANDOFF's 2026-11-02 section).
   without the 2D engine: `main.tsx` starts `initPhysics()` at boot and waits for nothing, and `GameView`
   waits for it before it builds a controller, behind the loading screen. A failure is a card over the
   field with Try again and Menu (a replay's is on its page); the loader forgets a failed load, so Try
-  again downloads it again. A record run waits before it dials, and a room preloads the engine with
-  `preloadRoomPhysics`, so no clock starts first. Smoke: "boot:" and "engine:".
+  again asks for it again. Safari and older Firefox keep a failed `import()` for the life of the page, so a
+  second failure offers Reload the page instead (`engineRetry`, `engineGate.tsx`). A record run waits before
+  it dials. **No seat without the engine** (`useEngineGate`): the ranked queue, and creating, joining and
+  readying up in a room (an invite, a LAN room, Discord), hold their button until it is in and say why when it
+  failed. Watching goes on, and so does a player already called (ranked, a competition match) or rejoining:
+  `GameView` keeps trying. Esc and a Leave button work on the loading screen from its first frame. Smoke: "boot:" and "engine:".
 - ⚠️ **THE FIRST PLAY CLICK** (owner, same day: "Extreme lag when clicking play for the first time").
   Profiled: every card on Play carries a BIOBUZZ 3D picture, made on first sight, and with no builder
   turntable to borrow the batch made a scene of its own at the PLAYER's tier. On Ultra that scene built

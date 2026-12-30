@@ -242,26 +242,31 @@ async function start(app, opts = {}) {
   current = { port, startedAt: Date.now() };
   child.stdout.on('data', remember);
   child.stderr.on('data', remember);
-  let exited = null;
+  // a flag of its own: a child ended by a signal closes with code null
+  let closed = false;
+  let how = null;
+  let stopped = false;
   const mine = child;
   // `close`, not `exit`: it comes after the last line of output, which is the reason
-  child.on('close', (code) => {
-    exited = code;
+  child.on('close', (code, signal) => {
+    closed = true;
+    how = code ?? signal;
   });
   child.on('exit', () => {
     // only clear the slot if it is still OURS: a stop that has already replaced it, or a
     // start that followed one, must not be un-done by a late exit from the old process
     if (child === mine) child = null;
+    else stopped = true;
   });
 
   // up to ~8s: Rapier's wasm is the slow part of a cold start
   for (let i = 0; i < 40; i++) {
-    if (exited !== null) {
-      return { error: lastProblem(exited, port) };
-    }
+    if (closed) return stopped ? status() : { error: lastProblem(how, port) };
     if (child === mine && log.some((l) => /listening on/.test(l))) return status();
     await new Promise((r) => setTimeout(r, 200));
   }
+  // a stop took this child, so whatever holds the slot now is a later start's: never ours to kill
+  if (child !== mine) return status();
   await stop();
   return { error: 'The server took too long to start. Try again.' };
 }

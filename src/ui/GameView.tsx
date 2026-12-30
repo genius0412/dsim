@@ -46,6 +46,7 @@ import { coerceAssists, PLAYER_ASSISTS } from '../sim/spawn';
 import { initPhysics3d, physics3dReady } from '../games/biobuzz/sim3d/engine';
 import { initPhysics, physicsReady } from '../sim/physicsEngine';
 import { ENGINE_FAILED } from './AppBoundary';
+import { engineRetry } from './engineGate';
 import { getCameraPref, getViewPref, subscribeCameraPref, subscribeViewPref, type CameraPref } from '../games/biobuzz/graphics/store';
 import { requestFreeCamReset } from '../games/biobuzz/graphics/freeCam';
 import { resumePadNav, suspendPadNav } from '../input/padNav';
@@ -170,16 +171,19 @@ type LoadStep = { k: string; status: string; done: boolean };
  * finished picture. `flat` is the 2D view, whose ground themes, so the page behind does not flash.
  *
  * The card waits 250 ms before it shows, so a match that opens at once shows a ground and no words.
- * Not a dialog: there is nothing to answer, and Esc still leaves. `role="status"` announces a step.
+ * Not a dialog: there is nothing to answer. Leave is the match's own MENU, which this screen covers, and so is Esc. `role="status"` announces a step.
  */
-function LoadingScreen({ busy, game, flat, steps }: { busy: boolean; game: string; flat: boolean; steps: LoadStep[] }) {
+function LoadingScreen({ busy, game, flat, steps, onLeave }: { busy: boolean; game: string; flat: boolean; steps: LoadStep[]; onLeave: () => void }) {
   const [gone, setGone] = useState(false);
   useEffect(() => {
     if (busy) {
       setGone(false);
       return;
     }
-    const t = window.setTimeout(() => setGone(true), screenFadeMs() + 50);
+    const t = window.setTimeout(() => {
+      setGone(true);
+      window.setTimeout(focusField); // Leave may have held the focus
+    }, screenFadeMs() + 50);
     return () => window.clearTimeout(t);
   }, [busy]);
   const winter = useWinter();
@@ -202,6 +206,9 @@ function LoadingScreen({ busy, game, flat, steps }: { busy: boolean; game: strin
             </li>
           ))}
         </ul>
+        <button type="button" className="ds-btn game-loading-leave" onClick={onLeave}>
+          Leave
+        </button>
       </div>
     </div>
   );
@@ -366,7 +373,16 @@ export function GameView({
     setPadMenuHandler(() => {
       if (!revealing.current) exitRef.current();
     });
+    // Escape is reserved (never rebindable); restart is handled by the InputManager through the user's bindings.
+    // From the first frame, so it leaves the loading screen and the engine card too
+    const onKey = (e: KeyboardEvent): void => {
+      // ...and not an Escape a dialog over the match has taken (a report form on the results), nor
+      // the auto-repeat of that same press
+      if (e.key === 'Escape' && !e.defaultPrevented && !e.repeat) exitRef.current();
+    };
+    window.addEventListener('keydown', onKey);
     return () => {
+      window.removeEventListener('keydown', onKey);
       setPadMenuHandler(null);
       resumePadNav('match');
     };
@@ -452,6 +468,12 @@ export function GameView({
   /** the 2D engine did not load: the match cannot start, and the card over the field offers a retry */
   const [engineFailed, setEngineFailed] = useState(false);
   const bootRef = useRef<(() => Promise<void>) | null>(null);
+  const [engineRetried, setEngineRetried] = useState(false);
+  const engineNext = engineRetry(engineRetried, () => {
+    setEngineRetried(true);
+    setEngineFailed(false);
+    void bootRef.current?.();
+  });
   /**
    * THE ONLINE HALF OF THE SAME PANEL (Day 3).
    *
@@ -490,7 +512,6 @@ export function GameView({
 
     let hudTimer = 0;
     let clearTimer = 0;
-    let onKey: ((e: KeyboardEvent) => void) | null = null;
 
     async function boot(): Promise<void> {
       // THE 2D ENGINE FIRST, for every match: practice steps it, a room predicts on it, and a failed 3D
@@ -614,16 +635,6 @@ export function GameView({
       setIntro(controller.getIntro()); // ranked matches only; null otherwise
       void loadResults(); // the whole match to arrive in, and the end of it never waits
       hudTimer = window.setInterval(() => setHud(controller.getHud()), 100);
-      onKey = (e: KeyboardEvent) => {
-        // Escape is reserved (never rebindable); restart is handled by the
-        // InputManager through the user's bindings
-        // through the ref: this handler is registered once, and `onExit` closes over App's
-        // session state, which a mount-time copy would read stale
-        // ...and not an Escape a dialog over the match has taken (a report form on the results), nor
-        // the auto-repeat of that same press
-        if (e.key === 'Escape' && !e.defaultPrevented && !e.repeat) exitRef.current();
-      };
-      window.addEventListener('keydown', onKey);
       // once a networked match is DECIDED (phase 'post') or its slot is gone (failed),
       // there's nothing to rejoin — forget the saved active-game record so Home stops
       // offering "rejoin your match" for a finished/dead game.
@@ -641,7 +652,6 @@ export function GameView({
       cancelled = true;
       window.clearInterval(hudTimer);
       window.clearInterval(clearTimer);
-      if (onKey) window.removeEventListener('keydown', onKey);
       const controller = controllerRef.current;
       if (controller) {
         // Check ONCE MORE on the way out. The poll above runs every 250ms, so leaving
@@ -856,13 +866,15 @@ export function GameView({
     if (hud?.phase === 'post') setMenuOpen(false);
   }, [hud?.phase]);
   // a match that closing the desktop app would end: a seat in an online one from the moment it
-  // opens, or a solo run once it is going. Not free drive, a lesson, a test drive or watching.
+  // opens (before the first HUD: loading, the engine card), or a solo run once it is going. Not free
+  // drive, a lesson, a test drive or watching.
   const losable =
-    !!hud &&
-    hud.phase !== 'post' &&
-    hud.phase !== 'freeplay' &&
-    (session ? !session.spectator && !hud.net?.failed : hud.phase !== 'pre' && !tutorial && !testDrive);
-  useEffect(() => (losable ? askBeforeClose(() => true) : undefined), [losable]);
+    hud?.phase !== 'post' &&
+    hud?.phase !== 'freeplay' &&
+    (session ? !session.spectator && !hud?.net?.failed : !!hud && hud.phase !== 'pre' && !tutorial && !testDrive);
+  /** the engine card's reload goes back to the match, so nothing asks about leaving it */
+  const reloading = useRef(false);
+  useEffect(() => (losable ? askBeforeClose(() => !reloading.current) : undefined), [losable]);
   const runKind = session?.spectator
     ? 'You are watching'
     : session
@@ -992,6 +1004,7 @@ export function GameView({
         game={seasonFor(hud?.game ?? settings.game).name}
         flat={!loadLines.view}
         steps={loadSteps}
+        onLeave={onExit}
       />
       {/* a watcher drives nothing, so has nothing to touch, and a controller takes the touch pad's place */}
       {coarsePointer && !pad && !editingLayout && !session?.spectator && controllerRef.current && (
@@ -1019,11 +1032,11 @@ export function GameView({
           <div className="overlay-buttons">
             <button
               onClick={() => {
-                setEngineFailed(false);
-                void bootRef.current?.();
+                reloading.current = engineRetried;
+                engineNext.press();
               }}
             >
-              TRY AGAIN
+              {engineNext.label.toUpperCase()}
             </button>
             <button className="secondary" onClick={onExit}>
               MENU

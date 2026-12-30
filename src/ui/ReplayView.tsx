@@ -25,6 +25,7 @@ import { installViewKey, toggleViewPref, viewKeyName } from '../games/biobuzz/gr
 import { disposePhysics3dFor, initPhysics3d } from '../games/biobuzz/sim3d/engine';
 import { initPhysics } from '../sim/physicsEngine';
 import { ENGINE_FAILED } from './AppBoundary';
+import { engineRetry } from './engineGate';
 import { Renderer } from '../render/renderer';
 import { rangeFill } from './rangeFill';
 import { usePhonePages } from './device';
@@ -148,8 +149,8 @@ const DRIFT_TEXT: Record<'behaviour' | 'unstamped' | 'newer', (r: Replay) => str
 
 /**
  * Replay viewer: fetches a deterministic input-log replay and re-simulates it in
- * the browser, drawing with the same Renderer the live game uses. Physics WASM is
- * already inited (main.tsx) before any screen renders, so `ReplayPlayer` is safe.
+ * the browser, drawing with the same Renderer the live game uses. It waits for
+ * the physics itself (`ensurePhysics`) before it builds a `ReplayPlayer`.
  * Playback is cosmetic — the authoritative score lives on the board — so cross-
  * machine float drift (if any) can't move standings.
  */
@@ -339,6 +340,7 @@ export function ReplayView({
 
   /** the retry of a failed load: bumping it runs the effect below again */
   const [attempt, setAttempt] = useState(0);
+  const next = engineRetry(attempt > 0 && error === ENGINE_FAILED, () => setAttempt((n) => n + 1));
   // fetch the replay (or use a preloaded one) + build the player
   useEffect(() => {
     let dead = false;
@@ -1674,8 +1676,8 @@ export function ReplayView({
           <div className="big">Couldn’t load the replay</div>
           {error}
           <p>
-            <button type="button" className="ds-btn" onClick={() => setAttempt((n) => n + 1)}>
-              Try again
+            <button type="button" className="ds-btn" onClick={next.press}>
+              {next.label}
             </button>
           </p>
         </div>

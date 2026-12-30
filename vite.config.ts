@@ -118,7 +118,7 @@ export default defineConfig(({ mode }) => ({
           const engine = Object.keys(ctx.bundle ?? {}).find((f) => /rapier2d-[^/]*\.js$/.test(f));
           if (!engine) return [];
           const children =
-            "if (location.pathname.startsWith('/replay/')) document.head.appendChild(Object.assign(document.createElement('link'), " +
+            "if (/^\\/([^/]+\\/)?replay\\/./.test(location.pathname)) document.head.appendChild(Object.assign(document.createElement('link'), " +
             `{ rel: 'modulepreload', crossOrigin: '', href: '/${engine}' }));`;
           return [{ tag: 'script', children, injectTo: 'head' }];
         },

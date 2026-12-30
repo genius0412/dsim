@@ -47486,7 +47486,8 @@ function fxImportFixed(): RobotSpec {
     check(
       '⚠️ boot: a match waits for the 2D engine before its controller exists, and a failed load is a card with Try again and a way out',
       /if \(!physicsReady\(\)\) \{[\s\S]{0,300}?await initPhysics\(\);[\s\S]{0,300}?setEngineFailed\(true\);\s*return;[\s\S]*?new GameController\(/.test(gv) &&
-        /\{engineFailed && \([\s\S]{0,300}?\{ENGINE_FAILED\}[\s\S]{0,300}?bootRef\.current\?\.\(\);[\s\S]{0,80}?TRY AGAIN[\s\S]{0,120}?onClick=\{onExit\}/.test(gv),
+        /\{engineFailed && \([\s\S]{0,300}?\{ENGINE_FAILED\}[\s\S]{0,300}?engineNext\.press\(\);[\s\S]{0,160}?onClick=\{onExit\}/.test(gv) &&
+        /engineRetry\(engineRetried, \(\) => \{[\s\S]{0,120}?bootRef\.current\?\.\(\);/.test(gv),
       'src/ui/GameView.tsx',
     );
     const rv = src('src/ui/ReplayView.tsx');
@@ -47499,9 +47500,55 @@ function fxImportFixed(): RobotSpec {
         /initPhysics\(\)\]/.test(src('src/ui/AutonomousSetup.tsx')) &&
         /await initPhysics\(\);\s*const r = runAutoHeadless/.test(src('src/ui/zenithLaunch.ts')),
     );
+    // the address test, as the page gets it: the config writes it inside a string, so its backslashes are doubled
+    const link = /name: 'replay-link-engine-preload'[\s\S]{0,700}?"if \(\/(.+?)\/\.test\(location\.pathname\)\)/.exec(src('vite.config.ts'))?.[1];
+    const asks = (p: string): boolean => !!link && new RegExp(link.replace(/\\\\/g, '\\')).test(p);
     check(
-      'boot: a replay link, which shows nothing without the engine, asks for it with the page',
-      /name: 'replay-link-engine-preload'[\s\S]{0,700}?startsWith\('\/replay\/'\)/.test(src('vite.config.ts')),
+      'boot: a replay link, which shows nothing without the engine, asks for it with the page: with the season in it or not, and nothing else does',
+      ['/replay/abc', '/decode/replay/abc', '/biobuzz/replay/abc'].every(asks) &&
+        !['/', '/decode', '/decode/records', '/replay', '/C:/apps/dsim/dist/index.html'].some(asks),
+      String(link),
+    );
+    // NO SEAT WITHOUT THE ENGINE, and a second failure is a reload (some browsers keep a failed import)
+    const { engineGate } = await import('../src/ui/engineGate');
+    let retries = 0;
+    const gateAt = (s: 'in' | 'loading' | 'failed', n = 0) => engineGate(s, n, () => retries++);
+    gateAt('loading')?.press();
+    gateAt('failed')?.press();
+    check(
+      '⚠️ engine: the button that takes a seat is held while the engine loads, offers Try again when it failed, then Reload the page',
+      gateAt('in') === null &&
+        gateAt('loading')?.busy === true &&
+        gateAt('failed')?.label === 'Try again' &&
+        /physics engine/.test(gateAt('failed')?.why ?? '') &&
+        retries === 1 &&
+        gateAt('failed', 1)?.label === 'Reload the page',
+    );
+    const lob = src('src/ui/Lobby.tsx');
+    const mm = src('src/ui/Matchmaking.tsx');
+    check(
+      '⚠️ engine: creating, joining by a code, an invite, readying up, starting, the ranked queue and a challenge all wait for it; watching and a staged match do not',
+      /if \(gate\) return;\s*if \(!create \|\|/.test(lob) &&
+        /if \(gate && !autoJoinWatch\) return;\s*if \(autoJoin &&/.test(lob) &&
+        /\}, \[autoJoin, !gate\]\);/.test(lob) &&
+        /'Enter' && !gate && joinWithCode/.test(lob) &&
+        /\{gate \? <EngineWait gate=\{gate\} \/> : <div className="ds-actions">\s*\{entryMode === 'create'/.test(lob) &&
+        /\? gate && !me\.ready\s*\? \{ on: false, label: gate\.label/.test(lob) &&
+        /disabled: !canStart \|\| !!gate/.test(lob) &&
+        /\{gate \? \(\s*<EngineWait gate=\{gate\} \/>\s*\) : \([\s\S]{0,120}?void find\(\)/.test(mm) &&
+        /if \(gate\) challengeWaits\.current = true;\s*else void find\(\);/.test(mm) &&
+        /if \(gate \|\| !challengeWaits\.current\) return;[\s\S]{0,80}?void find\(\);/.test(mm),
+    );
+    check(
+      '⚠️ loading: Esc is heard from the first frame, not once the match is built, and the loading screen has a Leave button',
+      (() => {
+        const boot = gv.slice(gv.indexOf('async function boot()'), gv.indexOf('bootRef.current = boot;'));
+        return !/addEventListener\('keydown'/.test(boot) && /setPadMenuHandler\(\(\) => \{[\s\S]{0,700}?addEventListener\('keydown', onKey\)/.test(gv);
+      })() && /onClick=\{onLeave\}>\s*Leave/.test(gv) && /steps=\{loadSteps\}\s*onLeave=\{onExit\}/.test(gv),
+    );
+    check(
+      'closing: an online seat is guarded before its first HUD (loading, the engine card), and a solo run only with one',
+      /\(session \? !session\.spectator && !hud\?\.net\?\.failed : !!hud && hud\.phase !== 'pre'/.test(gv) && !/const losable =\s*!!hud &&/.test(gv),
     );
     // PERF-7: a match fetches every cue as it opens, so the whole set stays small (it was 1.16 MB)
     const cues = [...src('src/audio.ts').matchAll(/'(sounds\/[^']+)'/g)].map((m) => readFileSync(`public/${m[1]}`).length);
@@ -49788,6 +49835,8 @@ function fxImportFixed(): RobotSpec {
   g = guard();
   g.letGo();
   check('closing: a shutdown or an update install is never held up by a question', g.mayQuit() && g.mayUnload() && asked.length === 0);
+  g.keep();
+  check('closing: ...and an install that failed brings the question back', g.mayQuit() === false && asked[0] === HOSTING);
   hosting = false;
   check(
     'closing: main.cjs asks on close, quit and unload, BEFORE it stops the LAN server',
@@ -49843,6 +49892,11 @@ function fxImportFixed(): RobotSpec {
     'one copy: an update lets the lock go first (on Linux the new copy starts before the old one quits)',
     /app\.releaseSingleInstanceLock\(\);[\s\S]{0,200}?quitAndInstall/.test(main),
   );
+  check(
+    'one copy: ...and an install that fails takes the lock and the closing question back, but a failed check changes nothing',
+    /installing = true;\s*closing\.letGo\(\);/.test(main) &&
+      /autoUpdater\.on\('error', \(\) => \{\s*if \(!installing\) return;\s*installing = false;\s*closing\.keep\(\);\s*app\.requestSingleInstanceLock\(\);/.test(main),
+  );
 
   // -- Host LAN, with a stand-in for the bundled server that listens (or fails to) as the real one does
   // another copy of DSIM on the port: it answers `/health` as well as ours would
@@ -49890,6 +49944,13 @@ s.listen(Number(process.env.PORT), '0.0.0.0', () => console.log('[server] DECODE
     const free = await lan.start(app, { port });
     check('host LAN: ...and on a free port it hosts', free.running === true && free.port === port, JSON.stringify(free));
     await lan.stop();
+    // a stop during a start ends that start at once: waiting out its 8 s, it then killed the next server
+    const cut = lan.start(app, { port });
+    await lan.stop();
+    const next = await lan.start(app, { port });
+    const ended = await Promise.race([cut.then(() => true), new Promise((r) => setTimeout(() => r(false), 2000))]);
+    check('⚠️ host LAN: a start that was stopped is over, and never touches the server started after it', ended === true && next.running === true && lan.status().running === true);
+    await lan.stop();
   } finally {
     await lan.stop();
     taken.close();
@@ -49918,8 +49979,9 @@ s.listen(Number(process.env.PORT), '0.0.0.0', () => console.log('[server] DECODE
   // -- Ctrl, Cmd and the Windows key
   check(
     'driving keys: Ctrl, Cmd and the Windows key are refused, each with its reason',
-    ['control', 'meta', 'os'].every((k) => /can close/.test(keyWarning(k) ?? '')),
+    ['control', 'meta', 'os'].every((k) => /while you drive/.test(keyWarning(k) ?? '')),
   );
+  check('driving keys: the reason for Ctrl does not say it closes the window, which it does not do on a Mac', !/clos/.test(keyWarning('control') ?? 'clos'));
   check(
     'driving keys: ...and nothing the app ships, nor Shift, Alt or Tab, is',
     [...KEY_ACTIONS.flatMap((a) => DEFAULT_BINDINGS.keys[a]), 'shift', 'alt', 'altgraph', 'tab', 'o', 's'].every((k) => keyWarning(k) === null),

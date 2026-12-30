@@ -351,6 +351,8 @@ const UPDATE_EVERY_MS = 4 * 60 * 60 * 1000;
 let updater = null;
 /** the version downloaded and waiting for the app to close, or null */
 let readyVersion = null;
+/** between `quitAndInstall` and the end of this copy */
+let installing = false;
 
 function loadUpdater() {
   if (!app.isPackaged || process.platform === 'darwin' || process.env.PORTABLE_EXECUTABLE_DIR) return null;
@@ -363,8 +365,14 @@ function loadUpdater() {
     autoUpdater.on('update-downloaded', (info) => {
       readyVersion = info.version;
     });
-    // a failed check or download is simply tried again at the next check
-    autoUpdater.on('error', () => {});
+    // a failed check or download is simply tried again at the next check. A failed INSTALL leaves this copy
+    // running, so the close question and the one-copy lock come back
+    autoUpdater.on('error', () => {
+      if (!installing) return;
+      installing = false;
+      closing.keep();
+      app.requestSingleInstanceLock();
+    });
     return autoUpdater;
   } catch {
     return null; // a package built without the bundle still has the notice-and-download path
@@ -375,6 +383,7 @@ function loadUpdater() {
 function installUpdate() {
   if (!updater || !readyVersion) return false;
   // the installer is already waiting for this copy to be gone, so nothing may hold the window open
+  installing = true;
   closing.letGo();
   // and the Linux update starts the new copy BEFORE this one quits
   app.releaseSingleInstanceLock();

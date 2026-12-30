@@ -20,7 +20,7 @@ import { BuildLine } from './BuildLine';
 import { RobotCard } from './RobotCard';
 import { gameServers, lanActive, multiServer, roomServerUrl, roomServerUrlWith, selectedServer } from '../net/env';
 import { roomJoinRegion } from '../net/roomRegion';
-import { takePendingLanRoom } from '../lan/pending';
+import { clearPendingLanRoom, takePendingLanRoom } from '../lan/pending';
 import type { ResumedRoom } from './roomReturn';
 import { WebSocketTransport, type Transport } from '../net/transport';
 import { LobbyClient, type MatchStart } from '../net/lobbyClient';
@@ -53,6 +53,7 @@ import { ZENITH_AVAILABLE, autosMentioned } from '../auto/available';
 
 const RoomAutoPicker = lazy(() => import('./RoomAutoPicker').then((m) => ({ default: m.RoomAutoPicker })));
 import { announcePhysicsReady, preloadRoomPhysics } from '../net/roomPhysics';
+import { EngineWait, useEngineGate } from './engineGate';
 import { preloadRoomView } from '../net/roomView';
 import { MatchStrategy } from './MatchStrategy';
 import type { RoomInvite } from '../net/api';
@@ -282,6 +283,8 @@ export function Lobby({
   const phone = useIsPhone() && !discordActivity;
   const Room = phone ? PhoneRoom : RoomScreen;
   const [phase, setPhase] = useState<Phase>('entry');
+  /** the 2D engine is not in yet: no create, join or ready until it is. Watching needs no seat, so it goes on. */
+  const gate = useEngineGate();
   const [code, setCode] = useState('');
   /**
    * A DUO RECORD ROOM IS THE ONE ENTRY SCREEN THAT STILL TAKES A CODE. A new ordinary room only
@@ -598,6 +601,7 @@ export function Lobby({
   useEffect(() => {
     return () => {
       if (!startedRef.current) lobbyRef.current?.dispose();
+      clearPendingLanRoom(); // left while waiting for the engine: the next room must not adopt it
       // The socket is gone, so the guard must clear too: React StrictMode (dev)
       // mount→unmount→remounts this screen, disposing the mid-handshake socket
       // here, and the remount's auto-join must be free to reconnect (a stuck
@@ -1228,11 +1232,12 @@ export function Lobby({
    *  legacy room. The read is cached, so this is the same frame on every visit but the first. */
   const createdRef = useRef(false);
   useEffect(() => {
+    if (gate) return;
     if (!create || config.kind !== 'versus' || autoJoin || resume || createdRef.current || serverRooms3 === null) return;
     createdRef.current = true;
     createRoom();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [create, serverRooms3]);
+  }, [create, serverRooms3, !gate]);
 
   // Auto-join when a friend's invite / Discord Activity carried a room code — the same
   // `join()` a manual code entry calls, just triggered without a button click, and carrying
@@ -1244,6 +1249,7 @@ export function Lobby({
   // socket is torn down (the teardown effect above), so a StrictMode remount reconnects but
   // a same-room re-invite while still mounted stays swallowed.
   useEffect(() => {
+    if (gate && !autoJoinWatch) return;
     if (autoJoin && autoJoinedRef.current !== autoJoin) {
       autoJoinedRef.current = autoJoin;
       // a SECOND room while this one is open: leave the first, or its socket stays seated in it
@@ -1256,7 +1262,7 @@ export function Lobby({
       onAutoJoinConsumed?.();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoJoin]);
+  }, [autoJoin, !gate]);
 
   /**
    * THE ONE REFUSAL THAT ENDS BY ITSELF — so wait it out instead of asking the player to.
@@ -1604,8 +1610,10 @@ export function Lobby({
         bubbles={{}}
         reactBusy
         bar={{
-          status: create ? 'Creating the room…' : 'Joining the room…',
+          status: gate?.why && !autoJoinWatch ? 'Not in the room yet.' : create ? 'Creating the room…' : 'Joining the room…',
           warn: slowConnect ? STILL_CONNECTING : null,
+          error: autoJoinWatch ? null : gate?.why,
+          ready: gate && !autoJoinWatch ? { on: false, label: gate.label, disabled: gate.busy, onClick: gate.press } : undefined,
         }}
         drawer={null}
         drawerTitle="Your setup"
@@ -1678,6 +1686,8 @@ export function Lobby({
                     </button>
                   </div>
                 </>
+              ) : gate && !autoJoinWatch ? (
+                <EngineWait gate={gate} />
               ) : (
                 <>
                   <p className="ds-loading">{joiningGroup ? 'Joining the lobby…' : 'Joining the room…'}</p>
@@ -1796,7 +1806,7 @@ export function Lobby({
                   className="ds-input"
                   value={code}
                   onChange={(e) => setCode(normalizeRoomCode(e.target.value))}
-                  onKeyDown={(e) => e.key === 'Enter' && joinWithCode()}
+                  onKeyDown={(e) => e.key === 'Enter' && !gate && joinWithCode()}
                   placeholder={`${ROOM_CODE_LENGTH} characters`}
                   enterKeyHint="go"
                   maxLength={ROOM_CODE_LENGTH}
@@ -1838,7 +1848,7 @@ export function Lobby({
                 {STILL_CONNECTING}
               </p>
             )}
-            <div className="ds-actions">
+            {gate ? <EngineWait gate={gate} /> : <div className="ds-actions">
               {entryMode === 'create' ? (
                 <button className="ds-cta" disabled={phase === 'connecting'} onClick={createRoom}>
                   {phase === 'connecting' ? (phone ? 'Creating…' : 'CREATING…') : phone ? 'Create room' : 'CREATE ROOM'}
@@ -1852,7 +1862,7 @@ export function Lobby({
                   {phase === 'connecting' ? 'JOINING…' : 'JOIN ROOM'}
                 </button>
               )}
-            </div>
+            </div>}
             {multiServer() && !regionLocked && (
               <p className="ds-hint">
                 {isRecord
@@ -2122,15 +2132,17 @@ export function Lobby({
         reactBusy={reactBusy}
         bar={{
           status: barStatus({ spectating, anyOpen, isHost, record: isRecord, players, capacity, meReady: !!me?.ready }),
-          warn: startWarn,
+          warn: gate?.why ?? startWarn,
           error: error || null,
           ready:
             me && !spectating
-              ? { on: me.ready, disabled: !startLegal && !me.ready, onClick: toggleReady }
+              ? gate && !me.ready
+                ? { on: false, label: gate.label, disabled: gate.busy, onClick: gate.press }
+                : { on: me.ready, disabled: !startLegal && !me.ready, onClick: toggleReady }
               : undefined,
           start:
             isHost && me && !spectating
-              ? { label: isRecord ? 'START RUN' : 'START MATCH', disabled: !canStart, onClick: () => lobbyRef.current?.start() }
+              ? { label: isRecord ? 'START RUN' : 'START MATCH', disabled: !canStart || !!gate, onClick: () => lobbyRef.current?.start() }
               : undefined,
         }}
         drawerTitle={botOpen?.bot ? `${botLabel(botOpen.bot)} bot setup` : 'Your setup'}

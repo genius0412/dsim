@@ -1873,6 +1873,10 @@ button {
 .game-loading-steps li.done > span:last-child {
   color: var(--gl-accent);
 }
+.game-loading-leave {
+  align-self: center;
+  margin-top: var(--ds-s-2);
+}
 
 @media (prefers-reduced-motion: reduce) {
   /* a sweep that stops is a bar that looks stuck, so it holds still, centred, instead */

@@ -21,11 +21,15 @@ const MATCH = {
 };
 
 function closeGuard({ hosting, ask }) {
-  // set for good once leaving is decided: everything after that is the app going down
+  // set once leaving is decided: everything after that is the app going down
   let leaving = false;
   return {
     letGo() {
       leaving = true;
+    },
+    /** it is not leaving after all: the update did not install */
+    keep() {
+      leaving = false;
     },
     /** the app is about to quit and take the LAN server with it */
     mayQuit() {
