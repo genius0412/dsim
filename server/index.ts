@@ -3360,7 +3360,13 @@ httpServer.on('upgrade', (req, socket, head) => {
 // resilience: a game server must never let one stray error kill every room. Log
 // loudly and keep listening (the ws / room handlers already catch closer in).
 wss.on('error', (e) => console.error('[server] websocket server error:', e));
-httpServer.on('error', (e) => console.error('[server] http server error:', e));
+httpServer.on('error', (e: NodeJS.ErrnoException) => {
+  console.error('[server] http server error:', e);
+  // The port is somebody else's and this process will never serve anyone: go, so whoever started it
+  // (the desktop app's Host LAN) can say so. Every other error is only logged, as below. The empty
+  // write is there to let the line above out of a pipe first.
+  if (e.code === 'EADDRINUSE') process.stderr.write('', () => process.exit(1));
+});
 process.on('uncaughtException', (e) => console.error('[server] uncaughtException:', e));
 process.on('unhandledRejection', (e) => console.error('[server] unhandledRejection:', e));
 
