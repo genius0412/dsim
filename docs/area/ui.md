@@ -1792,7 +1792,7 @@ phone: `docs/mobile-ui-guidelines.md`.
     fails on a panel or a number that turns back.
   - Lengths, score final to live actions: a match 5.5 to 6.2 s (a close one is held 0.6 s before its last line),
     practice against bots 2.7 s, a run alone 2.6 s, a best 3.2 s. The first number of a match and the total of a run
-    land on the strike in `match_result.wav` (1.35 s).
+    land on the strike in `match_result.mp3` (1.35 s).
   - ⚠️ **It says only what is true.** The bright chord is the viewer's own win (or a watcher's). PERSONAL BEST in
     practice is `practiceBestBefore` (`net/practiceRuns.ts`): net points, same game, physics, run length and sim. The
     first run of a kind beats nothing and says nothing. A 0 says MATCH OVER, with no hit, light or sound.

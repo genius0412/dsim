@@ -5,7 +5,7 @@ import type { Alliance } from '../types';
  * checked in one place. `Results.tsx` draws the rows, `revealPlay.ts` plays the timings.
  *
  * Every time is ms from the instant the score is final, which is also when the field's own results sound
- * starts (`match_result.wav`). That recording swells at 0.3 s and strikes at 1.35 s, so the panels arrive
+ * starts (`match_result.mp3`). That recording swells at 0.3 s and strikes at 1.35 s, so the panels arrive
  * on the swell and the first number (a solo run's whole total) lands on the strike.
  */
 

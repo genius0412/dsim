@@ -9,11 +9,11 @@ const FILES: Record<Cue, string> = {
   end: 'sounds/end.wav', // buzzer — end of AUTO / end of match
   resume: 'sounds/resume.wav', // three bells — TELEOP start
   warning: 'sounds/warning.wav', // endgame warning (ENDGAME_START s left)
-  match_result: 'sounds/match_result.wav',
-  abort: 'sounds/abort.wav', // foghorn — match reset
+  match_result: 'sounds/match_result.mp3',
+  abort: 'sounds/abort.mp3', // foghorn — match reset
 };
 
-/** the WAV cues were mixed hot; this is the fixed trim they've always played at,
+/** the cues were mixed hot; this is the fixed trim they've always played at,
  * now the ceiling the `game` slider scales rather than a static per-element volume */
 const CUE_LEVEL = 0.55;
 

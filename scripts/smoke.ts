@@ -47502,6 +47502,9 @@ function fxImportFixed(): RobotSpec {
       'boot: a replay link, which shows nothing without the engine, asks for it with the page',
       /name: 'replay-link-engine-preload'[\s\S]{0,700}?startsWith\('\/replay\/'\)/.test(src('vite.config.ts')),
     );
+    // PERF-7: a match fetches every cue as it opens, so the whole set stays small (it was 1.16 MB)
+    const cues = [...src('src/audio.ts').matchAll(/'(sounds\/[^']+)'/g)].map((m) => readFileSync(`public/${m[1]}`).length);
+    check('sound: every cue file is there, and the set is under 300 KB', cues.length === 6 && cues.reduce((a, b) => a + b, 0) < 300_000, cues.join(' '));
     // the loader itself, in a process where nothing is loaded yet and WebAssembly refuses the first time
     const out = execFileSync(
       process.execPath,
