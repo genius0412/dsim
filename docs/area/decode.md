@@ -403,6 +403,8 @@ breakdown chips show artifact COUNTS, not points. `canSort` robots fire the hopp
 matching the next unfilled motif slot (else FIFO). A 2-robot alliance splits the 6 preload
 balls (slot A `PRELOAD`, slot B `HP_INITIAL_STOCK`) and starts that alliance's HP stock empty.
 Free-Drive has a "practice dummies" toggle (3 idle robots as obstacles).
+**In Free-Drive the fire BUTTON shoots from anywhere; auto fire keeps to the launch zone**, as in a match
+(`updateRobot`), so a robot with the default assists can carry what it picks up.
 
 ## Penalty engine (`src/sim/penalties.ts`)
 

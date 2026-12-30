@@ -768,10 +768,12 @@ export function updateRobotActions(world: World, r: RobotState, cmd: RobotComman
   // is the intake transfer interval plus flywheel recovery after energetic
   // (long-range) shots — see fireReadyAt set in fire() -----------------------
   const canFire = robotsEnabled(world) && r.hopper.length > 0 && world.time >= r.fireReadyAt;
-  const zoneOk = world.mode === 'free' || robotInLaunchZone(r);
+  // free drive lets the fire BUTTON shoot from anywhere; auto fire keeps to the launch zone, as in a match
+  const inZone = robotInLaunchZone(r);
+  const zoneOk = world.mode === 'free' || inZone;
   // cmd.fire is true if pathTraversal returns it, or if driver presses it; auto fire is the
   // driver's setting, or on while an auto path drives
-  const fireCommanded = cmd.fire || autoFireOn(world, r);
+  const fireCommanded = cmd.fire || (inZone && autoFireOn(world, r));
 
   // console.log(`[Robot ${r.id}] Fire check: enabled=${robotsEnabled(world)}, hopper=${r.hopper.length}, time=${world.time.toFixed(2)}, fireReadyAt=${r.fireReadyAt.toFixed(2)}, zoneOk=${zoneOk}, cmd.fire=${cmd.fire}, r.autoFire=${r.autoFire}, autoPathActive=${r.autoPathActive}`);
 
@@ -830,7 +832,8 @@ function updateFixedShotActions(world: World, r: RobotState, cmd: RobotCommand, 
 
   // ---- fire (the feed clock read through `flyFeedDue`, so a 0.20-s feed is 12 ticks, not 13)
   const canFire = enabled && r.hopper.length > 0 && flyFeedDue(r, world) && flyReady(r);
-  const zoneOk = world.mode === 'free' || robotInLaunchZone(r);
+  const inZone = robotInLaunchZone(r); // free drive: the button anywhere, auto fire in the zone only
+  const zoneOk = world.mode === 'free' || inZone;
   if (!canFire || !zoneOk) {
     updateIntake(world, r, cmd);
     return;
@@ -842,7 +845,7 @@ function updateFixedShotActions(world: World, r: RobotState, cmd: RobotCommand, 
     // ...or once a sandbox turret has come round to it, which one with stops may never do
     else if (r.spec.sandbox && aimAssistOn(world, r)) go = Math.abs(wrapAngle(decodeFixedAim(r).yaw - r.turretHeading)) < decodeFixedAimTol(r);
     else go = true;
-  } else if (autoFireOn(world, r)) {
+  } else if (inZone && autoFireOn(world, r)) {
     go = decodeFixedShotScores(r, dt);
   }
   if (go) fireFixed(world, r);

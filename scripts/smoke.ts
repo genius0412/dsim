@@ -323,6 +323,7 @@ import {
   packTouchControls,
   touchStage,
   withDriveThumb,
+  touchBuildOf,
   touchButtonsFor,
   touchCoverageGaps,
   touchLiveOf,
@@ -6648,6 +6649,29 @@ function queueTenth(w: World): void {
   const g = w.goals.blue;
   check('auto intake collected without holding intake', r.hopper.length > 0 || g.classifiedCount + g.overflowCount > 0);
   check('auto fire launched without pressing fire', g.classifiedCount + g.overflowCount >= 1, `entered=${g.classifiedCount + g.overflowCount}`);
+}
+
+// ---- FREE DRIVE: auto fire keeps to the launch zone, the fire button does not -----------------
+// A default robot used to empty its hopper from wherever it stood, so nobody could practise carrying.
+{
+  const drive = (spec: Partial<RobotSpec>, pos: Vec2, autoFire: boolean, fire: boolean): { left: number; zone: boolean } => {
+    const w = createWorld('free', 5, [{ id: 0, alliance: 'blue', spec: { ...DEFAULT_SPEC, ...spec }, assists: { ...PLAYER_ASSISTS, autoFire }, startIndex: 0 }]);
+    const r = w.robots[0];
+    r.pos = pos;
+    const zone = robotInLaunchZone(r);
+    run(w, cmd({ fire }), 5);
+    return { left: r.hopper.length, zone };
+  };
+  const out: Vec2 = { x: 34, y: -22 };
+  const inside: Vec2 = { x: 20, y: 30 };
+  for (const [name, spec] of [['turret', {}], ['fixed hood', { hoodDeg: 55 }]] as const) {
+    const carry = drive(spec, out, true, false);
+    check(`free drive, ${name}: auto fire keeps the hopper full outside the launch zone`, !carry.zone && carry.left === 3, JSON.stringify(carry));
+    const shoot = drive(spec, inside, true, false);
+    check(`free drive, ${name}: ...and empties it inside`, shoot.zone && shoot.left === 0, JSON.stringify(shoot));
+    const button = drive(spec, out, false, true);
+    check(`free drive, ${name}: the fire button shoots from anywhere`, !button.zone && button.left < 3, JSON.stringify(button));
+  }
 }
 
 // ---- auto fire must NOT fire before the match starts ------------------------------
@@ -31557,7 +31581,10 @@ const dumperSetup = (): RobotSetup => {
     // DECODE: every read is `cmd.intake || r.autoIntake` / `cmd.fire || r.autoFire`, so two
     // worlds that differ only in the held buttons must never diverge, through a collect AND a shot
     const decode = (held: boolean): { json: string; scored: number } => {
-      const w = mkWorld('free', 'blue', 5);
+      // a MATCH: in free drive the fire button also shoots from outside the launch zone
+      const w = mkWorld('match', 'blue', 5);
+      w.match.phase = 'teleop';
+      w.match.phaseTimeLeft = 100;
       const r = w.robots[0];
       r.hopper = [];
       w.balls = w.balls.filter((b) => b.state.kind !== 'held');
@@ -31576,6 +31603,12 @@ const dumperSetup = (): RobotSetup => {
       '⚠️ touch: under auto intake + auto fire, holding INTAKE and SHOOT changes nothing in DECODE',
       off.json === decode(true).json && off.scored >= 1,
       `scored=${off.scored}`,
+    );
+    const hudIn = (mode: string, game = 'decode'): HudSnapshot =>
+      ({ mode, game, autoIntake: true, autoFire: true, fieldCentric: false, aimAssist: true }) as unknown as HudSnapshot;
+    check(
+      'touch: in DECODE free drive SHOOT stays under auto fire, because it shoots where auto fire will not',
+      !touchBuildOf(hudIn('free'), DEFAULT_SPEC).autoFire && touchBuildOf(hudIn('match'), DEFAULT_SPEC).autoFire && touchBuildOf(hudIn('free', 'chain'), DEFAULT_SPEC).autoFire,
     );
     // CHAIN REACTION: the same for intake and a TURRET's fire — but NOT for a drum or dumper with
     // aim assist on, whose held button turns the chassis onto the goal (`chainAimAssist`). That

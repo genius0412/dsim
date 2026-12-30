@@ -379,7 +379,9 @@ export function pressFromMenu(input: InputManager, b: TouchButton): void {
 
 /** the build half of `TouchCtx`, as the live match has it */
 export function touchBuildOf(hud: HudSnapshot, spec: RobotSpec): TouchBuild {
-  return { spec, autoIntake: hud.autoIntake, autoFire: hud.autoFire, fieldCentric: hud.fieldCentric, aimAssist: hud.aimAssist };
+  // DECODE's auto fire keeps to the launch zone in free drive and the button does not, so SHOOT stays
+  const autoFire = hud.autoFire && !(hud.game === 'decode' && hud.mode === 'free');
+  return { spec, autoIntake: hud.autoIntake, autoFire, fieldCentric: hud.fieldCentric, aimAssist: hud.aimAssist };
 }
 
 /** a control the editor can pick: a stick, or a button by its action */

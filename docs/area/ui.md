@@ -1191,7 +1191,8 @@ names a setpoint wheel's speed (and preset) and READY / SPIN UP.
   phone — three of its own handoffs recorded that and none of them could fail a build.
   **Two questions, on two clocks.** `present(ctx)` asks whether a press could EVER act for this
   build and these assists, which only the menu can change. A button that can't is not drawn:
-  INTAKE under auto intake, SHOOT under auto fire, FLIP in field-centric drive. Each of those
+  INTAKE under auto intake, SHOOT under auto fire (but not in DECODE free drive, where the button shoots
+  outside the launch zone and auto fire does not), FLIP in field-centric drive. Each of those
   is checked by STEPPING THE SIM with the button held and released, not by reading the table
   back. The exception is Chain Reaction's drum and dumper with aim assist on, where a held
   SHOOT steers the chassis onto the goal (`chainAimAssist`) and so keeps its button (the
