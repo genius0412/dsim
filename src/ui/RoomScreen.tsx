@@ -104,6 +104,8 @@ export interface RoomScreenProps {
   /** may the host move this member? (`hostMoveOffered`) */
   canMove: (p: LobbyPlayer) => boolean;
   onMove: (id: string, a: Alliance) => void;
+  /** the host may kick and ban here (`roster.kick`); absent otherwise */
+  onKick?: (id: string, ban: boolean) => void;
   bots: RoomBots | null;
   host: RoomHostPanel | null;
   /**
@@ -159,6 +161,8 @@ function useBarClearance(screen: RefObject<HTMLElement | null>, bar: RefObject<H
 }
 
 export function RoomScreen(props: RoomScreenProps) {
+  /** the player a ban is being asked about */
+  const [banning, setBanning] = useState<LobbyPlayer | null>(null);
   const { players, settings, capacity, pending, myId, spectating } = props;
   const screenRef = useRef<HTMLDivElement>(null);
   const barRef = useRef<HTMLElement>(null);
@@ -263,7 +267,7 @@ export function RoomScreen(props: RoomScreenProps) {
             <BadgeMarks badges={p.badges} />
           </span>
           {p.clientId === props.hostId && <span className="ds-chip on">HOST</span>}
-          <span className={`ds-chip ${p.ready ? 'on' : 'off'}`}>{p.ready ? 'READY' : 'NOT READY'}</span>
+          <span className={`ds-chip ${p.ready ? 'on' : 'off'}`}>{p.away ? 'RECONNECTING' : p.ready ? 'READY' : 'NOT READY'}</span>
         </div>
         <div className="rm-seat-sub">
           <span className="rm-robot">
@@ -304,6 +308,16 @@ export function RoomScreen(props: RoomScreenProps) {
               <span className="rm-move-long">Move to </span>
               <span className="rm-move-side">{other}</span>
             </button>
+          )}
+          {props.onKick && !p.bot && !mine && (
+            <>
+              <button type="button" className="ds-btn small" aria-label={`Kick ${p.name}`} onClick={() => props.onKick?.(p.clientId, false)}>
+                Kick
+              </button>
+              <button type="button" className="ds-btn small" aria-label={`Ban ${p.name}`} onClick={() => setBanning(p)}>
+                Ban
+              </button>
+            </>
           )}
           {/* with a drawer of its own, a bot's difficulty is in there: the card's one row holds three buttons */}
           {p.bot && props.bots?.onSetup && (
@@ -458,6 +472,7 @@ export function RoomScreen(props: RoomScreenProps) {
           </button>
         )}
       </footer>
+      {banning && <BanDialog player={banning} onBan={() => props.onKick?.(banning.clientId, true)} onClose={() => setBanning(null)} />}
       {props.drawerOpen && <SetupDrawer title={props.drawerTitle} onClose={props.onCloseDrawer}>{props.drawer}</SetupDrawer>}
     </div>
   );
@@ -484,6 +499,45 @@ export function SetupDrawer({ title, onClose, children }: { title: string; onClo
         <div className="rm-drawer-body">{children}</div>
       </aside>
     </>
+  );
+}
+
+/** ASKED BEFORE A BAN: who it covers, which for a guest is more than one person */
+export function BanDialog({ player, onBan, onClose }: { player: LobbyPlayer; onBan: () => void; onClose: () => void }) {
+  const ref = useDialog(onClose);
+  return (
+    <div className="ds-modal-backdrop" role="presentation">
+      <div ref={ref} className="ds-modal" role="alertdialog" aria-modal="true" aria-labelledby="rm-ban-title" aria-describedby="rm-ban-body" tabIndex={-1}>
+        <div className="ds-modal-h">
+          <h2 className="ds-dialog-title" id="rm-ban-title">
+            Ban {player.name}?
+          </h2>
+        </div>
+        <div className="ds-form">
+          <p id="rm-ban-body">
+            {player.account
+              ? 'They leave now, and their account cannot join or watch until this room closes.'
+              : 'They are not signed in, so this bans their network. Everyone signed out on that network is kept out until this room closes. Anyone already in a seat stays.'}
+          </p>
+        </div>
+        <div className="ds-dialog-actions">
+          <button type="button" className="ds-btn" data-padnav-back onClick={onClose}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="ds-btn"
+            aria-label={`Ban ${player.name}`}
+            onClick={() => {
+              onBan();
+              onClose();
+            }}
+          >
+            Ban
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }
 

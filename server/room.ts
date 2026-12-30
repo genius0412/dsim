@@ -43,6 +43,7 @@ import {
   type RoomSettings,
   type RoomWatcher,
   DEFAULT_ROOM_CONFIG,
+  LOBBY_HOLD_CAP,
   ROOMS3_CAP,
   ROOM_REACTIONS,
   ROOM_RETURN_MS,
@@ -423,6 +424,8 @@ export interface Client {
    * crosses into a room. Absent (the LAN tab host, a test) ⇒ the client id is the source.
    */
   budgetKey?: number;
+  /** a watcher whose account is still being verified: `rekeyWatcher` settles who it is */
+  claimsAccount?: boolean;
 }
 
 /** a seated bot: what the lobby's roster row and the match's setup are built from */
@@ -437,6 +440,23 @@ interface BotRow {
   preload?: number;
   swapReq?: boolean;
 }
+
+/** how many removals a room remembers for a client that was away when it happened */
+const REMOVED_MAX = 64;
+const BAN_COVERS_HOST =
+  'You are both signed out on the same network, so this ban would cover you too. Kick them, or sign in first.';
+/** plain sentences, so a client from before the codes shows something it can stand behind */
+const removedFrame = (why: 'kicked' | 'banned'): ServerMsg => ({
+  t: 'error',
+  code: why,
+  message:
+    why === 'banned' ?
+      'The host banned you from this room. You cannot join it again until the room closes.'
+    : 'The host removed you from this room. You can join again with the room code.',
+});
+
+/** a bot's name on the roster and in the match */
+const botName = (tier: string): string => `${tier.charAt(0).toUpperCase()}${tier.slice(1)} bot`;
 
 /** one driver's outcome in a finished match (for persistence) */
 export interface MatchParticipant {
@@ -977,6 +997,57 @@ export class Room {
 
   /** give a bot seat back (host only). Silent no-op for an id that is not a bot seat — a
    *  double-click on a row that is already gone is not an error worth a sentence. */
+  /**
+   * HOST ONLY. KICK OR BAN a seated player, in an open custom lobby and nowhere else
+   * (`hostControlRefusal`). A seat held for a reconnect can be removed like any other.
+   *
+   * The person is told on their socket, or, if they are away, when they try to take the seat back
+   * (`removed`). A BAN is of `Client.budgetKey`: the account of somebody signed in, else the network
+   * address, so signing in or out makes it a different key. It is the ROOM's: it outlives a change
+   * of host and ends with the room. Neither the key nor the address is ever sent or logged.
+   */
+  removeMember(memberId: unknown, ban: boolean): string | null {
+    if (!this.mayKick()) return this.hostControlRefusal();
+    const c = typeof memberId === 'string' ? this.clients.get(memberId) : undefined;
+    if (!c || c.id === this.hostId) return null; // gone already, a bot, or the host
+    if (ban && c.budgetKey !== undefined) {
+      // a signed-out host on the same network would be shut out of their own room by a reconnect
+      if (this.clients.get(this.hostId)?.budgetKey === c.budgetKey) return BAN_COVERS_HOST;
+      this.banned.add(c.budgetKey);
+    }
+    const why = ban ? 'banned' : 'kicked';
+    this.removed.set(c.id, why);
+    // a room open for hours forgets its oldest removals: those clients stopped asking long ago
+    if (this.removed.size > REMOVED_MAX) this.removed.delete(this.removed.keys().next().value as string);
+    c.send(removedFrame(why));
+    this.leaveLobby(c.id);
+    if (ban) {
+      for (const s of [...this.spectators.values()]) if (!s.hidden && this.isBanned(s)) this.dropWatcher(s);
+    }
+    return null;
+  }
+
+  /** ids put out of this room and which way, for the reconnect of somebody who was away */
+  private readonly removed = new Map<string, 'kicked' | 'banned'>();
+  /** `Client.budgetKey` of everybody banned until the room closes */
+  private readonly banned = new Set<number>();
+
+  private isBanned(c: Client): boolean {
+    return c.budgetKey !== undefined && this.banned.has(c.budgetKey);
+  }
+
+  /** a watcher a ban covers is told and put out */
+  private dropWatcher(s: Client): void {
+    s.send(removedFrame('banned'));
+    this.detach(s.id);
+  }
+
+  /** an open custom lobby on a real server. A tab-hosted LAN room (`reserveHost`) knows its guests by
+   *  neither account nor address, so it offers neither button. */
+  private mayKick(): boolean {
+    return this.reservedHost === '' && this.hostControlRefusal() === null;
+  }
+
   removeBot(seat: string): void {
     if (this.world !== null || this.phase === 'match') return;
     const i = this.bots.findIndex((b) => b.id === seat);
@@ -1164,13 +1235,13 @@ export class Room {
       // NAMED FOR WHAT IT IS, in the roster and in the match. `spec.name` is what the in-match
       // label and the results screen print, so a bot that borrowed a human-looking default name
       // would be indistinguishable from a driver who left.
-      name: `${b.tier} bot`,
+      name: botName(b.tier),
       teamName: 'AI',
       teamNumber: 0,
       alliance: b.alliance,
       startIndex: b.startIndex,
       ready: true, // a bot is never not ready; START must not wait on one
-      spec: { ...DEFAULT_SPEC, name: `${b.tier} bot`, teamName: 'AI', teamNumber: 0 },
+      spec: { ...DEFAULT_SPEC, name: botName(b.tier), teamName: 'AI', teamNumber: 0 },
       assists: { ...DEFAULT_ASSISTS },
       bot: b.tier,
       ...(b.startPose ? { startPose: b.startPose } : {}),
@@ -1202,10 +1273,22 @@ export class Room {
    * exactly two has its flag dropped, or a bot seated beside them later would accept it unasked.
    * Called before every roster the lobby sends and before `startMatch` seats anyone.
    */
+  /** each driver's role as of the last roster */
+  private settledRole = new Map<string, string>();
   private settleRoles(): void {
     if (this.pendingMatch || this.ranked) return;
     const humans = [...this.clients.values()].map((c) => c.player);
     const rows = humans.concat(this.bots.map((b) => this.botPlayer(b)));
+    // A READY WAS FOR THE ROLE IT WAS PRESSED IN: somebody joining, moving or swapping can change it
+    // (a room without settings keeps the old rules, see `RoomConfig.settings`)
+    const roles = new Map<string, string>();
+    for (const p of humans) {
+      const role = derivedRole(rows, p);
+      if (!role) continue;
+      if (this.settings && p.ready && role !== (this.settledRole.get(p.clientId) ?? indexCategory(p.startIndex, this.game))) p.ready = false;
+      roles.set(p.clientId, role);
+    }
+    this.settledRole = roles;
     for (const p of humans) if (p.swapReq && !allianceDuo(rows, p)) p.swapReq = false;
     this.bots.forEach((b, i) => {
       const me = rows[humans.length + i];
@@ -1248,7 +1331,7 @@ export class Room {
     // A BOT IS A DRIVER, named as its roster row is. `botPlayer` builds the same string, but
     // off `bots` — the LOBBY list, keyed by seat id and carrying no robot id. `botTiers` is the
     // seating `startMatch` actually laid out, so it is the only one that can answer this.
-    for (const [rid, tier] of this.botTiers) out.push({ robotId: rid, name: `${tier} bot` });
+    for (const [rid, tier] of this.botTiers) out.push({ robotId: rid, name: botName(tier) });
     return out.sort((a, b) => a.robotId - b.robotId);
   }
 
@@ -1584,6 +1667,10 @@ export class Room {
   }
 
   add(client: Client): void {
+    if (this.isBanned(client)) {
+      client.send(removedFrame('banned'));
+      return;
+    }
     /**
      * THE ROOM'S OWN IMPORTED-ROBOT CHECK, behind the join door's (`server/index.ts`), which asks
      * a mirror that can be a message behind when this room runs on a worker, and which the LAN
@@ -1720,6 +1807,11 @@ export class Room {
    * robot id of -1) + a live snapshot immediately, then every broadcast. Never joins
    * the roster / capacity / persistence, and its messages are ignored. */
   addSpectator(client: Client): void {
+    // a signed-in watcher is attached before its account is verified: `rekeyWatcher` asks again
+    if (this.isBanned(client) && !client.claimsAccount) {
+      client.send(removedFrame('banned'));
+      return;
+    }
     // A WATCHER STEPS THE WORLD, so one on a build without imports cannot watch a match that
     // holds an imported robot (see `importState`). The door asks the same question first.
     const refusal = importAdmission(this.importState(), { imported: false, caps: client.caps });
@@ -1862,7 +1954,7 @@ export class Room {
       }))
       .concat(
         this.bots.map((b) => ({
-          name: `${b.tier} bot`,
+          name: botName(b.tier),
           teamName: 'AI' as string | undefined,
           teamNumber: undefined,
           alliance: b.alliance,
@@ -1953,6 +2045,7 @@ export class Room {
     const s = this.spectators.get(id);
     if (!s || typeof key !== 'number' || !Number.isFinite(key)) return;
     s.budgetKey = key >>> 0;
+    if (this.isBanned(s)) this.dropWatcher(s);
   }
 
   /** watchers as PLAYERS are told about them: hidden admin observers excluded.
@@ -2040,7 +2133,7 @@ export class Room {
    *
    * `clean` is true when the CLIENT closed the socket on purpose (WebSocket close code
    * 1000/1005 — `transport.close()`), as opposed to a network drop (1006). See below. */
-  detach(id: string, conn?: number, clean = false): void {
+  detach(id: string, conn?: number, clean = false, dropped = false): void {
     // a spectator socket closing — just drop it (no roster/grace/persistence impact)
     if (this.spectators.has(id)) {
       this.spectators.delete(id);
@@ -2124,37 +2217,20 @@ export class Room {
         this.broadcastRoster();
         return;
       }
-      /*
-       * A LOBBY SEAT HOLDS NO SINGLE-GAME LOCK, SO LEAVING ONE MUST NOT LEAVE ONE BEHIND.
-       * The registry could still have pointed this account at this room (an account that
-       * reclaimed its own lobby seat from a second tab or a reconnect used to re-assert the lock
-       * there), and nothing on this path ever cleared it, so the player was refused every other
-       * game with "You already have a game in progress" for as long as the lobby existed. The
-       * registry's release is code-scoped, so this is a no-op for a lock held anywhere else.
-       * ⚠️ NOT in a STAGED room: that lock is taken from the roster at `applyPending` precisely so
-       * a player who drops while loading in cannot walk back into the queue (see there).
+      /**
+       * A LOST CONNECTION IN AN OPEN CUSTOM LOBBY KEEPS THE SEAT for the reconnect grace: robot, side,
+       * start, crown and the room itself. Everyone sees `away` on the row, START waits, and the host
+       * may kick it. Only for a client that comes back with `rejoin` (`LOBBY_HOLD_CAP`).
        */
-      if (c.userId && !this.pendingMatch) {
-        this.activeUserIds.delete(c.userId);
-        this.onUserInactive?.(c.userId);
+      if (dropped && !clean && this.mayKick() && c.caps?.includes(LOBBY_HOLD_CAP)) {
+        c.connected = false;
+        c.disconnectAt = Date.now();
+        c.player.ready = false;
+        this.broadcastRoster();
+        this.armGraceReap();
+        return;
       }
-      this.clients.delete(id);
-      this.visuals.freeOwner(id);
-      this.visuals.dropRecipient(id);
-      this.snapPrimed.delete(id);
-      this.snapAck.delete(id);
-      this.passCrown(id);
-      this.robotOf.delete(id);
-      this.broadcastRoster();
-      this.refreshRematch(); // the tally is against CONNECTED drivers
-      if (this.clients.size === 0) {
-        this.stop();
-        this.emptied();
-      } else if (this.customStart) {
-        // the seat we were holding the start for has left: it cannot report in any more, so
-        // re-ask rather than waiting out a deadline for somebody who is gone
-        this.beginCustomStart();
-      }
+      this.leaveLobby(id);
     } else {
       c.connected = false;
       c.disconnectAt = Date.now();
@@ -2248,6 +2324,43 @@ export class Room {
     }
   }
 
+  /** a player leaves an open lobby: by closing it, by the host's hand, or without coming back */
+  private leaveLobby(id: string): void {
+    const c = this.clients.get(id);
+    if (!c) return;
+    /*
+     * A LOBBY SEAT HOLDS NO SINGLE-GAME LOCK, SO LEAVING ONE MUST NOT LEAVE ONE BEHIND.
+     * The registry could still have pointed this account at this room (an account that
+     * reclaimed its own lobby seat from a second tab or a reconnect used to re-assert the lock
+     * there), and nothing on this path ever cleared it, so the player was refused every other
+     * game with "You already have a game in progress" for as long as the lobby existed. The
+     * registry's release is code-scoped, so this is a no-op for a lock held anywhere else.
+     * ⚠️ NOT in a STAGED room: that lock is taken from the roster at `applyPending` precisely so
+     * a player who drops while loading in cannot walk back into the queue (see there).
+     */
+    if (c.userId && !this.pendingMatch) {
+      this.activeUserIds.delete(c.userId);
+      this.onUserInactive?.(c.userId);
+    }
+    this.clients.delete(id);
+    this.visuals.freeOwner(id);
+    this.visuals.dropRecipient(id);
+    this.snapPrimed.delete(id);
+    this.snapAck.delete(id);
+    this.passCrown(id);
+    this.robotOf.delete(id);
+    this.broadcastRoster();
+    this.refreshRematch(); // the tally is against CONNECTED drivers
+    if (this.clients.size === 0) {
+      this.stop();
+      this.emptied();
+    } else if (this.customStart) {
+      // the seat we were holding the start for has left: it cannot report in any more, so
+      // re-ask rather than waiting out a deadline for somebody who is gone
+      this.beginCustomStart();
+    }
+  }
+
   /** run `checkGrace` once the grace has lapsed, for a room whose loop is not running */
   private armGraceReap(): void {
     if (this.graceReap) clearTimeout(this.graceReap);
@@ -2280,9 +2393,15 @@ export class Room {
     token?: string,
     trusted = false,
     caps?: string[],
+    lobby = false,
   ): number | null {
     const c = this.clients.get(id);
-    if (!c) return null;
+    if (!c) {
+      // put out while away: the reconnect is told, or it would walk back in as if nothing happened
+      const why = this.removed.get(id);
+      if (why) send(removedFrame(why));
+      return null;
+    }
     /**
      * The seat's own secret, not the id that rides in every roster — see `seatOwner`.
      *
@@ -2365,6 +2484,9 @@ export class Room {
     // reads on screen as a robot that will not move. The room is the authority on this,
     // so it answers with it rather than hoping the client's copy is current.
     send({ t: 'rejoined', ok: true, gen: this.matchGen });
+    // the match began before anybody noticed this lobby client had gone: it has no session to resync
+    const rid = this.robotOf.get(id);
+    if (lobby && this.world && rid !== undefined) send(this.matchStartMsg(rid));
     if (this.world) this.sendSnapshotTo(c); // immediate full resync (re-primes)
     if (this.holdUntil) this.sayHold(); // a seat back inside the load hold must hold too
     /**
@@ -2481,7 +2603,7 @@ export class Room {
     if (this.clients.size === 0) {
       this.stop();
       this.emptied();
-    }
+    } else if (this.world === null) this.broadcastRoster(); // a lobby's held seat is open again
   }
 
   /**
@@ -2737,6 +2859,12 @@ export class Room {
       case 'moveMember': {
         if (id !== this.hostId) break;
         const err = this.moveMember(msg.id, msg.alliance);
+        if (err) c.send({ t: 'error', message: err });
+        break;
+      }
+      case 'removeMember': {
+        if (id !== this.hostId) break;
+        const err = this.removeMember(msg.id, msg.ban === true);
         if (err) c.send({ t: 'error', message: err });
         break;
       }
@@ -5031,9 +5159,19 @@ export class Room {
    * there would put a "Loading 3D physics…" chip on every DECODE lobby row for a wait that
    * does not exist and will never end.
    */
+  /** robots whose driver has dropped and may still come back */
+  private awayRobots(): number[] {
+    return [...this.clients.values()].flatMap((c) => (c.connected ? [] : (this.robotOf.get(c.id) ?? [])));
+  }
+
   private rosterPlayer(c: Client): LobbyPlayer {
     const autoName = c.zenithAuto ? autoNameOf(c.zenithAuto) : undefined;
-    const p = autoName ? { ...c.player, autoName } : c.player;
+    const more = {
+      ...(autoName ? { autoName } : {}),
+      ...(c.connected ? {} : { away: true as const }),
+      ...(c.userId && this.mayKick() ? { account: true as const } : {}),
+    };
+    const p = Object.keys(more).length > 0 ? { ...c.player, ...more } : c.player;
     if (this.physics !== '3d' || !reportsPhysicsReady(c.caps)) return p;
     return { ...p, ready3d: !!c.ready3d };
   }
@@ -5150,6 +5288,8 @@ export class Room {
         hostId: this.hostId,
         ...(this.settings ? { settings: this.settings } : {}),
         ...(this.watchersShown() ? { watchers: this.watcherList() } : {}),
+        ...(this.world ? { away: this.awayRobots() } : {}),
+        ...(this.mayKick() ? { kick: true as const } : {}),
       });
       return;
     }

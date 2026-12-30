@@ -86,7 +86,8 @@ export interface MatchStart {
  * caller mints a ServerSession that TAKES OVER this same transport.
  */
 type Handlers = {
-  roster: (players: LobbyPlayer[], hostId: string, settings?: RoomSettings, watchers?: RoomWatcher[]) => void;
+  /** `kick`: this room's host may kick and ban, and it holds a dropped seat (`roster.kick`) */
+  roster: (players: LobbyPlayer[], hostId: string, settings?: RoomSettings, watchers?: RoomWatcher[], kick?: boolean) => void;
   /** `'rooms3'`: somebody pressed reaction `k` (`ROOM_REACTIONS`) */
   react: (from: string, k: number) => void;
   matchStart: (m: MatchStart) => void;
@@ -157,17 +158,49 @@ export class LobbyClient {
    * this call site and the two others like it. Do NOT re-derive the rule here.
    */
   join(room: string, player: Omit<LobbyPlayer, 'clientId'>, config?: RoomConfig, group?: string, anySide?: boolean): void {
-    const doJoin = async (): Promise<void> => {
-      const authToken = (await getAuthToken()) ?? undefined;
-      this.transport.send(
-        encodeMsg({ t: 'join', room, player, config, authToken, caps: CLIENT_CAPS, channel: appChannel(), group, ...(anySide ? { anySide: true } : {}) }),
-      );
-      // `send` drops a frame on a socket that closed during the token read
-      if (this.joinSentAt === null && this.transport.isOpen) this.joinSentAt = Date.now();
-    };
-    this.transport.onOpen(() => void doJoin());
-    this.transport.onReopen(() => void doJoin());
+    this.back = { room, player, config, group, anySide };
+    this.transport.onOpen(() => void this.sendJoin());
+    this.transport.onReopen(() => this.comeBack());
   }
+
+  /**
+   * WHAT A RECONNECT GOES BACK WITH: what we are NOW, not what we first joined with. `update` folds each
+   * change in, and our own roster row overwrites the side and the start, because a host's move or a role
+   * swap is the room's answer. The room's settings go in too, for a room that has to be made again.
+   */
+  private back: {
+    room: string;
+    player: Omit<LobbyPlayer, 'clientId'>;
+    config?: RoomConfig;
+    group?: string;
+    anySide?: boolean;
+  } | null = null;
+
+  private async sendJoin(): Promise<void> {
+    const authToken = (await getAuthToken()) ?? undefined;
+    if (!this.back) return;
+    const { room, player, config, group, anySide } = this.back;
+    this.transport.send(
+      encodeMsg({ t: 'join', room, player, config, authToken, caps: CLIENT_CAPS, channel: appChannel(), group, ...(anySide ? { anySide: true } : {}) }),
+    );
+    // `send` drops a frame on a socket that closed during the token read
+    if (this.joinSentAt === null && this.transport.isOpen) this.joinSentAt = Date.now();
+  }
+
+  /** the connection came back. A room that holds the seat hands it over; any other is joined again. */
+  private comeBack(): void {
+    if (this.holdsSeat && this.back) {
+      this.transport.send(
+        encodeMsg({ t: 'rejoin', room: this.back.room, clientId: this.clientId, seatToken: this.seatToken, caps: CLIENT_CAPS, lobby: true }),
+      );
+    } else void this.sendJoin();
+  }
+
+  /** the last roster said this room holds a dropped seat (`roster.kick`) */
+  private holdsSeat = false;
+  /** changes the room may not have heard: sent again when a held seat is taken back */
+  private unheard: PlayerPatch = {};
+  private unheardAt = 0;
 
   /** when the first `join` went out on an open socket (see `watchStagedStart`) */
   private joinSentAt: number | null = null;
@@ -253,24 +286,9 @@ export class LobbyClient {
      */
     this.transport.send(encodeMsg({ t: 'update', patch: {} }));
     this.sendPhysicsReady(); // the socket is already open and already seated
-    this.transport.onReopen(() => {
-      void (async () => {
-        const authToken = (await getAuthToken()) ?? undefined;
-        /**
-         * ⚠️ THE GROUP RIDES THIS FRAME TOO, OR A DISCORD PLAYER IS EJECTED FROM THEIR OWN
-         * ACTIVITY. The server refuses a grouped room to a join that names no group, so a
-         * reconnect from a recycled lobby — the wifi blip while everyone picks robots after
-         * a match — was answered with "That code belongs to a Discord activity. Open it from
-         * the activity to join." while they were sitting inside that exact activity. Worse,
-         * if the room had gone (a Fly restart drops everyone at once) the groupless join
-         * RE-CREATED it ungrouped, and it never appeared in the activity's lobby list again.
-         * The doc above says this should send the same frame `join()` would have; it now does.
-         */
-        this.transport.send(
-          encodeMsg({ t: 'join', room, player, config, authToken, caps: CLIENT_CAPS, channel: appChannel(), group }),
-        );
-      })();
-    });
+    // ⚠️ the group rides the reconnect too, or a Discord player is refused their own activity
+    this.back = { room, player, config, group };
+    this.transport.onReopen(() => this.comeBack());
   }
 
   /** SPECTATE a live match read-only. (Re)sends on open + reconnect. `matchStart`
@@ -317,6 +335,8 @@ export class LobbyClient {
     })();
     if (to === 'watch') {
       this.seated = false;
+      this.back = null;
+      this.holdsSeat = false;
       this.transport.onReopen(() => {
         void (async () => {
           const authToken = (await getAuthToken()) ?? undefined;
@@ -324,14 +344,8 @@ export class LobbyClient {
         })();
       });
     } else {
-      this.transport.onReopen(() => {
-        void (async () => {
-          const authToken = (await getAuthToken()) ?? undefined;
-          this.transport.send(
-            encodeMsg({ t: 'join', room, player: { ...player, alliance: to }, config, authToken, caps: CLIENT_CAPS, channel: appChannel(), group }),
-          );
-        })();
-      });
+      this.back = { room, player: { ...player, alliance: to }, config, group };
+      this.transport.onReopen(() => this.comeBack());
     }
   }
 
@@ -358,6 +372,10 @@ export class LobbyClient {
 
   /** change our own alliance / start pose / ready / spec */
   update(patch: PlayerPatch): void {
+    const { ready: _ready, ...lasting } = patch; // a ready is for the moment it was pressed
+    if (this.back) this.back.player = { ...this.back.player, ...lasting } as typeof this.back.player;
+    this.unheard = { ...this.unheard, ...lasting };
+    this.unheardAt = Date.now();
     this.transport.send(encodeMsg({ t: 'update', patch }));
   }
 
@@ -420,6 +438,14 @@ export class LobbyClient {
   /** true once the caller has said anything, so a seat is never sent a null it did not ask for */
   private zenithAutoSet = false;
 
+  /** a host's change, or the changes made while the connection was down, sent once we are host again */
+  private sendHost(frame: string): void {
+    if (this.transport.isOpen !== false) this.transport.send(frame);
+    else this.hostWaiting.push(frame);
+  }
+
+  private hostWaiting: string[] = [];
+
   /**
    * HOST ONLY: seat an AI driver on an empty slot, or give one back (plan §6).
    *
@@ -431,21 +457,21 @@ export class LobbyClient {
    * unknown message rather than refusing it, so an ungated button would silently do nothing.
    */
   addBot(tier?: string, alliance?: 'red' | 'blue'): void {
-    this.transport.send(encodeMsg({ t: 'addBot', tier, ...(alliance ? { alliance } : {}) }));
+    this.sendHost(encodeMsg({ t: 'addBot', tier, ...(alliance ? { alliance } : {}) }));
   }
 
   removeBot(seat: string): void {
-    this.transport.send(encodeMsg({ t: 'removeBot', seat }));
+    this.sendHost(encodeMsg({ t: 'removeBot', seat }));
   }
 
   /** HOST ONLY: change a seated bot. The CALLER gates on `serverCaps()` containing `'botSetup'`. */
   botSetup(seat: string, patch: BotPatch): void {
-    this.transport.send(encodeMsg({ t: 'botSetup', seat, patch }));
+    this.sendHost(encodeMsg({ t: 'botSetup', seat, patch }));
   }
 
   /** HOST ONLY. The CALLER gates on `serverCaps()` containing `'rooms2'` — an older server ignores it. */
   roomSettings(patch: RoomSettingsPatch): void {
-    this.transport.send(encodeMsg({ t: 'roomSettings', patch }));
+    this.sendHost(encodeMsg({ t: 'roomSettings', patch }));
   }
 
   /** HOST ONLY: turn a duo-record room into an ordinary one (one-way). Same `'rooms2'` gate. */
@@ -453,9 +479,14 @@ export class LobbyClient {
     this.transport.send(encodeMsg({ t: 'unlockRoom' }));
   }
 
+  /** HOST ONLY: kick, or ban until the room closes. The CALLER gates on the roster's `kick`. */
+  removeMember(id: string, ban: boolean): void {
+    this.sendHost(encodeMsg({ t: 'removeMember', id, ...(ban ? { ban: true } : {}) }));
+  }
+
   /** HOST ONLY: put a member (roster `clientId`) on an alliance. Same `'rooms2'` gate. */
   moveMember(id: string, alliance: 'red' | 'blue'): void {
-    this.transport.send(encodeMsg({ t: 'moveMember', id, alliance }));
+    this.sendHost(encodeMsg({ t: 'moveMember', id, alliance }));
   }
 
   /** enter the ranked queue on this `?mm=1` connection. On a match the server sends
@@ -506,6 +537,20 @@ export class LobbyClient {
     this.transport.close();
   }
 
+  private noteOwnRow(players: LobbyPlayer[], settings: RoomSettings | undefined, kick: boolean): void {
+    // a roster this long after a change was sent has answered it
+    if (Date.now() - this.unheardAt > 2000) this.unheard = {};
+    const me = players.find((p) => p.clientId === this.clientId);
+    this.holdsSeat = kick && !!me && this.seatToken !== '';
+    const waiting = this.hostWaiting;
+    this.hostWaiting = [];
+    if (this.isHost()) for (const f of waiting) this.transport.send(f);
+    if (!this.back || !me) return;
+    this.back.anySide = undefined; // the room has seated us: come back to this side
+    this.back.player = { ...this.back.player, alliance: me.alliance, startIndex: me.startIndex, startPose: me.startPose, ...this.unheard } as typeof this.back.player;
+    if (settings && this.back.config) this.back.config = { ...this.back.config, settings };
+  }
+
   private onMessage(data: string): void {
     // ⚠️ A FRAME IS UNTRUSTED INPUT, AND ON LAN IT COMES FROM ANOTHER PLAYER'S BROWSER
     // (`DataChannelTransport`), not from our own server. `decodeServerMsg` is a bare
@@ -543,7 +588,12 @@ export class LobbyClient {
       this.players = m.players;
       this.hostId = m.hostId;
       importVisuals.noteRoster(this.clientId, m.players, m.settings);
-      this.handlers.roster?.(m.players, m.hostId, m.settings, m.watchers);
+      this.noteOwnRow(m.players, m.settings, m.kick === true);
+      this.handlers.roster?.(m.players, m.hostId, m.settings, m.watchers, m.kick === true);
+    } else if (m.t === 'rejoined') {
+      // the lobby asks for its held seat (`comeBack`); one that is gone is joined for like any other
+      if (!m.ok) void this.sendJoin();
+      else if (Object.keys(this.unheard).length > 0) this.update(this.unheard);
     } else if (m.t === 'react') {
       this.handlers.react?.(m.from, m.k);
     } else if (m.t === 'matchStart') {
@@ -558,6 +608,7 @@ export class LobbyClient {
       this.handlers.strategyStart?.(m.deadline, m.yourRobotId, m.mode, m.intros, m.ranked !== false, m.competition);
     } else if (m.t === 'error') {
       this.stopStagedWatch();
+      if (m.code === 'kicked' || m.code === 'banned') this.back = null; // a reconnect must not walk back in
       this.handlers.error?.(m.message, m.code);
     } else if (m.t === 'dodgeVerdict') {
       this.handlers.dodgeVerdict?.(m.yours, m.others);

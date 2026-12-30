@@ -3780,7 +3780,7 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
         send({
           t: 'error',
           code: 'game_mismatch',
-          message: `That room is playing ${seasonFor(theirGame).name}, and you are set to ${seasonFor(ourGame).name}. Switch to ${seasonFor(theirGame).name} and try again.`,
+          message: `That room is playing ${seasonFor(theirGame).name}, and you are set to ${seasonFor(ourGame).name}. Switch to ${seasonFor(theirGame).name}, then join again.`,
         });
         return; // unreachable for a just-created room — its config IS the joiner's
       }
@@ -4362,6 +4362,7 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
         return;
       }
     }
+    const addressKey = visualSourceKey(`ip:${clientIp(req)}`);
     const spec = {
       id,
       send,
@@ -4373,7 +4374,8 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
       disconnectAt: 0,
       caps: coerceCaps(msg.caps),
       // a watcher only downloads visuals: its serve window is its address's
-      budgetKey: visualSourceKey(`ip:${clientIp(req)}`),
+      budgetKey: addressKey,
+      claimsAccount: typeof msg.authToken === 'string' && !!msg.authToken,
     };
     room = r; // route this socket's close → r.detach (drops the spectator)
     // HIDDEN OBSERVER: an admin may watch without moving the spectator count.
@@ -4384,6 +4386,7 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
     // start of the match; the count is corrected the moment it resolves.
     if (typeof msg.authToken === 'string' && msg.authToken) {
       const watcherId = id;
+      let verified = false;
       void verifyAuthToken(msg.authToken)
         .then((u) => {
           if (!u) return;
@@ -4391,9 +4394,13 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
           // address it attached with, and so does the get gate below. Only from a VERIFIED token.
           r.rekeyWatcher(watcherId, visualSourceKey(`u:${u.userId}`));
           if (room === r && id === watcherId) watcherUserId = u.userId;
+          verified = true;
           if (ADMIN_IDS.has(u.userId)) r.hideSpectator(watcherId);
         })
-        .catch(() => {});
+        .catch(() => {})
+        .then(() => {
+          if (!verified) r.rekeyWatcher(watcherId, addressKey); // a guest after all, bans included
+        });
     }
     spectating = true;
     spectatorTotal++;
@@ -4555,7 +4562,7 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
         }
         // hand over EVERY sender, not just `send` — see the note in `Room.reattach`
         // the returning build's caps replace the seat's (`Room.reattach`)
-        const res = r ? r.reattach(msg.clientId, send, sendRaw, backlog, msg.seatToken, false, coerceCaps(msg.caps)) : null;
+        const res = r ? r.reattach(msg.clientId, send, sendRaw, backlog, msg.seatToken, false, coerceCaps(msg.caps), msg.lobby === true) : null;
         const clientId = msg.clientId;
         const settle = (nc: number | null): void => {
           if (r && nc !== null) {
@@ -5007,7 +5014,8 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
     // grace — a phone that backgrounds the tab may send 1001 and come straight back.
     // An idle release (IDLE_CLOSE_CODE) is clean too: nobody was there, and holding the seat
     // for the grace only let the client's auto-reconnect take it straight back.
-    room?.detach(id, conn, code === 1000 || code === 1005 || idleReleased);
+    // Only a lost connection holds a LOBBY seat: a reload (1001) comes back as a fresh join.
+    room?.detach(id, conn, code === 1000 || code === 1005 || idleReleased, code !== 1001);
   });
 
   ws.on('error', () => {
