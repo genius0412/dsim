@@ -31622,7 +31622,7 @@ const dumperSetup = (): RobotSetup => {
   );
   check(
     'seat: both doors forward the frame’s token to the room',
-    /r\.reattach\(msg\.clientId, send, sendRaw, backlog, msg\.seatToken, false, coerceCaps\(msg\.caps\), msg\.lobby === true\)/.test(idx) &&
+    /r\.reattach\(msg\.clientId, send, sendRaw, backlog, msg\.seatToken, false, coerceCaps\(msg\.caps\), msg\.lobby === true, visualSourceKey\(`ip:\$\{clientNetwork\(req\)\}`\)\)/.test(idx) &&
       /abandonSlot\(msg\.clientId, msg\.seatToken\)/.test(idx),
   );
   check(
@@ -39565,7 +39565,7 @@ const IMP_REVIEW_HULLS: Record<string, ImportedRobot> = {
   check('visuals/caps: the capability is on both lists, and a client without it is not a participant',
     PROTO.CLIENT_CAPS.includes(IV.IMPORT_VISUALS_CAP) && PROTO.SERVER_CAPS.includes(IV.IMPORT_VISUALS_CAP) && IV.IMPORT_VISUALS_CAP === 'importVisuals'
       && IV.hasVisualsCap(PROTO.CLIENT_CAPS) && !IV.hasVisualsCap([]) && !IV.hasVisualsCap(undefined) && !IV.hasVisualsCap(['robotImport']));
-  check('visuals/caps: coerceCaps still keeps every cap this build advertises (16 is the ceiling)', PROTO.coerceCaps(PROTO.CLIENT_CAPS).length === PROTO.CLIENT_CAPS.length && PROTO.CLIENT_CAPS.length <= 16);
+  check('visuals/caps: ⚠️ the server reads every cap this build advertises, and no more than its own limit', PROTO.coerceCaps(PROTO.CLIENT_CAPS).length === PROTO.CLIENT_CAPS.length && PROTO.coerceCaps(Array(99).fill('x')).length === 32);
 
   // ---- a frame fits every transport it crosses ------------------------------------------------
   {
@@ -59958,9 +59958,10 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
     by([seat('me')], 'me', 0, 'me') && !by([seat('me')], 'me', 1, 'me') && !by([seat('me'), seat('b')], 'me', 0, 'me') &&
       !by([seat('me')], 'b', 0, 'me') && !by([], '', 0, ''));
   check('room links: a typed code, a Browse row and a link are looked for; an invite and a challenge are not',
-    (appSrc.match(/find: true \}/g) ?? []).length === 3 &&
+    (appSrc.match(/find: true \}/g) ?? []).length === 4 && // a link, twice: opened from outside, and from inside a room
       /setPendingAutoJoin\(\{ room: invite\.room, config, region: invite\.region \?\? undefined \}\)/.test(appSrc) &&
-      /const find = findRef\.current && !adopted && !lanActive\(\) && !group && !isRecord && !how\.inRoom && keptRef\.current\?\.code !== roomCode;/.test(lob));
+      /const find = findRef\.current && !adopted && !lanActive\(\) && !group && !how\.inRoom && keptRef\.current\?\.code !== roomCode;/.test(lob));
+  check('⚠️ room links: so is the code a duo-record partner types', /findRef\.current = true;\n    join\(c\);/.test(lob));
   check('room links: the “No room” card offers to make it, with its settings',
     /errorCode === 'no_room' \?[\s\S]{0,900}makeRoom\(code\);[\s\S]{0,80}Make a room with this code/.test(lob));
 
@@ -59970,7 +59971,7 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
       /settings: kept\s*\? kept\s*: shape\s*\? coerceRoomSettings\(/.test(lob) &&
       /keptRef\.current = \{ code: roomCode, settings: set \};/.test(lob) &&
       /creatingRef\.current = !isRecord && \(serverRooms2 \|\| !lanActive\(\)\);/.test(lob) &&
-      /madeByMyJoin\([^\n]*\n\s*lobby\.roomSettings\(\{ perAlliance: was\.perAlliance, teamSwitch: was\.teamSwitch \}\);/.test(lob));
+      /if \(set && was && joined && madeByMyJoin\([^\n]*\n\s*lobby\.roomSettings\(\{ perAlliance: was\.perAlliance, teamSwitch: was\.teamSwitch \}\);/.test(lob));
 
   // UI-3
   const screenSrc = readFileSync('src/ui/RoomScreen.tsx', 'utf8');
@@ -59995,6 +59996,11 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
   check('room links: the code goes in the fragment only, and every in-app way out (a match start, Leave) drops it',
     /`\$\{origin\}\/\$\{game\}\/lobby\$\{roomHash\(code, region\)\}`/.test(readFileSync('src/ui/roomLink.ts', 'utf8')) &&
       /setRoomAsk\(null\);\n    dropRoomAddress\(\);[\s\S]{0,700}pushRoute\(url\)/.test(appSrc));
+  check('⚠️ room links: signing in sends the auth server no room code, and the seat’s secret is kept out of what waits for the way back',
+    !/callbackURL: window\.location\.href/.test(readFileSync('src/ui/AuthPanel.tsx', 'utf8')) &&
+      /const mark = shown\?\.note && \{ \.\.\.shown\.note, seat: null, at: Date\.now\(\) \};/.test(readFileSync('src/ui/roomLink.ts', 'utf8')));
+  check('⚠️ room links: another room’s link opened in a room asks before anything is left',
+    /const here = link && backToRoomAddress\(\);\s*if \(link && here\) \{\s*setRoomSwitch\([^\n]*\n\s*return;/.test(appSrc));
 }
 
 /**
@@ -60058,6 +60064,7 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
     tx.isOpen = false;
     lob.update({ startIndex: 2 });
     lob.roomSettings({ teamSwitch: false });
+    for (let i = 0; i < 3; i++) lob.addBot('easy', 'red');
     tx.isOpen = true;
     tx.sent = [];
     tx.reopen();
@@ -60067,6 +60074,7 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
     tx.say({ t: 'rejoined', ok: true });
     tx.say({ t: 'roster', hostId: 'a', players: [{ ...me, clientId: 'a' }], settings: asked, kick: true });
     check('⚠️ room blip: what was changed while offline is sent: our own start, and the host’s settings', tx.last('update')?.patch.startIndex === 2 && tx.last('roomSettings')?.patch.teamSwitch === false);
+    check('⚠️ room blip: + Bot pressed while offline adds no bots later', !tx.last('addBot'));
     tx.sent = [];
     tx.say({ t: 'rejoined', ok: false });
     await tick();
@@ -60112,6 +60120,31 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
     check('⚠️ away: a driver who dropped is on everybody else’s roster as away', row?.away === true && row.ready === false);
     room.detach('h', undefined, true);
     room.abandonSlot('g', got.g.find((m) => m.t === 'welcome')!.seatToken);
+  }
+  {
+    // in a match, the tag goes when nobody is coming back to that robot any more
+    const { room, got, add } = rm();
+    add('h', 1); add('g', 2);
+    for (const id of ['g', 'h']) room.onMessage(id, { t: 'update', patch: { ready: true } });
+    room.onMessage('h', { t: 'start' });
+    room.detach('g', undefined, false, true);
+    const held = roster(got.h).away?.length;
+    const inside = room as unknown as { clients: Map<string, Client>; checkGrace(): void };
+    inside.clients.get('g')!.disconnectAt = Date.now() - 60_000;
+    inside.checkGrace();
+    check('⚠️ away: a driver whose seat was given up in a match is no longer reconnecting', held === 1 && roster(got.h).away?.length === 0, JSON.stringify([held, roster(got.h).away]));
+    room.detach('h', undefined, true);
+  }
+  {
+    // an activity's guests all reach the server from Discord's address
+    const { room, got, add } = rm();
+    room.group = 'activity';
+    add('h', 1); add('g', 2); add('g2', 2);
+    room.onMessage('h', { t: 'removeMember', id: 'g', ban: true });
+    check('⚠️ ban: a guest in a Discord activity cannot be banned, only kicked', roster(got.h).players.length === 3 && /kicked, but not banned/.test(got.h.at(-1)?.message));
+    room.onMessage('h', { t: 'removeMember', id: 'g' });
+    check('ban: ...and a kick puts out that one', roster(got.h).players.length === 2 && got.g.at(-1)?.code === 'kicked');
+    room.detach('g2', undefined, true); room.detach('h', undefined, true);
   }
   {
     const tx = new Tx();

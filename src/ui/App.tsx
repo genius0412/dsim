@@ -85,7 +85,7 @@ import { AccountVerify } from './AccountVerify';
 import { EMAIL_VERIFIED_EVENT } from './VerifyCodeForm';
 import { GameView } from './GameView';
 import { Lobby } from './Lobby';
-import { LobbyClient } from '../net/lobbyClient';
+import { LobbyClient, type SeatClaim } from '../net/lobbyClient';
 import { AppShell, type ShellNav } from './AppShell';
 import { HomeMenu } from './HomeMenu';
 import {
@@ -114,9 +114,9 @@ import { DEFAULT_BOARD_QUERY, boardQueryString, canonicalBoardQuery, parseBoardQ
 import { rememberBoard, rememberedBoard } from './boardMemory';
 import { crumbsFor } from './crumbs';
 import { arrive, pushRoute, replaceRoute } from './pageScroll';
-import { addressMark, addressRoom, dropRoomAddress } from './roomLink';
+import { addressMark, addressRoom, backToRoomAddress, dropRoomAddress, roomAfterSignIn } from './roomLink';
 import type { AddressRoom } from './roomLinkRules';
-import { RoomLinkAsk } from './RoomLinkAsk';
+import { RoomLinkAsk, RoomSwitchAsk } from './RoomLinkAsk';
 import { RecordRun } from './RecordRun';
 import { Matchmaking } from './Matchmaking';
 import { QueueBar, useParkedQueue } from './QueueBar';
@@ -678,10 +678,14 @@ export function App() {
     if (!r) return null;
     const mark = loadActiveGame() ? null : addressMark(r.code);
     if (!mark) return { ask: r };
-    const { settings: set, watch, name } = mark;
-    return { back: { room: r.code, region: r.region, config: { kind: 'versus', game } as RoomConfig, settings: set, watch }, name };
+    const { settings: set, watch, name, seat } = mark;
+    return { back: { room: r.code, region: r.region, config: { kind: 'versus', game } as RoomConfig, settings: set, watch, seat }, name };
   };
-  const [addressed] = useState(() => (isWebHistory && startScreen === 'lobby' && !inDiscordActivity() ? roomFromAddress(settings.game) : null));
+  const [addressed] = useState(() => {
+    if (!isWebHistory || startScreen !== 'lobby' || inDiscordActivity()) return null;
+    roomAfterSignIn();
+    return roomFromAddress(settings.game);
+  });
   const [route, setRoute] = useState<RouteArgs>(start);
   const [session, setSession] = useState<NetSession | null>(null);
   // read by the match-found takeover, which must fire on `found` alone — depending on
@@ -796,6 +800,12 @@ export function App() {
     const onPop = (): void => {
       const cur = settingsRef.current;
       const s = parsePath(window.location.pathname, cur.game);
+      const link = s.screen === 'lobby' && !inDiscordActivity() ? addressRoom() : null;
+      const here = link && backToRoomAddress();
+      if (link && here) {
+        setRoomSwitch({ ...link, game: s.game, from: here.code, name: here.name });
+        return;
+      }
       if (s.game !== cur.game) {
         const ns = enterGame(cur, s.game);
         setSettings(ns);
@@ -869,6 +879,7 @@ export function App() {
     const again = pathFor(next, a, game) === pathFor(screen, route, settings.game);
     setScreen(next);
     setRoute(a);
+    setRoomSwitch(null);
     setRoomAsk(null);
     dropRoomAddress(); // left, or the match is starting: every way out but the browser's own Back is here
     if (next !== 'replay') {
@@ -962,10 +973,14 @@ export function App() {
   const [newRobot, setNewRobot] = useState(false);
   const [setupTab, setSetupTab] = useState<SetupTab | null>(null);
   const [pendingAutoJoin, setPendingAutoJoin] = useState<
-    { room: string; config: RoomConfig; region?: string; typed?: boolean; /** join as a watcher */ watch?: boolean; /** say so when nobody has it open */ find?: boolean; settings?: RoomSettings } | null
+    { room: string; config: RoomConfig; region?: string; typed?: boolean; /** join as a watcher */ watch?: boolean; /** say so when nobody has it open */ find?: boolean; settings?: RoomSettings; seat?: SeatClaim | null } | null
   >(addressed?.back ?? null);
   /** a room link somebody sent, waiting for the player to say yes (`RoomLinkAsk`) */
   const [roomAsk, setRoomAsk] = useState<AddressRoom | null>(addressed?.ask ?? null);
+  /** ...or one opened while in a room, which stays open under the question (`RoomSwitchAsk`) */
+  const [roomSwitch, setRoomSwitch] = useState<(AddressRoom & { game: GameId; from: string; name?: string }) | null>(null);
+  /** a new Lobby for the room switched to: nothing of the one that was left carries over */
+  const [lobbyVisit, setLobbyVisit] = useState(0);
 
   // DISCORD ACTIVITY: the home page offers a "Join Discord Lobby" button (with the
   // activity participants' avatars via the Embedded App SDK) that opens a LOBBY
@@ -2931,6 +2946,27 @@ export function App() {
       {/* THE POPUPS OVER PLAY (`POPUPS`). A state that was always full-screen (a joined room, the
           strategy window) does not call `popupShell`, and fills the host instead: the same component,
           so no socket is dropped on the way in, and `shell.css` hides the shell under it from Tab. */}
+      {roomSwitch && (
+        <RoomSwitchAsk
+          code={roomSwitch.code}
+          from={roomSwitch.from}
+          name={(signedIn ? handle : roomSwitch.name) || shown.spec.teamName || 'Player'}
+          onStay={() => setRoomSwitch(null)}
+          onLeave={() => {
+            const { code, region, game, name } = roomSwitch;
+            setRoomSwitch(null);
+            guardStart(() => {
+              selectGame(game);
+              navigate('lobby');
+              setResumedRoom(null);
+              setRoomCreate(null);
+              setPendingAutoJoin({ room: code, config: { kind: 'versus', game }, region, find: true });
+              setPendingLanName(name || null);
+              setLobbyVisit((n) => n + 1);
+            });
+          }}
+        />
+      )}
       {popup && (
         <div className={phoneRanked ? 'ph-ranked-host' : 'overlay ds-popup-host'}>
           {screen === 'lobby' &&
@@ -2952,6 +2988,7 @@ export function App() {
             )}
           {screen === 'lobby' && !roomAsk && (
             <Lobby
+              key={lobbyVisit}
               settings={shown}
               onSettingsChange={update}
               shell={popupShell}
@@ -2990,6 +3027,7 @@ export function App() {
               autoJoinWatch={pendingAutoJoin?.config.kind === 'versus' ? pendingAutoJoin.watch : undefined}
               autoJoinFind={pendingAutoJoin?.find}
               autoJoinSettings={pendingAutoJoin?.settings}
+              autoJoinSeat={pendingAutoJoin?.seat}
               /* a typed code that is a duo-record room: the partner's way in from Browse rooms */
               onRecordCode={(room, region) => {
                 setPendingAutoJoin({ room, config: { kind: 'record', record: 'duo', game: settings.game }, region });

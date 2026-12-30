@@ -445,6 +445,7 @@ interface BotRow {
 const REMOVED_MAX = 64;
 const BAN_COVERS_HOST =
   'You are both signed out on the same network, so this ban would cover you too. Kick them, or sign in first.';
+const BAN_DISCORD_GUEST = 'A guest in a Discord activity can be kicked, but not banned.';
 /** plain sentences, so a client from before the codes shows something it can stand behind */
 const removedFrame = (why: 'kicked' | 'banned'): ServerMsg => ({
   t: 'error',
@@ -1010,10 +1011,14 @@ export class Room {
     if (!this.mayKick()) return this.hostControlRefusal();
     const c = typeof memberId === 'string' ? this.clients.get(memberId) : undefined;
     if (!c || c.id === this.hostId) return null; // gone already, a bot, or the host
+    // Discord's proxy hides who is behind it, so every guest of an activity can have one address
+    if (ban && this.group !== '' && !c.userId) return BAN_DISCORD_GUEST;
     if (ban && c.budgetKey !== undefined) {
       // a signed-out host on the same network would be shut out of their own room by a reconnect
       if (this.clients.get(this.hostId)?.budgetKey === c.budgetKey) return BAN_COVERS_HOST;
       this.banned.add(c.budgetKey);
+      for (const x of this.clients.values()) if (x !== c) this.spare(x);
+      for (const x of [c, ...this.spectators.values()]) this.spared.delete(x.id);
     }
     const why = ban ? 'banned' : 'kicked';
     this.removed.set(c.id, why);
@@ -1031,9 +1036,16 @@ export class Room {
   private readonly removed = new Map<string, 'kicked' | 'banned'>();
   /** `Client.budgetKey` of everybody banned until the room closes */
   private readonly banned = new Set<number>();
+  /** who already had a seat when a ban covered their network, by id, with that network's key: they stay, and
+   *  may go between a seat and watching. A new connection has a new id, so it is asked like any other */
+  private readonly spared = new Map<string, number>();
+
+  private spare(c: Client): void {
+    if (c.budgetKey !== undefined && this.banned.has(c.budgetKey)) this.spared.set(c.id, c.budgetKey);
+  }
 
   private isBanned(c: Client): boolean {
-    return c.budgetKey !== undefined && this.banned.has(c.budgetKey);
+    return c.budgetKey !== undefined && this.banned.has(c.budgetKey) && this.spared.get(c.id) !== c.budgetKey;
   }
 
   /** a watcher a ban covers is told and put out */
@@ -2364,6 +2376,8 @@ export class Room {
   /** run `checkGrace` once the grace has lapsed, for a room whose loop is not running */
   private armGraceReap(): void {
     if (this.graceReap) clearTimeout(this.graceReap);
+    // for whoever has been gone LONGEST: a later drop must not give them the grace all over again
+    const since = Math.min(...[...this.clients.values()].filter((c) => !c.connected).map((c) => c.disconnectAt), Date.now());
     this.graceReap = setTimeout(() => {
       this.graceReap = null;
       // a rematch restarted the loop meanwhile: it owns the check again
@@ -2373,7 +2387,7 @@ export class Room {
       if (this.clients.size > 0 && ![...this.clients.values()].every((x) => x.connected)) {
         this.armGraceReap();
       }
-    }, RECONNECT_GRACE_MS + 1000);
+    }, Math.max(0, since + RECONNECT_GRACE_MS - Date.now()) + 1000);
     if (this.graceReap.unref) this.graceReap.unref();
   }
 
@@ -2394,6 +2408,8 @@ export class Room {
     trusted = false,
     caps?: string[],
     lobby = false,
+    /** `Client.budgetKey` of the network this socket is on, which a GUEST's becomes: they may have changed it */
+    guestKey?: number,
   ): number | null {
     const c = this.clients.get(id);
     if (!c) {
@@ -2452,8 +2468,13 @@ export class Room {
     if (c.connected) {
       c.send({
         t: 'error',
-        message: 'This match is open in another tab now.',
+        code: 'other_tab',
+        message: `This ${this.world ? 'match' : 'room'} is open in another tab now.`,
       });
+    }
+    if (guestKey !== undefined && !c.userId) {
+      c.budgetKey = guestKey;
+      this.spare(c); // a seat is never taken away by the network it comes back on
     }
     c.send = send;
     /**
@@ -2574,8 +2595,10 @@ export class Room {
     }
     if (!anyDown) return;
     const now = Date.now();
+    let freed = false;
     for (const c of [...this.clients.values()]) {
       if (c.connected || now - c.disconnectAt <= RECONNECT_GRACE_MS) continue;
+      freed = true;
       const rid = this.robotOf.get(c.id);
       if (rid !== undefined && !this.dropped.has(rid)) {
         this.dropped.add(rid);
@@ -2603,7 +2626,7 @@ export class Room {
     if (this.clients.size === 0) {
       this.stop();
       this.emptied();
-    } else if (this.world === null) this.broadcastRoster(); // a lobby's held seat is open again
+    } else if (freed) this.broadcastRoster(); // a lobby's seat is open again; in a match nobody is coming back to that robot
   }
 
   /**

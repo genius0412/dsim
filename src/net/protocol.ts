@@ -626,7 +626,7 @@ export const ROOMS3_CAP = 'rooms3';
 /**
  * CLIENT capability: after a dropped connection this build takes its LOBBY seat back with `rejoin`,
  * so a room may hold the seat for it (`Room.detach`). An older build sends a fresh `join`, which a
- * held seat would only be in the way of. ⚠️ `coerceCaps` keeps 16 entries and this is the 16th.
+ * held seat would only be in the way of.
  */
 export const LOBBY_HOLD_CAP = 'lobbyHold';
 export const CLIENT_CAPS: string[] = ['strategy', 'autoOnly', 'startpose', 'game', 'standing', 'recycle', 'bb3d', 'ready3d', 'viewready', 'seat', ROBOT_IMPORT_CAP, IMPORT_VISUALS_CAP, ROOMS3_CAP, 'autoHandover', SANDBOX_CAP, LOBBY_HOLD_CAP];
@@ -771,11 +771,11 @@ export function reportsViewReady(caps: readonly string[] | undefined): boolean {
  * is not a validation: it admits `[{…}, 5, null]`, which is then STORED on the client record
  * and compared by every feature gate, and it admits an array of any LENGTH — a free per-socket
  * allocation on a frame that arrives before anything is authenticated. Strings only, and the
- * first 16 of them; `CLIENT_CAPS` has six, so the cap is slack rather than a limit anyone can
- * reach honestly.
+ * first 32 of them. ⚠️ `CLIENT_CAPS` has 16, which was the old limit: a longer list than the server
+ * reads loses its last entries without a word, so `npm test` fails first ("visuals/caps:").
  */
 export function coerceCaps(x: unknown): string[] {
-  return Array.isArray(x) ? x.filter((c): c is string => typeof c === 'string').slice(0, 16) : [];
+  return Array.isArray(x) ? x.filter((c): c is string => typeof c === 'string').slice(0, 32) : [];
 }
 
 /**
@@ -1308,6 +1308,8 @@ export type ErrorCode =
   | 'kicked'
   /** ...and they may not until the room closes. Also the answer to a banned player's next join */
   | 'banned'
+  /** this seat was taken back by another tab of the same browser; this socket no longer speaks for it */
+  | 'other_tab'
   /** this machine is at its room cap — the same code can be joined elsewhere, so the
    *  client should offer a different region rather than just reporting a failure */
   | 'region_full'

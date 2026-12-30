@@ -10,6 +10,7 @@ import { TermsAgreement } from './TermsGate';
 import { UsernameInput, useUsernameCheck, usernameHintClass } from './UsernameField';
 import { CloseGlyph } from './CloseGlyph';
 import { useDialog } from './useDialog';
+import { pageForSignIn } from './roomLink';
 import { useIsPhone } from './device';
 import { inDiscordActivity } from '../net/discordActivity';
 import { VerifyCodeForm } from './VerifyCodeForm';
@@ -229,7 +230,7 @@ export function AuthPanel({ onClose }: { onClose: () => void }) {
       return;
     }
     try {
-      await client.signIn.social({ provider: 'google', callbackURL: window.location.href });
+      await client.signIn.social({ provider: 'google', callbackURL: pageForSignIn() });
     } catch (err) {
       // same reason as `submit` — the raw SDK message is not this app's voice
       setError(describeAuthError(err, 'Couldn’t start Google sign-in. Try again in a moment.'));
@@ -262,7 +263,7 @@ export function AuthPanel({ onClose }: { onClose: () => void }) {
         setError('Google sign-in didn’t finish. Try again.');
         return;
       }
-      const back = new URL(window.location.href);
+      const back = new URL(pageForSignIn());
       back.searchParams.set('neon_auth_session_verifier', got.verifier);
       window.location.href = back.toString();
     } catch (err) {

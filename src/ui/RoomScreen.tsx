@@ -28,6 +28,8 @@ export interface RoomBots {
   /** the tier "+ Bot" seats */
   tier: string;
   onTier: (t: string) => void;
+  /** the connection is down: nobody would see the bot arrive, so adding one waits */
+  waiting?: boolean;
   /** seat a bot on `a`, at `tier` (else the panel's tier) */
   onAdd: (a: Alliance, tier?: string) => void;
   onRemove: (id: string) => void;
@@ -108,6 +110,8 @@ export interface RoomScreenProps {
   onMove: (id: string, a: Alliance) => void;
   /** the host may kick and ban here (`roster.kick`); absent otherwise */
   onKick?: (id: string, ban: boolean) => void;
+  /** a Discord activity: its guests all come from Discord's address, so one can be kicked and not banned */
+  guestBan?: boolean;
   bots: RoomBots | null;
   host: RoomHostPanel | null;
   /**
@@ -232,7 +236,7 @@ export function RoomScreen(props: RoomScreenProps) {
             </button>
           )}
           {props.bots && (
-            <button type="button" className="ds-btn small" onClick={() => props.bots?.onAdd(a)}>
+            <button type="button" className="ds-btn small" disabled={props.bots.waiting} onClick={() => props.bots?.onAdd(a)}>
               + Bot
             </button>
           )}
@@ -316,9 +320,11 @@ export function RoomScreen(props: RoomScreenProps) {
               <button type="button" className="ds-btn small" aria-label={`Kick ${p.name}`} onClick={() => props.onKick?.(p.clientId, false)}>
                 Kick
               </button>
-              <button type="button" className="ds-btn small" aria-label={`Ban ${p.name}`} onClick={() => setBanning(p)}>
-                Ban
-              </button>
+              {(p.account || props.guestBan !== false) && (
+                <button type="button" className="ds-btn small" aria-label={`Ban ${p.name}`} onClick={() => setBanning(p)}>
+                  Ban
+                </button>
+              )}
             </>
           )}
           {/* with a drawer of its own, a bot's difficulty is in there: the card's one row holds three buttons */}
@@ -333,6 +339,7 @@ export function RoomScreen(props: RoomScreenProps) {
                 className="ds-select rm-tier"
                 aria-label={`${p.name}: difficulty`}
                 value={p.bot}
+                disabled={props.bots.waiting}
                 onChange={(e) => {
                   // a bot's tier is fixed when it is seated, so a new one takes its seat
                   props.bots?.onRemove(p.clientId);
@@ -526,7 +533,7 @@ export function BanDialog({ player, onBan, onClose }: { player: LobbyPlayer; onB
           <p id="rm-ban-body">
             {player.account
               ? 'They leave now, and their account cannot join or watch until this room closes.'
-              : 'They are not signed in, so this bans their network. Everyone signed out on that network is kept out until this room closes. Anyone already in a seat stays.'}
+              : 'They are not signed in, so this bans their network. Everyone signed out on that network is kept out until this room closes, and anyone watching from it leaves. Anyone already in a seat stays.'}
           </p>
         </div>
         <div className="ds-dialog-actions">

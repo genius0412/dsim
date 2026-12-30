@@ -365,7 +365,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-form` | src/ui/phone-start.css:152 | 58 |
+| `.ds-form` | src/ui/phone-start.css:152 | 59 |
 | `.ds-form-alt` | src/ui/shell.css:4863 | 2 |
 | `.ds-form-aside` | src/ui/shell.css:4926 | 1 |
 | `.ds-form-err` | src/ui/shell.css:4848 | 20 |
@@ -547,9 +547,9 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-modal` | src/ui/shell.css:4780 | 38 |
-| `.ds-modal-backdrop` | src/ui/phone-social.css:427 | 20 |
-| `.ds-modal-h` | src/ui/shell.css:4798 | 8 |
+| `.ds-modal` | src/ui/shell.css:4780 | 41 |
+| `.ds-modal-backdrop` | src/ui/phone-social.css:427 | 21 |
+| `.ds-modal-h` | src/ui/shell.css:4798 | 9 |
 
 ## `ds-more` — 3
 
@@ -645,8 +645,8 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-dialog-actions` | src/ui/phone-lobby.css:810 | 15 |
-| `.ds-dialog-title` | src/ui/phone-lobby.css:785 | 16 |
+| `.ds-dialog-actions` | src/ui/phone-lobby.css:810 | 16 |
+| `.ds-dialog-title` | src/ui/phone-lobby.css:785 | 17 |
 
 ## `ds-field` — 2
 
@@ -846,7 +846,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-btn` | src/ui/importer.css:468 | 546 |
+| `.ds-btn` | src/ui/importer.css:468 | 548 |
 
 ## `ds-checkline` — 1
 
@@ -858,7 +858,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-chip` | src/ui/room.css:202 | 28 |
+| `.ds-chip` | src/ui/room.css:203 | 28 |
 
 ## `ds-clickable` — 1
 

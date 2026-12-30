@@ -1510,6 +1510,173 @@ async function kicks(s: Server, token: (id: string) => Promise<string>): Promise
   for (const k of [A, A2, B, bw, bg, gw, side, w2, w3, signed, twin, late, dh, dg, mh]) k.close();
 }
 
+/** the browser's own lobby client, which reads `import.meta.env`, so a bundler has to build it */
+async function realLobbyClient(): Promise<typeof import('../src/net/lobbyClient').LobbyClient> {
+  const { build } = await import('esbuild');
+  const { mkdtempSync, rmSync } = await import('node:fs');
+  const dir = mkdtempSync(`${(await import('node:os')).tmpdir()}/dsim-lobby-`);
+  await build({ entryPoints: ['src/net/lobbyClient.ts'], bundle: true, platform: 'node', format: 'esm', outfile: `${dir}/c.mjs`, define: { 'import.meta.env': '{}' }, loader: { '.wasm': 'binary' }, logLevel: 'silent' });
+  const { LobbyClient } = (await import(`file://${dir}/c.mjs`)) as typeof import('../src/net/lobbyClient');
+  rmSync(dir, { recursive: true, force: true });
+  return LobbyClient;
+}
+
+/** a browser tab: a `Transport` over a real socket, whose connection can be lost and dialled again */
+class Tab {
+  private ws!: WebSocket;
+  private msg: (d: string) => void = () => {};
+  private reopen: () => void = () => {};
+  readonly log: ServerMsg[] = [];
+  constructor(private readonly s: Server, private readonly from: string) {}
+  dial(): Promise<void> {
+    this.ws = new WebSocket(this.s.url, { headers: { 'x-forwarded-for': this.from } });
+    this.ws.on('message', (d) => { this.log.push(JSON.parse(String(d)) as ServerMsg); this.msg(String(d)); });
+    return new Promise((r, no) => { this.ws.on('open', () => r()); this.ws.on('error', no); });
+  }
+  get isOpen(): boolean { return this.ws.readyState === WebSocket.OPEN; }
+  send(d: string): void { if (this.isOpen) this.ws.send(d); }
+  onMessage(cb: (d: string) => void): void { this.msg = cb; }
+  onOpen(cb: () => void): void { cb(); }
+  onReopen(cb: () => void): void { this.reopen = cb; }
+  onDown(): void {}
+  onFail(): void {}
+  close(): void { this.ws.close(1000); }
+  drop(): void { this.ws.terminate(); }
+  async redial(): Promise<void> { await this.dial(); this.reopen(); }
+  names(): string { const r = this.log.filter((m) => m.t === 'roster').at(-1); return r?.t === 'roster' ? r.players.map((p) => p.name + (p.away ? '?' : '')).join() : ''; }
+  host(): string { const r = this.log.filter((m) => m.t === 'roster').at(-1); return r?.t === 'roster' ? r.hostId : ''; }
+  code(): string { const e = this.log.filter((m) => m.t === 'error').at(-1); return e?.t === 'error' ? (e.code ?? e.message) : ''; }
+}
+
+/**
+ * COMING BACK TO A LOBBY SEAT, AND WHO A BAN REACHES WHEN NETWORKS CHANGE (docs/area/netcode.md), with the
+ * browser's lobby client on real sockets.
+ */
+async function comebacks(s: Server, LobbyClient: Awaited<ReturnType<typeof realLobbyClient>>): Promise<void> {
+  const L = (name: string): string => `B[${s.label}]: comeback: ${name}`;
+  const cfg = (n: number): RoomConfig => ({ kind: 'versus', game: 'decode', settings: { preset: n === 1 ? 'casual-1v1' : 'casual-2v2', perAlliance: { red: n, blue: n }, teamSwitch: true, listed: false } });
+  type Client = InstanceType<typeof LobbyClient>;
+  const all: Tab[] = [];
+  /** open a tab from `from` and go into `room`, asking for `seat` first when it has one */
+  const enter = async (room: string, name: string, from: string, n = 2, seat?: Client['heldSeat']): Promise<{ tab: Tab; lob: Client }> => {
+    const tab = new Tab(s, from);
+    all.push(tab);
+    await tab.dial();
+    const lob = new LobbyClient(tab as never);
+    lob.join(room, makePlayer(name, 'red', 0), cfg(n), undefined, true, false, seat);
+    await until(() => tab.names() !== '' || tab.code() !== '', 5000);
+    return { tab, lob };
+  };
+
+  // ---- a reload after a lost connection ----
+  for (const n of [1, 2]) {
+    const room = newCode();
+    const H = await enter(room, 'Host', '10.5.0.1', n);
+    const G = await enter(room, 'Gina', '10.5.0.2', n);
+    const id = H.lob.clientId;
+    const seat = H.lob.heldSeat;
+    H.tab.drop();
+    await until(() => G.tab.names() === 'Host?,Gina', 5000);
+    const again = await enter(room, 'Host', '10.5.0.1', n, seat);
+    await until(() => G.tab.names() === 'Host,Gina', 3000);
+    check(L(`⚠️ ${n}v${n}: a reload after a lost connection is back in its own seat, crown included`),
+      again.tab.code() === '' && again.lob.clientId === id && G.tab.names() === 'Host,Gina' && G.tab.host() === id, `${again.tab.code()} ${G.tab.names()}`);
+
+    // ---- a duplicated tab ----
+    const twin = await enter(room, 'Host', '10.5.0.1', n, again.lob.heldSeat);
+    await until(() => again.tab.code() !== '', 3000);
+    check(L(`⚠️ ${n}v${n}: a duplicated tab takes no second seat, and the first tab is told`),
+      twin.lob.clientId === id && G.tab.names() === 'Host,Gina' && again.tab.code() === 'other_tab', `${G.tab.names()} ${again.tab.code()}`);
+    again.tab.drop();
+    await again.tab.redial();
+    await sleep(400);
+    check(L(`⚠️ ${n}v${n}: ...and does not take it back by itself`), twin.tab.code() === '' && G.tab.names() === 'Host,Gina');
+    twin.tab.close();
+    await until(() => G.tab.names() === 'Gina', 3000);
+    const gone = await enter(room, 'Host', '10.5.0.1', n, seat);
+    check(L(`${n}v${n}: a seat that was given up is joined for like any other`), gone.lob.clientId !== '' && gone.lob.clientId !== id && G.tab.host() === G.lob.clientId);
+  }
+
+  // ---- a guest, and a host, who changed network ----
+  {
+    const room = newCode();
+    const H = await enter(room, 'Host', '10.6.0.1');
+    const G = await enter(room, 'Gina', '10.6.0.2');
+    H.tab.drop();
+    G.tab.drop();
+    const G2 = await enter(room, 'Gina', '10.6.0.3', 2, G.lob.heldSeat);
+    const H2 = await enter(room, 'Host', '10.6.0.4', 2, H.lob.heldSeat);
+    const T = await enter(room, 'Twin', '10.6.0.4');
+    H2.lob.removeMember(T.lob.clientId, true);
+    await until(() => H2.tab.code() !== '', 3000);
+    check(L('⚠️ a host who changed network cannot ban the one they are on now'), /cover you too/.test(H2.tab.code()) && T.tab.code() === '', H2.tab.code());
+    H2.lob.removeMember(G2.lob.clientId, true);
+    await until(() => G2.tab.code() !== '', 3000);
+    const sameNow = await enter(room, 'Again', '10.6.0.3');
+    const before = await enter(room, 'Neighbour', '10.6.0.2');
+    check(L('⚠️ a guest who changed network is banned on the new one, and the old one is not'), sameNow.tab.code() === 'banned' && before.tab.code() === '', `${sameNow.tab.code()} ${before.tab.code()}`);
+  }
+
+  // ---- one network, many addresses ----
+  {
+    const room = newCode();
+    const H = await enter(room, 'Host', '10.7.0.1', 3);
+    const ban = async (from: string): Promise<void> => {
+      const g = await enter(room, 'Guest', from, 3);
+      H.lob.removeMember(g.lob.clientId, true);
+      await until(() => g.tab.code() === 'banned', 3000);
+    };
+    await ban('2001:db8:1:2::5');
+    const sixes = [await enter(room, 'A', '2001:0DB8:1:2:aaaa:bbbb:cccc:1', 3), await enter(room, 'B', '2001:db8:1:3::5', 3)].map((x) => x.tab.code());
+    check(L('⚠️ an IPv6 ban covers the network, not one address of it, and not the next network'), sixes.join() === 'banned,', sixes.join());
+    await ban('::ffff:10.7.0.9');
+    const fours = [await enter(room, 'C', '10.7.0.9', 3), await enter(room, 'D', '10.7.0.8', 3)].map((x) => x.tab.code());
+    check(L('⚠️ an IPv4 address written as IPv6 is that IPv4 address'), fours.join() === 'banned,', fours.join());
+  }
+
+  // ---- seated on a network that was then banned ----
+  {
+    const room = newCode();
+    const H = await enter(room, 'Host', '10.8.0.1');
+    const stay = await enter(room, 'Stay', '10.8.0.2');
+    const bad = await enter(room, 'Bad', '10.8.0.2');
+    H.lob.removeMember(bad.lob.clientId, true);
+    await until(() => bad.tab.code() === 'banned', 3000);
+    const mark = stay.tab.log.length;
+    const said = (t: Tab, from: number): string => t.log.slice(from).map((m) => (m.t === 'error' ? (m.code ?? m.message) : m.t === 'welcome' ? 'in' : '')).filter(Boolean).join();
+    stay.lob.seat('watch', room, makePlayer('Stay', 'red', 0), cfg(2));
+    await until(() => said(stay.tab, mark) !== '', 3000);
+    const watching = said(stay.tab, mark);
+    stay.lob.seat('blue', room, makePlayer('Stay', 'blue', 0), cfg(2));
+    await until(() => said(stay.tab, mark) !== watching, 3000);
+    check(L('⚠️ somebody already in a seat stays, watching and back again too'), said(stay.tab, mark) === 'in,in', said(stay.tab, mark));
+    const from = bad.tab.log.length;
+    bad.lob.seat('watch', room, makePlayer('Bad', 'red', 0), cfg(2));
+    await until(() => said(bad.tab, from) !== '', 3000);
+    check(L('⚠️ ...and the one who was banned may not watch from the same connection'), said(bad.tab, from) === 'banned', said(bad.tab, from));
+  }
+
+  // ---- a held seat runs out on its own clock ----
+  {
+    const room = newCode();
+    const H = await enter(room, 'Host', '10.9.0.1');
+    const G = await enter(room, 'Gina', '10.9.0.2');
+    const W = await enter(room, 'Watch', '10.9.0.3');
+    H.tab.drop();
+    const t0 = Date.now();
+    // somebody else blinks twice while the host is away
+    for (const at of [15_000, 35_000]) {
+      await sleep(t0 + at - Date.now());
+      G.tab.drop();
+      await sleep(500);
+      await G.tab.redial();
+    }
+    await until(() => W.tab.host() !== H.lob.clientId, t0 + 52_000 - Date.now());
+    check(L('⚠️ an absent host’s seat and crown run out on time, whoever else drops meanwhile'), W.tab.host() === G.lob.clientId && W.tab.names() === 'Gina,Watch', `${W.tab.names()} after ${Date.now() - t0} ms`);
+  }
+  for (const t of all) t.drop();
+}
+
 async function partB(): Promise<void> {
   console.log('\n== B. the real server, in-process and on two workers ==');
   const base = 18_700 + Math.floor(Math.random() * 500);
@@ -1526,7 +1693,9 @@ async function partB(): Promise<void> {
       await spread(servers[1]);
       await closedGate(servers[2]);
     }
-    for (const s of servers.slice(0, 2)) await kicks(s, accounts.token); // last: it leaves held seats behind
+    for (const s of servers.slice(0, 2)) await kicks(s, accounts.token); // last: these leave held seats behind
+    const Client = await realLobbyClient();
+    await Promise.all(servers.slice(0, 2).map((s) => comebacks(s, Client)));
     for (const s of servers) {
       const errors = s.log.join('').split('\n').filter((l) => /error|exception|failed/i.test(l) && !/deprecated/i.test(l) && !/verify FAILED: Invalid Compact JWS/.test(l) /* `kicks` sends one */);
       check(`B[${s.label}]: the server logged no errors`, errors.length === 0, errors.slice(0, 3).join(' | '));

@@ -20,7 +20,7 @@ import { isSandboxSpec, SANDBOX_REFUSED_RANKED } from '../src/net/sandbox';
 import { ROBOT_REFUSED_CODE, stripUnranked } from '../src/net/unranked';
 import { VisualGetGate, visualSourceKey } from './importVisuals';
 import { VISUAL_GETS_PER_SOURCE_MIN, VISUAL_ID_RX, VISUAL_REFUSAL_COPY, isVisualKind } from '../src/net/importVisuals';
-import { clientIp } from './analytics';
+import { clientIp, clientNetwork } from './analytics';
 import { coerceCaps, coerceRoomSettings, decodeClientMsg, encodeMsg, BB3D_REFUSAL, CUSTOM_ROOM_WATCHERS, DEFAULT_ROOM_CONFIG, physicsAllowed, runLengthAllowed, RATED_FORMATS, SERVER_CAPS, type ClientMsg, type LiveRoom, type LobbyPlayer, type RoomConfig, type ServerMsg, type SiteStatus } from '../src/net/protocol';
 import { coerceName, sanitizePlayer } from '../src/net/sanitize';
 import type { RobotSpec } from '../src/types';
@@ -4235,7 +4235,7 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
       // release channel: alpha rooms are segregated + never persisted (in-dev)
       channel: typeof msg.channel === 'string' ? msg.channel : undefined,
       // who pays for this seat's imported-robot visuals: its account, else its address, hashed
-      budgetKey: visualSourceKey(user ? `u:${user.userId}` : `ip:${clientIp(req)}`),
+      budgetKey: visualSourceKey(user ? `u:${user.userId}` : `ip:${clientNetwork(req)}`),
       // `'rooms3'`: a fresh join lands where the open seats are (`Room.add`)
       ...(msg.anySide === true ? { anySide: true } : {}),
     };
@@ -4367,7 +4367,7 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
         return;
       }
     }
-    const addressKey = visualSourceKey(`ip:${clientIp(req)}`);
+    const addressKey = visualSourceKey(`ip:${clientNetwork(req)}`);
     const spec = {
       id,
       send,
@@ -4567,7 +4567,7 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
         }
         // hand over EVERY sender, not just `send` — see the note in `Room.reattach`
         // the returning build's caps replace the seat's (`Room.reattach`)
-        const res = r ? r.reattach(msg.clientId, send, sendRaw, backlog, msg.seatToken, false, coerceCaps(msg.caps), msg.lobby === true) : null;
+        const res = r ? r.reattach(msg.clientId, send, sendRaw, backlog, msg.seatToken, false, coerceCaps(msg.caps), msg.lobby === true, visualSourceKey(`ip:${clientNetwork(req)}`)) : null;
         const clientId = msg.clientId;
         const settle = (nc: number | null): void => {
           if (r && nc !== null) {
