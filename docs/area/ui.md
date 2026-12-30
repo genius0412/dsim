@@ -1386,8 +1386,8 @@ next step **REBUILDS** the world and stages that one, exactly as `startMatch`/`r
   `GameController.refreshHudInsets` measures it so the 3D camera reframes the field above it, and
   `.game-root.view-3d [data-hud-band]` is what gives it the fixed dark scrim a lit 3D background
   needs. The 2D camera does not reframe, so there the card stands BESIDE the field wherever a mouse
-  window has the room (8:5 or wider, 576px tall), and only a smaller window keeps it at the bottom, over
-  the robot's own end. Its CSS is `src/ui/tutorial.css`, imported last from `main.tsx`
+  window has the room (8:5 or wider from 576px tall, 3:2 from 700px, 7:5 from 880px), and only a smaller or
+  squarer window keeps it at the bottom, over the robot's own end. Its CSS is `src/ui/tutorial.css`, imported last from `main.tsx`
   as its own file so its additive rules merge without conflicts.
 - **Surfaces**: the first-run card on the Modes page (hidden once THIS game's flag is set), and a
   permanent "{Season} tutorial" row with a Start button in Controls ▸ All games (`activeGame`), running the
