@@ -115,7 +115,7 @@ export function bbAwardFoul(
   rule: string,
   by?: RobotState,
 ): void {
-  const who = by && cardSubject(by.spec, by.id);
+  const who = by && simPatchAtLeast(world, 30) ? cardSubject(by.spec, by.id) : undefined;
   // A WARNING IS NOT A FOUL. No points, no tally — it leaves the score exactly where it was,
   // which is the whole difference between the owner's G407 ruling and the cap it replaced.
   if (severity === 'warning') {

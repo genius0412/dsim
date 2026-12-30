@@ -1275,7 +1275,7 @@ function updateGateFouls(
       // awaiting the owner's OK: delete this line and touching it is a foul however the robot got there.
       if (v30 && putThere(world, r, `G417:${a}:${r.id}`, d < C.SHOVED_NEAR, at, at ? { x: g, y: 0 } : { x: to.x / d, y: to.y / d }, commands)) continue;
       if (!at) continue;
-      fire(`G417:${a}:${r.id}`, r.alliance, 'major', 'G417 touching an opponent gate', r);
+      fire(`G417:${a}:${r.id}`, r.alliance, 'major', v30 ? 'G417 touching an opponent gate' : 'G417 opponent gate', r);
       if (pushingGate(r, commands.get(r.id) ?? ZERO_CMD, a)) opener = r.alliance;
     }
 

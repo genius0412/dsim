@@ -57,7 +57,7 @@ export function awardFoul(
   const tally = world.match.fouls[offender];
   if (severity === 'major') tally.major += 1;
   else tally.minor += 1;
-  world.events.push(foulEventText(severity, victim, pts, rule, by && cardSubject(by.spec, by.id)));
+  world.events.push(foulEventText(severity, victim, pts, rule, by && C.simPatchAtLeast(world, 30) ? cardSubject(by.spec, by.id) : undefined));
 }
 
 /**
