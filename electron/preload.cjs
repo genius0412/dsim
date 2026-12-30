@@ -21,6 +21,9 @@ const onTrustedPage =
 
 if (onTrustedPage) contextBridge.exposeInMainWorld('dsim', {
   isDesktop: true,
+  // this shell answers `beforeunload` with a Leave / Stay box (`will-prevent-unload`, main.cjs). An
+  // older one just does not close, so the page guards more only where this is set
+  asksBeforeClose: true,
   version: () => ipcRenderer.invoke('dsim:version'),
   // check now (no native dialog) → { current, latest, updateAvailable, mode, ready }
   check: () => ipcRenderer.invoke('dsim:check'),

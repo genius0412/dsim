@@ -49,6 +49,9 @@ export interface DesktopUpdateCheck {
 
 export interface DesktopBridge {
   isDesktop: true;
+  /** this shell asks Leave / Stay when the page guards `beforeunload`. Absent on an older one,
+   *  which then does not close at all and says nothing: guard through `askBeforeClose`. */
+  asksBeforeClose?: true;
   version(): Promise<string>;
   check(): Promise<DesktopUpdateCheck>;
   getAutoCheck(): Promise<boolean>;
@@ -98,3 +101,16 @@ declare global {
 
 export const desktop = (): DesktopBridge | null =>
   typeof window !== 'undefined' && window.dsim?.isDesktop ? window.dsim : null;
+
+/**
+ * HAVE THE DESKTOP APP ASK BEFORE IT CLOSES OR RELOADS while `losing()` is true (electron/closing.cjs
+ * has the words). Does nothing on the web, or in a shell that cannot ask. Returns the way to undo it.
+ */
+export function askBeforeClose(losing: () => boolean): () => void {
+  if (!desktop()?.asksBeforeClose) return () => {};
+  const ask = (e: BeforeUnloadEvent): void => {
+    if (losing()) e.preventDefault();
+  };
+  window.addEventListener('beforeunload', ask);
+  return () => window.removeEventListener('beforeunload', ask);
+}

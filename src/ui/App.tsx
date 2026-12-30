@@ -16,6 +16,7 @@ import { isValidRoomCode, normalizeRoomCode } from '../net/roomCode';
 import { ROOMS3_CAP } from '../net/protocol';
 import { uploadPracticeRun, uploadLanRun, reportPlayed, type LanParticipant } from '../net/api';
 import { tabHosting } from '../lan/hosting';
+import { askBeforeClose } from '../desktop';
 import { GAME_IDS } from '../games/types';
 import { devRoutesEnabled, gameVisible, importerEnabled } from '../seasonVisibility';
 import { moduleFor } from '../games';
@@ -2013,6 +2014,9 @@ export function App() {
     // `navigate` and the setters are stable for this component's life
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [parkedQueue?.found]);
+
+  // a room this window hosts ends with it (the desktop app asks; a match asks from `GameView`)
+  useEffect(() => askBeforeClose(tabHosting), []);
 
   useEffect(() => {
     sessionRef.current = session;

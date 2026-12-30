@@ -118,6 +118,14 @@ installed app. The shell loads the live site, so every script on it can reach `w
   preload may require only `electron`, `events`, `timers` and `url`, so the preload carries a COPY of the
   origin rule; smoke runs it against stub locations and fails when it disagrees with `isTrustedUrl`.
   Change the allow list in both files together.
+- **Closing, and a second start** (`electron/closing.cjs`, 2026-12-30). A page guard on `beforeunload`
+  makes Electron refuse to close and say nothing, so `will-prevent-unload` asks Leave / Stay. The page
+  adds a guard only through `askBeforeClose` (`src/desktop.ts`), which needs `window.dsim.asksBeforeClose`:
+  the live site runs inside older shells too, and there a new guard would be a window that will not
+  close. Signal handlers go on after `ready`, because Electron installs its own before it.
+- **Host LAN waits for its own server's "listening on" line** (`electron/lanHost.cjs`), never for an
+  answer from the port, which another copy of DSIM gives just as well. The server exits on `EADDRINUSE`
+  and on no other error; change the line it prints and that wait together (smoke pins both).
 - **Permissions and ads are decided on the default session before the window exists**
   (`lockDownSession`, lists in `electron/permissions.cjs`). With no handler Electron grants every
   permission, camera and location included, to any frame. Only `fullscreen`, `pointerLock`,
