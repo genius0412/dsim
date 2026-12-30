@@ -21,6 +21,7 @@ import {
 import { verdictFromFindings, verdictFromLoadError } from '../auto/verdict';
 import { countOf, endsAtOnce, neverReadsTrue, planVerdict, warningsFact } from './autoHud';
 import { ToggleRow } from './OptRow';
+import { LoadFailed } from './LoadFailed';
 
 type AutoModule = typeof import('./zenithEditor');
 
@@ -362,7 +363,8 @@ export function AutonomousSetup({ settings }: { settings: GameSettings }) {
           {lib.entries.length}/{AUTO_LIBRARY_MAX}
         </span>
       </h2>
-      {loadFailed && <p className="ds-form-err">Couldn’t load autonomous. Reload the page.</p>}
+      {/* a browser keeps a failed chunk's failure, so only a reload asks for it again */}
+      {loadFailed && <LoadFailed what="autonomous" onRetry={() => location.reload()} />}
       {lib.entries.length > 0 && (
         <div className="ds-opts list" role="group" aria-label="Autos" ref={listRef}>
           {lib.entries.map((e) => {

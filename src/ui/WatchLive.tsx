@@ -5,6 +5,7 @@ import { gameServerConfigured } from '../net/env';
 import { seasonFor } from '../seasons';
 import { fmtTime } from './timerPanel';
 import { onUserActive, userIdle } from './userActivity';
+import { LoadFailed } from './LoadFailed';
 
 /**
  * "Live now" — rendered under the public rooms on Browse rooms (the two screens were merged,
@@ -29,6 +30,7 @@ export function WatchLive({
 }) {
   const [rooms, setRooms] = useState<LiveRoom[] | null>(null);
   const [error, setError] = useState(false);
+  const [retry, setRetry] = useState(0);
   const configured = gameServerConfigured();
 
   useEffect(() => {
@@ -67,7 +69,7 @@ export function WatchLive({
       document.removeEventListener('visibilitychange', onVisible);
       unwake();
     };
-  }, [configured]);
+  }, [configured, retry]);
 
   return (
     <>
@@ -86,10 +88,9 @@ export function WatchLive({
             This build has no game server, and live matches run on it.
           </div>
         ) : error ? (
-          <div className="ds-empty">
-            <div className="big">Couldn’t reach the game server</div>
+          <LoadFailed what="live matches" onRetry={() => setRetry((n) => n + 1)}>
             Trying again every few seconds.
-          </div>
+          </LoadFailed>
         ) : rooms === null ? (
           <div className="ds-loading">Loading live matches…</div>
         ) : rooms.length === 0 ? (

@@ -1111,19 +1111,19 @@ export interface Announcement {
   publishedAt: string;
 }
 
-/** recent active announcements (newest first). Empty when no server/DB. Never
- * throws — the announcements gate is best-effort and must not break the app. */
+/** recent active announcements (newest first). Throws when they could not be read, so the
+ * Changes page never says there are none because the server did not answer. */
+export async function loadAnnouncements(limit: number): Promise<Announcement[]> {
+  const res = await fetch(gameServerHttpUrl() + `/api/announcements?limit=${limit}`);
+  if (!res.ok) throw new Error(`Server returned ${res.status}`);
+  const data = (await res.json()) as { announcements?: Announcement[] };
+  return data.announcements ?? [];
+}
+
+/** the same, quietly: empty when no server/DB. Never throws — the announcements gate is
+ * best-effort and must not break the app. */
 export async function fetchAnnouncements(limit = 12): Promise<Announcement[]> {
-  const base = gameServerHttpUrl();
-  if (!base) return [];
-  try {
-    const res = await fetch(base + `/api/announcements?limit=${limit}`);
-    if (!res.ok) return [];
-    const data = (await res.json()) as { announcements?: Announcement[] };
-    return data.announcements ?? [];
-  } catch {
-    return [];
-  }
+  return gameServerHttpUrl() ? loadAnnouncements(limit).catch(() => []) : [];
 }
 
 /** publish an announcement (admin only; server re-authorizes). */

@@ -1,4 +1,5 @@
 import { Component, Suspense, type ReactNode } from 'react';
+import { LoadFailed } from './LoadFailed';
 
 /**
  * A LAZY PAGE THAT FAILS TO LOAD SAYS SO, INSTEAD OF BLANKING THE APP.
@@ -26,12 +27,7 @@ class Boundary extends Component<{ what: string; children: ReactNode }, { failed
   render(): ReactNode {
     if (!this.state.failed) return this.props.children;
     return (
-      <div className="ds-loading" role="alert">
-        <p>Couldn’t load {this.props.what}. Check your connection, then reload the page.</p>
-        <button type="button" className="ds-btn small" onClick={() => location.reload()}>
-          Reload
-        </button>
-      </div>
+      <LoadFailed what={this.props.what} onRetry={() => location.reload()} />
     );
   }
 }

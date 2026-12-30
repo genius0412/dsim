@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { compAction, createCompetition, fetchCompetition } from '../net/competitions';
+import { compAction, CompError, createCompetition, fetchCompetition } from '../net/competitions';
 import type { CompEditInput, CompetitionDetail } from '../competition/wire';
 import type { CompFormat, CompSettings, RpLevel, RpScheme, TeamMode, Tiebreaker } from '../competition/types';
 import { TIEBREAKERS } from '../competition/types';
@@ -29,6 +29,7 @@ import { SEASONS } from '../seasons';
 import { gameVisible } from '../seasonVisibility';
 import { OptRow } from './OptRow';
 import { unreachableLine } from './compBits';
+import { LoadFailed } from './LoadFailed';
 
 /** a datetime-local value for an epoch, in the viewer's own zone, and back */
 const toLocal = (ms: number | null): string => {
@@ -103,6 +104,7 @@ export function CompEditor({
         },
   );
   const [err, setErr] = useState<string | null>(null);
+  const [retry, setRetry] = useState(0);
   const [busy, setBusy] = useState(false);
   // a custom threshold's text while it is being typed: an emptied field would otherwise snap back
   // to the coerced number under the cursor. Dropped on blur, when the field shows the stored value.
@@ -135,11 +137,11 @@ export function CompEditor({
           settings: coerceCompSettings(x.settings, x.format, x.teamMode, x.game),
         });
       })
-      .catch((e: unknown) => alive && setErr(e instanceof Error ? e.message : 'Couldn’t load it.'));
+      .catch((e: unknown) => alive && setErr(e instanceof CompError ? e.message : ''));
     return () => {
       alive = false;
     };
-  }, [slug]);
+  }, [slug, retry]);
 
   const status = loaded?.competition.status ?? 'draft';
   const entered = loaded ? loaded.entries.filter((e) => e.status !== 'withdrawn').length : 0;
@@ -155,7 +157,7 @@ export function CompEditor({
   if (!d) {
     return (
       <div className="ds-comp">
-        <div className="ds-panel">{err ? <div className="ds-empty"><div className="big">Couldn’t load it</div>{err}</div> : <div className="ds-loading">Loading…</div>}</div>
+        <div className="ds-panel">{err !== null ? <LoadFailed what="the competition" onRetry={() => setRetry((n) => n + 1)}>{err || undefined}</LoadFailed> : <div className="ds-loading">Loading…</div>}</div>
       </div>
     );
   }

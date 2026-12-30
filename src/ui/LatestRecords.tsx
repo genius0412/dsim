@@ -7,6 +7,7 @@ import { MOCK_FEED, mockFeedOn } from './recordsFeedMock';
 import { LATEST_ROWS, feedAgo } from './recordsFeed';
 import { onUserActive, userIdle } from './userActivity';
 import { useMediaQuery } from './useMediaQuery';
+import { LoadFailed } from './LoadFailed';
 
 /** wide enough for the board and a column beside it; below, the list is a closed disclosure under the board */
 const WIDE = '(min-width: 1200px)';
@@ -34,6 +35,7 @@ export function LatestRecords({
   const wide = useMediaQuery(WIDE);
   const [rows, setRows] = useState<RecentRecord[] | null>(null);
   const [error, setError] = useState(false);
+  const [retry, setRetry] = useState(0);
   const [now, setNow] = useState(() => Date.now());
   const mock = mockFeedOn();
   const configured = gameServerConfigured() || mock;
@@ -69,16 +71,13 @@ export function LatestRecords({
       alive = false;
       unwake();
     };
-  }, [configured, mock, game]);
+  }, [configured, mock, game, retry]);
 
   // a build with no server has no records to list, and a column saying so says nothing the board does not
   if (!configured) return null;
 
   const body: ReactNode = error ? (
-    <div className="ds-empty">
-      <div className="big">Couldn’t load the latest records</div>
-      Check your connection, then reopen this page.
-    </div>
+    <LoadFailed what="the latest records" onRetry={() => setRetry((n) => n + 1)} />
   ) : rows === null ? (
     <div className="ds-loading">Loading…</div>
   ) : rows.length === 0 ? (

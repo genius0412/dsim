@@ -1305,6 +1305,9 @@ same arguments are not had again:
 - **Errors are plain language.** The raw text ("Failed to fetch", "HTTP 502", a server
   message) goes to `console.warn` with a `[area]` prefix; the screen says `Couldn’t …` and
   what to do next.
+- **A page or list that did not load is `LoadFailed`** (`src/ui/LoadFailed.tsx`: "Couldn’t load {what}", what to do,
+  Try again), on every page, and the empty text shows only for an answer that was empty. Never "reload the page": a
+  saved phone app has no reload. One that polls says "Trying again every few seconds." and keeps the button.
 - **`.ds-empty` for an empty list** (`.big` headline, no period, then one sentence with
   one), **`.ds-loading` for a loading state** (9/10 already did).
 - **A name always gets `SupporterBadge`, as a SIBLING** — see the badge rules above — and

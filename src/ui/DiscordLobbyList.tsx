@@ -6,6 +6,7 @@ import { useEscape } from './useEscape';
 import { fetchLobbies, type DiscordLobby } from '../net/api';
 import { preloadRoomPhysics } from '../net/roomPhysics';
 import { generateRoomCode } from '../net/roomCode';
+import { LoadFailed } from './LoadFailed';
 
 /** failed list reads in a row, with no answer yet, before the screen stops saying CHECKING… */
 const READ_FAILS_MAX = 2;
@@ -55,6 +56,7 @@ export function DiscordLobbyList({
   const [lobbies, setLobbies] = useState<DiscordLobby[] | null>(null);
   /** no read has answered yet and `READ_FAILS_MAX` in a row have failed — see `loading` */
   const [readFailed, setReadFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
   useEscape(onBack);
 
   useEffect(() => {
@@ -88,7 +90,7 @@ export function DiscordLobbyList({
       alive = false;
       window.clearInterval(t);
     };
-  }, [group]);
+  }, [group, retry]);
 
   // the main lobby has its own button, so don't also list it as an "other" room
   const main = (lobbies ?? []).find((l) => l.code.toLowerCase() === mainCode.toLowerCase());
@@ -168,10 +170,9 @@ export function DiscordLobbyList({
           {loading ? (
             <div className="ds-loading">Loading…</div>
           ) : unknown ? (
-            <div className="ds-empty">
-              <div className="big">Couldn’t load the lobby list</div>
-              It tries again every few seconds.
-            </div>
+            <LoadFailed what="the lobby list" onRetry={() => setRetry((n) => n + 1)}>
+              Trying again every few seconds.
+            </LoadFailed>
           ) : others.length === 0 ? (
             <div className="ds-empty">
               <div className="big">No other lobbies open</div>

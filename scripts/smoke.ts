@@ -28642,6 +28642,32 @@ const dumperSetup = (): RobotSetup => {
     bb.length === 1 && bb[0].count === 2 && bb[0].points === 40 && toast.shown(0)[0].text.includes(bb[0].act.toUpperCase()), JSON.stringify(bb));
 }
 
+/* ---- a page that did not load says so and can be asked again (`ui/LoadFailed.tsx`) ---- */
+{
+  const { createElement } = await import('react');
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const { LoadFailed } = await import('../src/ui/LoadFailed');
+  const html = renderToStaticMarkup(createElement(LoadFailed, { what: 'the changes', onRetry: () => {} }));
+  check('load failed: it names what, what to do, and has the button', /role="alert"/.test(html) && html.includes('Couldn’t load the changes') && html.includes('Check your connection and try again.') && />\s*Try again\s*</.test(html));
+  // the replay viewer's own block goes with the replay rework
+  const own = readdirSync('src/ui').filter((f) => f.endsWith('.tsx') && f !== 'ReplayView.tsx' && f !== 'LoadFailed.tsx' && /className="big">\s*Couldn’t (load|reach)/.test(readFileSync(`src/ui/${f}`, 'utf8')));
+  check('load failed: no page writes its own', own.length === 0, own.join(', '));
+  const told = readdirSync('src/ui').filter((f) => f.endsWith('.tsx') && f !== 'ReplayView.tsx' && /(Check your connection[^.<]*|Couldn’t load[^<]*)(reload the page|reopen this page)/i.test(readFileSync(`src/ui/${f}`, 'utf8')));
+  check('load failed: nothing tells a saved phone app to reload', told.length === 0, told.join(', '));
+  // `api.ts` cannot be imported here (`import.meta.env`)
+  const api = readFileSync('src/net/api.ts', 'utf8');
+  const load = api.slice(api.indexOf('export async function loadAnnouncements'), api.indexOf('export async function fetchAnnouncements'));
+  check('changes: a load that failed is an error to the page, and only the start-up notice is quiet about it',
+    load.includes('if (!res.ok) throw') && !/catch|return \[\]/.test(load) && api.includes('loadAnnouncements(limit).catch(() => [])') &&
+    readFileSync('src/ui/Changelog.tsx', 'utf8').includes('loadAnnouncements(100)'));
+  const at = (f: string, first: string, then: string): boolean => {
+    const s = readFileSync(`src/ui/${f}`, 'utf8');
+    return s.includes(first) && s.indexOf(first) < s.indexOf(then);
+  };
+  check('an empty list is not claimed when the load failed: Changes, Practice replays, LAN matches',
+    at('Changelog.tsx', 'failed ? (', 'Nothing published yet') && at('PracticeReplays.tsx', 'rows.length === 0 && failed ? (', 'No practice runs yet') && at('LanReplays.tsx', 'signedIn && failed ? (', 'No LAN matches'));
+}
+
 /* ---- the event log under a foul storm (`src/toastFeed.ts`) ------------------ */
 {
   const w = createWorld('match', 0x9004, [

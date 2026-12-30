@@ -30,6 +30,7 @@ import { useCompPoll, saveCsv, Ago, unreachableLine } from './compBits';
 import { EntryLine, MatchState, PlayerName, ScoreCell, Side, StatusBadge, allianceOf, inMatch, takenRp } from './CompParts';
 import { CompPlayoffs } from './CompBracket';
 import { CompManage, MatchDesk } from './CompManage';
+import { LoadFailed } from './LoadFailed';
 
 export type CompTab = 'overview' | 'entrants' | 'matches' | 'rankings' | 'playoffs' | 'manage' | 'log';
 export const COMP_TABS: CompTab[] = ['overview', 'entrants', 'matches', 'rankings', 'playoffs', 'manage', 'log'];
@@ -131,10 +132,9 @@ export function CompDetail({
         </button>
         <div className="ds-panel">
           {err ? (
-            <div className="ds-empty">
-              <div className="big">Couldn’t load the competition</div>
+            <LoadFailed what="the competition" onRetry={reload}>
               Trying again every few seconds.
-            </div>
+            </LoadFailed>
           ) : (
             <div className="ds-loading">Loading the competition…</div>
           )}

@@ -6,6 +6,7 @@ import { isValidRoomCode, normalizeRoomCode, ROOM_CODE_LENGTH } from '../net/roo
 import { seasonFor } from '../seasons';
 import { onUserActive, userIdle } from './userActivity';
 import { WatchLive } from './WatchLive';
+import { LoadFailed } from './LoadFailed';
 
 /**
  * "Browse rooms" — the Public rooms hosted right now, in every region. A row joins that room the
@@ -40,6 +41,7 @@ export function RoomBrowser({
 }) {
   const [rooms, setRooms] = useState<ListedRoom[] | null>(null);
   const [error, setError] = useState(false);
+  const [retry, setRetry] = useState(0);
   const configured = gameServerConfigured();
 
   useEffect(() => {
@@ -81,7 +83,7 @@ export function RoomBrowser({
       document.removeEventListener('visibilitychange', onVisible);
       unwake();
     };
-  }, [configured]);
+  }, [configured, retry]);
 
   /** what the row does when pressed: take a seat, or watch from outside the room's seats */
   const goLabel = (r: ListedRoom): string => (r.state !== 'match' && r.joinable ? 'Join →' : 'Spectate →');
@@ -115,10 +117,9 @@ export function RoomBrowser({
             This build has no game server, and rooms run on it.
           </div>
         ) : error ? (
-          <div className="ds-empty">
-            <div className="big">Couldn’t reach the game server</div>
+          <LoadFailed what="the rooms" onRetry={() => setRetry((n) => n + 1)}>
             Trying again every few seconds.
-          </div>
+          </LoadFailed>
         ) : rooms === null ? (
           <div className="ds-loading">Loading rooms…</div>
         ) : rooms.length === 0 ? (

@@ -16,6 +16,7 @@ import { SIM_DT } from '../config';
 import { fmtRecent } from './fmtDate';
 import { moduleFor } from '../games';
 import { PhoneRow, PhoneRows } from './PhoneRows';
+import { LoadFailed } from './LoadFailed';
 
 /**
  * SOLO PRACTICE REPLAYS — your own offline matches, on your own Career page.
@@ -122,6 +123,9 @@ export function PracticeReplays({
   const [remote, setRemote] = useState<PracticeRun[]>([]);
   const [local, setLocal] = useState<PracticeRunMeta[]>([]);
   const [loading, setLoading] = useState(true);
+  /** the account's half did not load: what this device has still shows, and nothing says there are none */
+  const [failed, setFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
 
   /** 2D or 3D is a question only in a game with a 3D field (`Configure`'s own test) */
   const has3d = !!moduleFor(game ?? 'decode').scene;
@@ -134,6 +138,7 @@ export function PracticeReplays({
     // the cloud list belongs to one ACCOUNT and one GAME: a sign-out used to leave the previous
     // account's runs listed, and a game switch showed the old game's until the fetch landed
     setRemote([]);
+    setFailed(false);
     if (!signedIn) {
       setLoading(false);
       return;
@@ -141,7 +146,9 @@ export function PracticeReplays({
     let dead = false;
     fetchPracticeRuns(game)
       .then((runs) => {
-        if (!dead) setRemote(runs ?? []);
+        if (dead) return;
+        setRemote(runs ?? []);
+        setFailed(runs === null);
       })
       .finally(() => {
         if (!dead) setLoading(false);
@@ -149,7 +156,7 @@ export function PracticeReplays({
     return () => {
       dead = true;
     };
-  }, [signedIn, game]);
+  }, [signedIn, game, retry]);
 
   // the list is ONE GAME'S, this device's half as much as the account's
   const rows = mergeRuns(remote, local.filter((m) => !game || m.game === game));
@@ -176,6 +183,8 @@ export function PracticeReplays({
       <div className="ds-panel-h">{head ?? <span className="ds-panel-title">Practice replays</span>}</div>
       {loading && rows.length === 0 ? (
         <div className="ds-loading">Loading…</div>
+      ) : rows.length === 0 && failed ? (
+        <LoadFailed what="your practice runs" onRetry={() => setRetry((n) => n + 1)} />
       ) : rows.length === 0 ? (
         <div className="ds-empty">
           <div className="big">No practice runs yet</div>
