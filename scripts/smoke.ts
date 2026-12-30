@@ -32371,6 +32371,45 @@ check('server: a socket has a limit on what is queued for it',
 }
 
 /**
+ * ONE NAME CLEANER (`src/sim/cleanName.ts`), at every door that takes a name: nothing invisible, no
+ * character that turns the text around it, at least one visible one, and real names left alone.
+ */
+{
+  const { cleanName } = await import('../src/sim/cleanName');
+  const wrong = (cases: [string, string][]): string =>
+    cases.filter(([a, b]) => cleanName(a) !== b || cleanName(b) !== b).map(([a]) => JSON.stringify(a)).join(' ');
+  const cleaned = wrong([
+    ['\u200b\u200b\u200b', ''], ['\u3164\u3164', ''], ['\u2800\u2800', ''], ['\u200d\u200d', ''], ['\u0301\u0301', ''],
+    ['\u202eevil name', 'evil name'], ['a\nb', 'a b'], ['\u200f\u05e9\u05dc\u05d5\u05dd', '\u05e9\u05dc\u05d5\u05dd'],
+    ['  Ada  Lovelace ', 'Ada Lovelace'], ['a\u00adb', 'ab'], ['x\ud83d', 'x'],
+  ]);
+  check('names: invisible, direction and control characters go, and a name of nothing else is empty', cleaned === '', cleaned);
+  const kept = ['TeamName', 'Équipe 東京', '👨‍👩‍👧 fam', '❤️', 'می‌خواهم', 'عربي ١', 'สมชาย ใจดี', 'न', 'क्षत्रिय', 'क्‍ष', 'Nguyễn Thị Hằng',
+    'Nguyễn'.normalize('NFD'), '🇻🇳 Linh', '🏴\u{e0067}\u{e0062}\u{e0065}\u{e006e}\u{e0067}\u{e007f} Tom', '👩🏾‍🚀 Ada', '👍🏽', '1️⃣ Robot', '🏳️‍🌈'];
+  check('names: emoji, flags and every script are left as typed', wrong(kept.map((k) => [k, k])) === '', wrong(kept.map((k) => [k, k])));
+  check('names: the length is measured after cleaning, and a cut never leaves half a character',
+    cleanName('\u200b'.repeat(30) + 'Ada', 24) === 'Ada' && cleanName('a'.repeat(23) + '😀', 24) === 'a'.repeat(23));
+  // the doors a socket has: join, update and watch, with the robot and team names on the spec
+  const blank = sanitizePlayer({ name: '\u200b\u3164', spec: { name: '\u200b', teamName: '\u202e\u200b' } });
+  check('names: a guest, robot or team with nothing visible in its name gets the default',
+    blank.name === 'Driver' && blank.spec.name === DEFAULT_SPEC.name && blank.teamName === '', JSON.stringify([blank.name, blank.spec.name, blank.teamName]));
+  const seat = { ...sanitizePlayer({ name: 'Ada', spec: { name: 'Rover', teamName: 'Team' } }), clientId: 'x' };
+  const patch = sanitizePlayerPatch({ name: '\u202eBob', spec: { name: 'a\nb', teamName: '\u200bNew Team' } }, seat);
+  check('names: ...and a rename in the room is cleaned the same way',
+    patch.name === 'Bob' && patch.spec?.name === 'a b' && patch.teamName === 'New Team', JSON.stringify([patch.name, patch.spec?.name, patch.teamName]));
+  // the doors that need a database and a token, in source
+  const api = readFileSync('server/api.ts', 'utf8').replace(/\r\n/g, '\n');
+  const idx = readFileSync('server/index.ts', 'utf8').replace(/\r\n/g, '\n');
+  const comps = readFileSync('server/competitions.ts', 'utf8').replace(/\r\n/g, '\n');
+  check('names: the account name is cleaned before its length is checked, and a blank one is told why',
+    /cleanName\(handle\) : '';\n\s*if \(!clean && typeof handle === 'string' && handle\.trim\(\)\) \{\n\s*return json\(400, \{ error: 'Other players couldn’t see that name\./.test(api));
+  check('names: so are an admin rename, a signed-in seat, a ranked search and every competition name',
+    /const handle = cleanName\(u\.searchParams\.get\('handle'\) \?\? ''\);/.test(idx) &&
+      /client\.player\.name = coerceName\(p\.handle, client\.player\.name\);/.test(idx) &&
+      /name: coerceName\(prof\?\.handle \|\| u\.handle, queuedPlayer\.name\)/.test(idx) && !/str\(b\.name/.test(comps));
+}
+
+/**
  * THE ROLE MODEL IS A DUO MODEL, AND IT IS ENFORCED RATHER THAN ASSERTED.
  *
  * `derivedRole` excluded only `allies.length < 2`, so a three- or four-strong alliance —

@@ -23,6 +23,7 @@ import { VISUAL_GETS_PER_SOURCE_MIN, VISUAL_ID_RX, VISUAL_REFUSAL_COPY, isVisual
 import { clientIp } from './analytics';
 import { coerceCaps, coerceRoomSettings, decodeClientMsg, encodeMsg, BB3D_REFUSAL, CUSTOM_ROOM_WATCHERS, DEFAULT_ROOM_CONFIG, physicsAllowed, runLengthAllowed, RATED_FORMATS, SERVER_CAPS, type ClientMsg, type LiveRoom, type LobbyPlayer, type RoomConfig, type ServerMsg, type SiteStatus } from '../src/net/protocol';
 import { coerceName, sanitizePlayer } from '../src/net/sanitize';
+import { cleanName } from '../src/sim/cleanName';
 import { stripUnentitledCosmetics } from '../src/cosmetics';
 import { authConfigured, emailGateRefusal, verifyAuthToken } from './auth';
 import { initPhysics } from '../src/sim/physicsEngine';
@@ -2377,7 +2378,7 @@ const httpServer = createServer((req, res) => {
         // POST /api/admin/user/rename?userId=&handle= — force a clean display name
         if (req.method === 'POST' && u.pathname === '/api/admin/user/rename') {
           const uid = u.searchParams.get('userId') ?? '';
-          const handle = (u.searchParams.get('handle') ?? '').trim();
+          const handle = cleanName(u.searchParams.get('handle') ?? '');
           if (!uid) {
             jsonOut(400, { ok: false, error: 'missing userId' });
             return;
@@ -4224,7 +4225,7 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
       // beside it (which joins `profiles`) showed the real one. `profiles.handle` is also
       // the MODERATED value — `POST /api/user/handle` length-bounds it and runs
       // `moderateName` — which is the property `room.ts` already assumes of this field.
-      client.player.name = user.handle;
+      client.player.name = coerceName(user.handle, 'Player');
       // ONE READ FOR NAME + BADGES, resolved once at join rather than per broadcast. A
       // lapse mid-match therefore keeps the badge until the next join, which is the right
       // trade: the alternative is a database read on every roster frame. `getProfile`
@@ -4234,7 +4235,7 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
       // Never fatal — a DB hiccup costs a badge, not a join.
       if (dbEnabled) {
         const p = await getProfile(user.userId).catch(() => null);
-        if (p?.handle) client.player.name = p.handle;
+        if (p?.handle) client.player.name = coerceName(p.handle, client.player.name);
         if (p?.supporter) client.player.supporter = true;
         if (p?.role) client.player.role = p.role;
         // the worn badges and their counters (0048), on the same server-authored terms
@@ -4833,7 +4834,7 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
             send,
             player: {
               ...queuedPlayer,
-              name: prof?.handle || u.handle || msg.player.name,
+              name: coerceName(prof?.handle || u.handle, queuedPlayer.name),
             },
             userId: u.userId,
             mode: msg.mode,

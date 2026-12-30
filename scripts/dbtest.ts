@@ -8480,6 +8480,37 @@ async function main(): Promise<void> {
     check('sweep: every change is in the audit log with the old name', log.length === 3 && log.some((l) => l.detail.from === 'quaffle king') && log.some((l) => l.detail.from === 'xxquaffle1'), JSON.stringify(log));
     const again = await sweepNames({ apply: true, adminId: 'mod' });
     check('sweep: a second run finds nothing', again.accounts.length === 0 && again.recordNames.length === 0 && again.recordRows === 0);
+
+    // names with characters nobody can see, from before `cleanName`
+    await repo.ensureProfile('nm-blank', '\u200b\u3164');
+    check('names: a sign-up name with nothing visible in it is stored as Player', (await handleOf('nm-blank')) === 'Player');
+    await repo.ensureProfile('nm-first', 'x\u200bAnn Two');
+    check('names: ...and one with hidden characters is stored without them', (await handleOf('nm-first')) === 'xAnn Two');
+    const put = (id: string, handle: string, username: string | null = null) =>
+      db.query(`insert into profiles (user_id, handle, username) values ($1, $2, $3)`, [id, handle, username]);
+    await put('hid-copy', 'Ann\u200b Quafflebury');
+    await put('hid-user', '\u200b\u200b', 'hidname');
+    await put('hid-none', '\u202e');
+    await put('hid-turn', '\u202eTurned');
+    await put('hid-emoji', '👨‍👩‍👧 fam');
+    await put('hid-space', 'Two  Spaces ');
+    await db.query(
+      `insert into records (user_id, mode, drivetrain, score, balance_version, config)
+       values ('hid-emoji', 'solo', 'mecanum', 5, 1, $1::jsonb)`,
+      [JSON.stringify({ spec: { name: '\u200b\u200b', teamName: 'Hid\u200bden', width: 17 } })],
+    );
+    const hidDry = await sweepNames({ apply: false, adminId: 'mod' });
+    const row = (id: string) => hidDry.accounts.find((a) => a.userId === id);
+    check('sweep: a dry run says what each hidden-character name becomes, and leaves emoji and spaces alone',
+      hidDry.accounts.length === 4 && row('hid-turn')?.to === 'Turned' && row('hid-user')?.to === 'hidname' && row('hid-none')?.to === 'Player', JSON.stringify(hidDry.accounts));
+    check('sweep: ...says when another account already shows the name, and still makes the change',
+      row('hid-copy')?.to === 'Ann Quafflebury' && row('hid-copy')?.shared === true && row('hid-turn')?.shared === false && (await handleOf('hid-copy')) === 'Ann\u200b Quafflebury');
+    check('sweep: ...and lists the record names it would fix', JSON.stringify(hidDry.recordFixes?.map((f) => f.to).sort()) === '["","Hidden"]', JSON.stringify(hidDry.recordFixes));
+    const hidDone = await sweepNames({ apply: true, adminId: 'mod' });
+    const hidSpec = (await db.query<{ config: { spec: Record<string, unknown> } }>(`select config from records where user_id = 'hid-emoji'`)).rows[0].config.spec;
+    check('sweep: applying it writes exactly that', (await handleOf('hid-copy')) === 'Ann Quafflebury' && (await handleOf('hid-none')) === 'Player' && hidDone.recordRows === 2 &&
+      hidSpec.teamName === 'Hidden' && hidSpec.name !== '\u200b\u200b' && !!hidSpec.name && hidSpec.width === 17, JSON.stringify(hidSpec));
+    check('sweep: ...and a second run finds nothing', (await sweepNames({ apply: false, adminId: 'mod' })).accounts.length === 0);
   }
 
   // ------------------------------------------------ the cloud watch (server/watch.ts)

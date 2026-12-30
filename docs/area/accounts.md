@@ -205,10 +205,17 @@ canonicalizes `pathname + search` on mount, so anything put there is stripped.
   account name went public. It goes through `firstHandle` now, which fails CLOSED to "Player": an address,
   a refused name, or one nobody could check. The hosted model's own `flagged` also misses one-word
   spellings, so a hate score of 0.25 refuses too (`HATE_REFUSE`, measured over every live name).
+- ⚠️ **ONE NAME CLEANER, `cleanName` (`src/sim/cleanName.ts`), BEFORE ANY LENGTH CHECK.** Account, sign-up,
+  admin rename, guest, watcher, robot (`coerceSpec`), team and competition names all go through it: no
+  invisible, control or direction characters, and at least one visible one. A new door that stores or shows a
+  name calls it too. Do not swap it for `\p{C}`: that breaks emoji families, Persian and Hindi.
 - **THE LIST REACHES OLD NAMES ONLY THROUGH THE SWEEP** (`server/db/nameSweep.ts`,
   `POST /api/admin/name-sweep`, admin or `ADMIN_SECRET`): a dry run lists the stored display names,
-  usernames and record robot / team names the list refuses; `apply=1` renames, clears and rewrites them,
-  audited. Local list only, and never automatic: a person reads the dry run first. Run it after every
+  usernames and record robot / team names the list refuses, and the names holding characters `cleanName`
+  removes; `apply=1` renames, clears and rewrites them, audited. A hidden-character name becomes its
+  cleaned self, or the @username (else "Player") when under two characters are left. `shared: true` means
+  another account already shows the new name: the rename still happens, because display names are not unique.
+  An @username is never set. Local list only, and never automatic: a person reads the dry run first. Run it after every
   change to `MODERATION_BLOCKLIST`. Stored replays are cleaned as they are read (`cleanStoredSpec`).
 - ⚠️ **A `-word` ENTRY IS AN EXCEPTION** (a given name containing a starred word). A server older than
   2026-12-24 reads it as a word to BLOCK: deploy the code first, then set the list.

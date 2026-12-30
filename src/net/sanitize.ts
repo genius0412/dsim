@@ -7,6 +7,7 @@ import { simModuleFor } from '../games/sim';
 import { coerceSpec, coerceAssists, coerceStartPose, DEFAULT_SPEC, DEFAULT_ASSISTS } from '../sim/spawn';
 import { clamp } from '../math';
 import { standardizeSpec } from '../sim/standard';
+import { cleanName } from '../sim/cleanName';
 
 /**
  * SERVER-SIDE untrusted-input sanitization for the lobby model. Everything a
@@ -28,7 +29,7 @@ import { standardizeSpec } from '../sim/standard';
  */
 
 export function coerceName(raw: unknown, fallback: string): string {
-  return typeof raw === 'string' && raw.trim() ? raw.slice(0, 24) : fallback;
+  return (typeof raw === 'string' && cleanName(raw, 24)) || fallback;
 }
 
 /**

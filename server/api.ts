@@ -9,7 +9,8 @@ import { BALANCE_VERSION, SIM_DT } from '../src/config';
 import { monthsFor, policyFromEnv, whyNoMonths } from './kofi';
 import { coerceWindow, windowBounds } from './boardWindow';
 import { CHALLENGE_FORMATS, RETIRED_FORMATS, type AccessGroup } from '../src/net/protocol';
-import { sanitizeReplay } from '../src/net/sanitize';
+import { coerceName, sanitizeReplay } from '../src/net/sanitize';
+import { cleanName } from '../src/sim/cleanName';
 import { replayStaysLocal } from '../src/net/unranked';
 import { moderateName, scrubName, NAME_CHECK_BUSY } from './moderation';
 import { LAN_UPLOADS } from './lanUploads';
@@ -481,8 +482,8 @@ async function saveLanUpload(
           ? Math.max(0, Math.min(999999, Math.round(p.teamNumber)))
           : undefined;
         const [name, teamName] = await Promise.all([
-          scrubName(typeof p.name === 'string' ? p.name : '', 'Player'),
-          typeof p.teamName === 'string' ? scrubName(p.teamName, 'Team') : Promise.resolve(undefined),
+          scrubName(coerceName(p.name, ''), 'Player'),
+          typeof p.teamName === 'string' ? scrubName(cleanName(p.teamName, 48), 'Team') : Promise.resolve(undefined),
         ]);
         return {
           name,
@@ -741,7 +742,10 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse): Prom
       } catch {
         return json(400, { error: 'bad request' }), true;
       }
-      const clean = typeof handle === 'string' ? handle.trim() : '';
+      const clean = typeof handle === 'string' ? cleanName(handle) : '';
+      if (!clean && typeof handle === 'string' && handle.trim()) {
+        return json(400, { error: 'Other players couldn’t see that name. Use letters, numbers or emoji.' }), true;
+      }
       if (clean.length < 2 || clean.length > 24) {
         return json(400, { error: 'name must be 2–24 characters' }), true;
       }
