@@ -181,6 +181,14 @@ canonicalizes `pathname + search` on mount, so anything put there is stripped.
 
 ### Names, reports, the boot and account deletion (merge audit, 2026-11-26)
 
+- **LINKING GITHUB OR DISCORD ENDS ON THE ACCOUNT PAGE** (`server/oauthLink.ts`, `/api/link/*`). The
+  signed `state` is keyed from that provider's client secret, so any machine reads it and a deploy does not
+  break a link in progress. The callback links nothing: it sends the browser to `/account` with the code and
+  state in the fragment, the first script in `index.html` takes them out of the address, and `LinkedAccounts`
+  posts them to `finish`, which requires the signed-in account to be the one that started. Signed out, or a
+  different account: a sentence and no link. ⚠️ **Website first, then the server.** An old server links in
+  its callback and the new page still words `?link=ok`; a new server with an old page shows "Couldn’t finish
+  linking" and links nothing. A link started before this deploy and finished after it is refused once.
 - ⚠️ **THE HOSTED MODERATION BUDGET HAS TWO POOLS AND TWO BEHAVIOURS** (`server/moderation.ts`). The
   provider key's rate limit is one counter of 300 calls a minute. A PUBLIC probe
   (`moderateName(raw, { probe: true })`, used only by the unauthenticated `GET /api/username-available`)

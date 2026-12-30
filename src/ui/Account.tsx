@@ -1,7 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { ToggleRow } from './OptRow';
 import { LinkedAccounts } from './LinkedAccounts';
-import { StarReward } from './StarReward';
 import type { GameSettings } from '../game';
 import { freshSettings } from './robotPresets';
 import { authEnabled, authClient } from '../lib/authClient';
@@ -115,11 +114,6 @@ export function Account({
 
       <DesktopUpdate />
 
-      {/* ⚠️ `StarReward` ABOVE `LinkedAccounts`, and both facts matter. It has to MOUNT first
-          because `LinkedAccounts` strips `?link` from the URL once it has read it, and it has to
-          READ first because this is the thing somebody is coming back to see. The reward itself
-          arrives through the claim dialog; this panel only says what to do when there is none. */}
-      {showAuth && <StarReward />}
       {showAuth && <LinkedAccounts />}
       {showAuth && <ReplayPrivacy />}
 

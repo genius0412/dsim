@@ -1319,8 +1319,13 @@ const friendsOf = (table: Record<string, string[]>) => async (u: string): Promis
   // that cannot be driven without a database and a token.
   const rd = (f: string): string => readFileSync(f, 'utf8').replace(/\r\n/g, '\n');
   const api = rd('server/api.ts');
-  check('I2: the account-link callback (a GET the closed-site door skips) is refused on a closed site, before the provider is asked',
-    /const who = readState\(state\);\n\s*if \(!who \|\| who\.provider !== provider\) return back\('error'\);\n[\s\S]{0,300}?if \(await lockdownRefusal\(who\.userId, 'site'\)\) return back\('closed'\);\n\s*const providerUserId = await exchangeForId/.test(api));
+  // `finish` is the write now, and it answers to POST only, which the closed-site door covers
+  const link = api.slice(api.indexOf("if (action === 'finish') {"), api.indexOf('// ---- per-account settings'));
+  const callback = link.slice(link.indexOf('// ---- callback ----'));
+  check('I2: the account-link callback (a GET the closed-site door skips) writes nothing; `finish`, which writes, is a POST',
+    callback.length > 0 && !/exchangeForId|linkProvider|ensureProfile/.test(callback) && /if \(req\.method !== 'POST'\) return json\(405/.test(link));
+  check('link: `finish` refuses every account but the one that started, before the code is spent',
+    link.indexOf('if (who.userId !== user.userId) {') > 0 && link.indexOf('if (who.userId !== user.userId) {') < link.indexOf('await exchangeForId('));
   check('I2: the account page words link=closed', /p === 'closed'/.test(rd('src/ui/LinkedAccounts.tsx')));
   check('I3: ?season= is refused outside int4 (400), not passed to Postgres (500)',
     /sn < 0 \|\| sn > 2147483647\) return json\(400, \{ error: 'bad season' \}\)/.test(api));
@@ -1328,6 +1333,42 @@ const friendsOf = (table: Record<string, string[]>) => async (u: string): Promis
     /timingSafeEqual\(sha\(payload\.verification_token\), sha\(secret\)\)/.test(api) && !/verification_token !== secret/.test(api) && /import \{ createHash, timingSafeEqual \} from 'node:crypto'/.test(api));
   check('I6: no comment claims a stored seed reproduces a draw', !/stored seed reproduces/.test(rd('src/competition/schedule.ts')) && /SEED is\n \* not stored/.test(rd('src/competition/schedule.ts')));
   check('I8: the auth log line does not name the alpha branch', !/alpha branch/.test(rd('server/auth.ts')));
+}
+
+// ---- linking GitHub and Discord -------------------------------------------
+{
+  // the client secrets are what two machines share; nothing else about them is
+  process.env.GITHUB_OAUTH_CLIENT_ID = 'id';
+  process.env.GITHUB_OAUTH_CLIENT_SECRET = 'github-secret';
+  process.env.DISCORD_OAUTH_CLIENT_ID = 'id';
+  process.env.DISCORD_OAUTH_CLIENT_SECRET = 'discord-secret';
+  // a query makes each import its own instance of the module, as two processes would have
+  const load = (n: number): Promise<typeof import('../server/oauthLink')> => import(`../server/oauthLink.ts?machine=${n}`);
+  const [here, there] = [await load(1), await load(2)];
+  const now = 1_800_000_000_000;
+  const state = here.makeState('github', 'user-a', now);
+  check('link: a link started on one machine is read on another', here !== there && there.readState(state, now + 60_000)?.userId === 'user-a');
+  check('link: ...for ten minutes and no longer', there.readState(state, now + 11 * 60_000) === null);
+  const [, ...rest] = state.split('.');
+  check('link: a state belongs to one provider', there.readState(['discord', ...rest].join('.'), now) === null);
+  check('link: a changed account is refused', there.readState(state.replace(rest[0], Buffer.from('user-b').toString('base64url')), now) === null);
+  delete process.env.GITHUB_OAUTH_CLIENT_SECRET;
+  check('link: a provider with no client secret reads no state at all', there.readState(here.makeState('github', 'user-a', now), now) === null);
+
+  // the page takes the code out of the address in its first script, before any other can run
+  const html = readFileSync('index.html', 'utf8');
+  const first = /<script>([\s\S]*?)<\/script>/.exec(html);
+  const run = (hash: string): { win: { __dsimLink?: unknown }; url: string | null } => {
+    const win: { __dsimLink?: unknown } = {};
+    let url: string | null = null;
+    const history = { state: null, replaceState: (_s: unknown, _t: string, u: string) => (url = u) };
+    if (first && /__dsimLink/.test(first[1])) new Function('window', 'location', 'history', first[1])(win, { hash, pathname: '/account' }, history);
+    return { win, url };
+  };
+  check('link: the first script on the page is the one that reads the return', !!first && html.search(/<script[\s>]/) === first.index && /__dsimLink/.test(first[1]));
+  const back = run('#link=github&code=c1&state=s1');
+  check('link: the code and state leave the address and are kept for the page', back.url === '/account' && JSON.stringify(back.win.__dsimLink) === '{"provider":"github","code":"c1","state":"s1"}');
+  check('link: every other address is left alone', run('#tab=users&user=1').url === null && run('').url === null);
 }
 
 // ---- report ----------------------------------------------------------------

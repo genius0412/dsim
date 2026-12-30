@@ -5901,11 +5901,11 @@ async function main(): Promise<void> {
      * and a live provider round trip, none of which this suite has. What is actually at risk
      * is somebody deleting either half while tidying — a reachable `runStarSweep` call, and
      * the `try` around it, since the link is already COMMITTED by then and a GitHub outage
-     * must not turn a good link into `?link=error` and send somebody round OAuth again.
+     * must not turn a good link into an error and send somebody round OAuth again.
      */
     const apiSrc = readFileSync(join(ROOT, 'server/api.ts'), 'utf8');
     const cb = apiSrc.slice(apiSrc.indexOf('const linked = await linkProvider('));
-    const onLink = cb.slice(0, cb.indexOf('return back(linked'));
+    const onLink = cb.slice(0, cb.indexOf('if (!linked) return json(409'));
     check('⚠️ link: a completed GitHub link sweeps IMMEDIATELY — an hourly timer is the bug',
       /runStarSweep\(/.test(onLink), onLink.length ? 'found the callback' : 'CALLBACK NOT FOUND');
     check('...and the sweep is wrapped, so a GitHub outage cannot fail a link already committed',
