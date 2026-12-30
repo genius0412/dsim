@@ -21133,7 +21133,7 @@ const recordDrive: CommandSource = (tick) => {
   check('winter decor: the first-visit card has both answers, each written through setWinter, and Escape keeps the decor',
     ui.includes('onClick={() => setWinter(false)}') && ui.includes('onClick={() => setWinter(true)}') && ui.includes('useEscape(() => setWinter(true))') && ui.includes('aria-modal="false"'));
   check('winter decor: the card shows only while unanswered, and a visit that owes it holds the Wrapped invitation back',
-    kit.includes('winterSeason() && winterChoice() === null') && app.includes('wrappedUi.invite && !winterFirst') && app.includes("useQuiet(screen === 'home' && winterAsk"));
+    kit.includes('winterSeason() && winterChoice() === null') && app.includes('wrappedUi.invite && !winterFirst && !firstStep && !offered') && app.includes('!inActivity && !firstStep && !offered;') && app.includes('useState(setup || offered)') && app.includes("useQuiet(screen === 'home' && winterAsk"));
   check('winter decor: the snow cap on the mark never reaches the Wrapped cards, which copy the mark into an image',
     !/<Logo[^>]*\bcap\b/.test(readFileSync('src/ui/wrapped/Wrapped.tsx', 'utf8') + readFileSync('src/ui/wrapped/cards.tsx', 'utf8')));
 }
@@ -60501,6 +60501,12 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
   const phoneApp = text('src/ui/App.tsx');
   check('phone lobby: the desktop, the lobby and Modes read one table of modes and its reasons',
     [text('src/ui/ModeSelect.tsx'), lobbyText, modesText].every((f) => f.includes('useModeEntries(props)')) && phoneApp.includes('<PhoneModes {...playProps}'));
+  check('phone Modes: a mode that cannot start looks it, and its line says why',
+    modesText.includes("className={`ds-tile${m.off ? ' off' : ''}`}") && modesText.includes('{m.off ?? m.line}') && modeTable.includes('p.signedIn ? undefined : SIGN_IN_FIRST') &&
+      /\.ds-tile\.off \{[^}]*box-shadow: none;/.test(text('src/ui/phone-lobby.css')));
+  check('first minutes: buttons say what they do (setup ends on Done, a record run’s card goes back to Play, a phone is sent to Settings)',
+    /onClick=\{onDone\}>\s*Done\s*</.test(text('src/ui/FirstSetup.tsx')) && (text('src/ui/RecordRun.tsx').match(/^\s+BACK TO PLAY$/gm) ?? []).length === 3 &&
+      text('src/ui/Winter.tsx').includes("{phone ? 'Settings' : 'Configure'}"));
   check('⚠️ phone lobby: Play starts the mode picked last, per game, and never Ranked again while a search runs',
     modeTable.includes("entries.find((e) => e.id === id && !(queued && id === 'ranked')) ?? entries[0]") && modeTable.includes('[game]: next') &&
       text('src/storageKeys.ts').includes('key: LAST_MODE_KEY,'));

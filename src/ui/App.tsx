@@ -101,6 +101,7 @@ import { ModeSelect, type PlayProps } from './ModeSelect';
 import { PlayRehearsal } from './PlayRehearsal';
 import { SoloSetup, type SetupTab } from './SoloSetup';
 import { isPhone, usePhonePages } from './device';
+import { tutorialSeen } from '../tutorial/flag';
 import { PhoneLobby } from './PhoneLobby';
 import { PhoneModes } from './PhoneModes';
 import { MenuStage, stageAtRest, usePhone, type StageView } from './MenuStage';
@@ -1331,10 +1332,13 @@ export function App() {
   // the winter decor, and the card that asks about it. ONE INVITATION A VISIT: a visit that opens with the
   // winter card owed leaves the Wrapped one for the next. Not in an activity, whose storage may not last.
   const winter = useWinter();
-  const winterAsk = useWinterUnasked() && !inActivity;
+  // ...AND NONE in a visit that opened with another first step (setup, a phone's tutorial offer), or while that offer is up
+  const offered = phonePages && !!moduleFor(settings.game).tutorial && !tutorialSeen(settings.game);
+  const [firstStep] = useState(setup || offered);
+  const winterAsk = useWinterUnasked() && !inActivity && !firstStep && !offered;
   const [winterFirst] = useState(() => winterUnasked() && !inActivity);
   const winterQuiet = useQuiet(screen === 'home' && winterAsk && !!winter);
-  const inviteQuiet = useQuiet(screen === 'home' && wrappedUi.invite && !winterFirst);
+  const inviteQuiet = useQuiet(screen === 'home' && wrappedUi.invite && !winterFirst && !firstStep && !offered);
 
   // load the account's display handle once per sign-in. Kept out of AccountSync's
   // effect on purpose: that one is guarded by a module-level `syncedUser` so settings

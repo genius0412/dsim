@@ -257,7 +257,7 @@ export function FirstSetup({
               </button>
             )}
             <button className="ds-btn primary go" onClick={onDone}>
-              Play
+              Done
             </button>
           </>
         )}

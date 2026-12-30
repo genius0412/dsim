@@ -378,6 +378,7 @@ body:has(.ph-lobby, .ph-modes) .ds-queuebar.found > .ds-btn {
   display: grid;
   grid-template-columns: repeat(var(--n), minmax(0, 1fr));
   gap: var(--ds-s-3);
+  container-type: inline-size;
 }
 .ph-modes-list .ds-tile {
   min-height: 44px;
@@ -388,9 +389,26 @@ body:has(.ph-lobby, .ph-modes) .ds-queuebar.found > .ds-btn {
   justify-content: flex-start;
   gap: var(--ds-s-1);
   text-align: left;
+  background: var(--ds-panel);
+}
+/* "Competitions", the longest, whole in its tile: 6.9 of its type's size across, whether the row has four or five */
+.ph-modes-list .ds-tile .t {
+  font-size: clamp(12px, calc((100cqi / var(--n) - 36px) / 6.9), 18px);
 }
 .ph-modes-list .ds-tile :is(.d, .ds-qcount) {
   margin: 0;
+}
+/* cannot start now, and its line says why: a flat outline beside the raised ones */
+.ph-modes-list .ds-tile.off {
+  border-style: dashed;
+  background: transparent;
+  box-shadow: none;
+}
+.ph-modes-list .ds-tile.off .t {
+  color: var(--ds-mut);
+}
+.ph-modes-list .ds-tile.off .d {
+  color: var(--ds-ink);
 }
 .ph-modes-list .ds-tile[aria-pressed='true'] {
   border-color: var(--ds-accent);
