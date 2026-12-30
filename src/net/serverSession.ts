@@ -5,11 +5,12 @@ import type { Transport } from './transport';
 import { setServerNotice } from './notice';
 import { applyPushedStatus } from './siteStatus';
 import { notePersonal, ratingToast, recordToast } from '../eventToasts';
-import { regionLabel, isKnownRegion, selectedServer } from './env';
+import { regionLabel, isKnownRegion, lanActive, selectedServer } from './env';
 import { restoreWireClocks } from './wireClocks';
 import { importVisuals } from './importVisualsClient';
 import {
   CLIENT_CAPS,
+  OTHER_TAB_MESSAGE,
   encodeMsg,
   decodeServerMsg,
   type ServerMsg,
@@ -42,6 +43,10 @@ function deriveServerLabel(reportedRegion: string | undefined, room: string): st
  * actually resolve sub-second spikes (the smoothed RTT number can't). ~3 Hz is a
  * trivial number of tiny frames. */
 const PING_INTERVAL_MS = 300;
+/** a watcher whose pongs arrive but whose snapshots stopped this long ago is watching a match nobody drives */
+const QUIET_MS = 3000;
+/** ...and past the server's 45 s hold on their seats nobody can come back to it */
+const GONE_MS = 60_000;
 /** window of snapshot inter-arrival gaps kept for the rate + jitter estimate */
 const SNAP_WINDOW = 30;
 /** raw RTT samples retained for the ping graph (~36 s at PING_INTERVAL_MS) */
@@ -147,6 +152,12 @@ export class ServerSession implements NetSession {
   /** the server refused to hand our held slot back (`rejoined: ok=false`) — the match ended
    *  or the grace lapsed. Distinct from `failed`, which a plain connection loss also sets. */
   private refused = false;
+  /** why it is over, for the player (`end`) */
+  private ended: string | undefined;
+  private readonly lan: boolean;
+  private lastPongAt = -Infinity;
+  /** the newest snapshot is of a finished match, whose stream stops for its results */
+  private post = false;
 
   // ---- connection-quality diagnostics (for the HUD net readout) --------------
   private pingTimer: ReturnType<typeof setInterval> | null = null;
@@ -215,7 +226,8 @@ export class ServerSession implements NetSession {
     this.region = start.region;
     this.localRobotId = start.yourRobotId;
     this.otherRobots = Math.max(0, start.setups.length - 1);
-    this.serverLabel = deriveServerLabel(start.region, room);
+    this.lan = transport.lan ?? lanActive();
+    this.serverLabel = this.lan ? 'LAN' : deriveServerLabel(start.region, room);
     // take over routing + reconnection handling from the LobbyClient
     transport.onMessage((d) => this.onMessage(d));
     // the imported-robot visuals relay rides this same connection (docs/area/netcode.md, VISUALS RELAY);
@@ -246,6 +258,8 @@ export class ServerSession implements NetSession {
       transport.onReopen(() => {
         // reclaim our in-match slot on the fresh socket; a snapshot resyncs us
         this.failed = false;
+        // a room in a tab keeps the seat through a link hiccup and answers no `rejoin`
+        if (transport.lan) this.connected = true;
         // re-advertise this build's capabilities: a reclaim arrives on a FRESH socket, and the
         // server gates a `'3d'`-physics room at every door it has.
         transport.send(
@@ -262,8 +276,26 @@ export class ServerSession implements NetSession {
     // lane: a lost ping is simply superseded by the next 300 ms probe — no reason
     // to head-of-line block the control stream behind it.
     this.pingTimer = setInterval(() => {
+      if (this.quietFor() > GONE_MS) this.end('The drivers left and nobody came back, so the match is over.');
       transport.send(encodeMsg({ t: 'ping', ts: nowMs() }), { reliable: false });
     }, PING_INTERVAL_MS);
+  }
+
+  /** IT IS OVER AND SAYS WHY. The socket closes too: one left retrying would take the seat back from the tab
+   *  that has it now, or ask for a match that is gone for ever. */
+  private end(why: string): void {
+    this.connected = false;
+    this.failed = true;
+    this.refused = true;
+    this.ended = why;
+    this.transport.close();
+  }
+
+  /** ms since a watcher's last snapshot, while the server still answers and the match is running; else 0 */
+  private quietFor(): number {
+    const t = nowMs();
+    const live = this.spectator && this.connected && !this.post && !this.matchResult && !this.loadHeld();
+    return live && this.lastSnapAt !== null && t - this.lastPongAt < QUIET_MS ? t - this.lastSnapAt : 0;
   }
 
   isHost(): boolean {
@@ -383,10 +415,13 @@ export class ServerSession implements NetSession {
       else quality = 'poor';
     }
     return {
-      waitingFor: this.connected ? null : 'server',
+      waitingFor: this.failed ? null : !this.connected ? 'server' : this.quietFor() > QUIET_MS ? 'drivers' : null,
       desync: false,
       peers: this.otherRobots,
       failed: this.failed,
+      ended: this.ended,
+      taken: this.ended === OTHER_TAB_MESSAGE,
+      lan: this.lan,
       rttMs,
       snapHz,
       jitterMs,
@@ -485,6 +520,7 @@ export class ServerSession implements NetSession {
     this.setups.find((s) => s.id === id)?.spec ?? this.setups[0].spec;
 
   private onMessage(data: string): void {
+    if (this.refused) return; // over: nothing still in flight may reopen it
     // ⚠️ A FRAME IS UNTRUSTED INPUT, AND ON LAN IT COMES FROM ANOTHER PLAYER'S BROWSER
     // (`DataChannelTransport`), not from our own server. `decodeServerMsg` is a bare
     // `JSON.parse`, so malformed bytes throw — and the `null` literal parses FINE and then
@@ -536,6 +572,7 @@ export class ServerSession implements NetSession {
       this.snapshot = { serverTick: m.serverTick, world, cmds, ackInputTick: m.ackInputTick };
       this.appliedTick = m.serverTick; // this is now our baseline; ACK it on next input
       this.connected = true; // snapshots flowing ⇒ we're synced
+      this.post = world.match.phase === 'post';
       // time the gap since the last snapshot for the rate + jitter readout. A huge
       // gap (backgrounded tab / a reconnect keyframe) is discarded so it can't
       // poison the jitter estimate — start a fresh window instead.
@@ -551,6 +588,7 @@ export class ServerSession implements NetSession {
       }
       this.lastSnapAt = t;
     } else if (m.t === 'pong') {
+      this.lastPongAt = nowMs();
       // round-trip sample → exponentially-weighted moving average (favour recent)
       const sample = nowMs() - m.ts;
       this.rttMs = this.rttMs === null ? sample : this.rttMs * 0.6 + sample * 0.4;
@@ -585,7 +623,16 @@ export class ServerSession implements NetSession {
       setServerNotice(m.message ? { kind: m.kind, message: m.message, until: m.until } : null);
     } else if (m.t === 'siteStatus') {
       applyPushedStatus(m.lockdown ?? null, m.banners ?? []);
+    } else if (m.t === 'error') {
+      // Refused on the way back in, replaced by another tab, or removed: nothing more is coming. Any other
+      // error during a match is about one action, and the match goes on.
+      if (!this.connected || m.message === OTHER_TAB_MESSAGE || m.code === 'kicked' || m.code === 'banned') this.end(m.message);
     } else if (m.t === 'matchStart') {
+      // a watcher who reconnects to the match whose results are up: it is re-sent without them, so keep ours
+      if (this.spectator && this.matchResult && (m.gen ?? 0) === this.gen && m.seed === this.seed) {
+        this.connected = true;
+        return;
+      }
       // a host restart: adopt the new seed/setups/game and rebuild
       this.seed = m.seed;
       this.setups = m.setups;
@@ -653,10 +700,7 @@ export class ServerSession implements NetSession {
         // the grace window lapsed / the match is gone — the held slot can't be
         // reclaimed. Surface it as a hard failure so the HUD shows the "connection
         // lost" panel (MENU/refresh) instead of spinning "reconnecting" forever.
-        this.connected = false;
-        this.failed = true;
-        this.refused = true;
-        this.transport.close();
+        this.end('The match ended, the server restarted, or you were away for more than 45 seconds.');
       } else if (typeof m.gen === 'number') {
         /**
          * ADOPT THE ROOM'S GENERATION. A session rebuilt from a SAVED `matchStart` holds
@@ -667,8 +711,12 @@ export class ServerSession implements NetSession {
          */
         this.gen = m.gen;
       }
-      // a reclaimed seat says it can play again, in case the report was lost with the socket
-      if (m.ok) this.viewSentGen = -1;
+      if (m.ok) {
+        // said here, not by the next snapshot: a finished match sends no newer one
+        this.connected = true;
+        // a reclaimed seat says it can play again, in case the report was lost with the socket
+        this.viewSentGen = -1;
+      }
     }
     // 'drop' is reflected in the next snapshot already; nothing to do here
   }

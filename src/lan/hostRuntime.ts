@@ -47,6 +47,7 @@ const ROOM_BOOT_TIMEOUT_MS = 20_000;
  * `onMessage`. The lane hint is accepted and ignored, honestly — there is no wire to reorder.
  */
 class LoopbackTransport implements Transport {
+  readonly lan = true;
   private messageCb: ((data: string) => void) | null = null;
   private openCb: (() => void) | null = null;
   private failCb: (() => void) | null = null;

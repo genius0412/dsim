@@ -2252,7 +2252,7 @@ export function Lobby({
         capacity={capacity}
         isHost={isHost}
         record={isRecord}
-        canWatch={canWatch({ record: isRecord, lan: lanActive(), activity: !!group })}
+        canWatch={canWatch({ record: isRecord, lan: lobbyRef.current?.transport.lan ?? lanActive(), activity: !!group })}
         canSeat={!lanActive()}
         onTake={(a) => (spectating ? takeSeat(a) : setAlliance(a))}
         onWatch={() => watchRoom(code, true)}

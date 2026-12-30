@@ -234,6 +234,8 @@ export const ROOM_CAPACITY = 4;
  * second copy in the UI would drift the first time either is tuned.
  */
 export const RANKED_JOIN_GRACE_MS = 20000;
+/** what a match's old tab is told when another one takes the seat; the client reads it by this text (it has no code) */
+export const OTHER_TAB_MESSAGE = 'This match is open in another tab now.';
 export const STRATEGY_DURATION_MS = 20000;
 
 /** who runs the service — the staff badge beside a name. Lives here rather than

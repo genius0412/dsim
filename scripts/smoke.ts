@@ -20391,7 +20391,7 @@ const recordDrive: CommandSource = (tick) => {
       !rules.canWatch({ record: true, lan: false, activity: false }) &&
       !rules.canWatch({ record: false, lan: true, activity: false }) &&
       !rules.canWatch({ record: false, lan: false, activity: true }) &&
-      lobby.includes('canWatch={canWatch({ record: isRecord, lan: lanActive(), activity: !!group })}'));
+      lobby.includes('canWatch={canWatch({ record: isRecord, lan: lobbyRef.current?.transport.lan ?? lanActive(), activity: !!group })}'));
   const seat = (clientId: string, bot?: string) => ({ clientId, bot });
   check('spectate: the host can watch only when another driver, not a bot, is there to take the room',
     rules.watchBlocked([seat('h')], 'h', 'h') !== null &&
@@ -61491,6 +61491,167 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
   check('⚠️ room blip: the bar says it is reconnecting, and READY and START wait',
     /const startWarn = slowConnect \? RECONNECTING/.test(lobbySrc) && /disabled: slowConnect \|\| \(!startLegal/.test(lobbySrc) && /disabled: slowConnect \|\| !canStart/.test(lobbySrc));
   check('results: an auto-only match drops the later periods’ empty rows', /if \(hud\.autoOnly\) sections = sections\.filter/.test(readFileSync('src/ui/Results.tsx', 'utf8')));
+}
+
+/**
+ * A MATCH SAYS WHY IT STOPPED (NET-3 to NET-6, REPLAY-1, REPLAY-2, REPLAY-10): the real room and the real
+ * session, with the server's own sockets left out. The cards are `src/net/linkCard.ts`.
+ */
+{
+  // reads `import.meta.env`, which only a bundler defines
+  const dir = mkdtempSync(joinPath(tmpdir(), 'dsim-link-'));
+  const { pathToFileURL } = await import('node:url');
+  const { build } = await import('esbuild');
+  await build({ entryPoints: ['src/net/serverSession.ts'], bundle: true, platform: 'node', format: 'esm', outdir: dir, outExtension: { '.js': '.mjs' }, define: { 'import.meta.env': '{}' }, loader: { '.wasm': 'binary' }, logLevel: 'silent' });
+  const { ServerSession } = (await import(pathToFileURL(joinPath(dir, 'serverSession.mjs')).href)) as typeof import('../src/net/serverSession');
+  rmSync(dir, { recursive: true, force: true });
+  const { linkCard } = await import('../src/net/linkCard');
+  type Frame = Record<string, any>;
+  class Tx {
+    isOpen = true;
+    msg: (d: string) => void = () => {};
+    reopen: () => void = () => {};
+    down: () => void = () => {};
+    fail: () => void = () => {};
+    peer: (m: Frame) => void = () => {};
+    constructor(readonly lan?: boolean) {}
+    send(d: string): void { if (this.isOpen) this.peer(JSON.parse(d)); }
+    onMessage(cb: (d: string) => void): void { this.msg = cb; }
+    onOpen(cb: () => void): void { cb(); }
+    onReopen(cb: () => void): void { this.reopen = cb; }
+    onDown(cb: () => void): void { this.down = cb; }
+    onFail(cb: () => void): void { this.fail = cb; }
+    close(): void { this.isOpen = false; }
+    say(m: Frame): void { if (this.isOpen) this.msg(JSON.stringify(m)); }
+  }
+  const real = performance.now.bind(performance);
+  let skew = 0;
+  performance.now = () => real() + skew;
+  const later = (ms: number): Promise<void> => { skew += ms; return new Promise((r) => setTimeout(r, 350)); }; // one probe of the ping timer
+  const mk = (code: string, watch = false, lan?: boolean) => {
+    const got: Frame[] = [];
+    const room = new Room(code, () => {}, { kind: 'record', record: 'solo', game: 'decode' } as never);
+    const player = { clientId: 'A', name: 'a', teamName: '', teamNumber: 1, alliance: 'blue', startIndex: 0, ready: true, spec: { ...DEFAULT_SPEC }, assists: { ...DEFAULT_ASSISTS } };
+    const tx = new Tx(lan);
+    const frames: Frame[] = [];
+    const seat = { id: 'A', send: (m: Frame) => { got.push(m); if (!watch) tx.say(m); }, player, connected: true, disconnectAt: 0, caps: CLIENT_CAPS };
+    room.add(seat as never);
+    if (!got.some((m) => m.t === 'matchStart')) room.onMessage('A', { t: 'start' } as never);
+    (room as any).stopLoop();
+    const toWatcher = (): void => room.addSpectator({ id: 'W', send: (m: Frame) => { frames.push(m); tx.say(m); }, player: { ...player, clientId: 'W', name: 'w' }, connected: true, disconnectAt: 0, caps: CLIENT_CAPS } as never);
+    if (watch) toWatcher();
+    const start = (watch ? frames : got).find((m) => m.t === 'matchStart')!;
+    const token = [...got].reverse().find((m) => m.seatToken)?.seatToken ?? '';
+    const s = new ServerSession(tx as never, !watch, start as never, watch ? 'W' : 'A', code, watch, token);
+    let conn = (seat as any).conn;
+    let gone = false;
+    tx.peer = (m) => {
+      if (m.t === 'ping') tx.say({ t: 'pong', ts: m.ts });
+      if (lan || m.t !== 'rejoin') return; // a room in a tab answers none
+      const nc = gone ? null : room.reattach('A', (x) => { got.push(x); tx.say(x); }, undefined, undefined, m.seatToken, false, m.caps);
+      if (nc === null) tx.say({ t: 'rejoined', ok: false });
+      else conn = nc;
+    };
+    const blip = (): void => {
+      tx.isOpen = false;
+      tx.down();
+      if (watch) room.detach('W'); else room.detach('A', conn);
+      tx.isOpen = true;
+      if (watch) toWatcher(); else tx.reopen(); // a watcher's lobby client asks to watch again
+    };
+    const finish = (): void => { for (let i = 0; i < 20000 && !(room as any).finalized; i++) (room as any).runTurn(1); };
+    return { room, tx, s, token, blip, finish, forget: () => { gone = true; }, end: () => { s.dispose(); (room as any).stop?.(); } };
+  };
+  const where = { watching: false, over: false, hosting: false };
+  {
+    const g = mk('lost1');
+    g.finish();
+    const had = !!g.s.getMatchResult();
+    g.blip();
+    const one = g.s.status().waitingFor;
+    g.blip();
+    check('⚠️ link: two blips on the results leave nothing over them', had && one === null && g.s.status().waitingFor === null && !g.s.status().failed, `${had} ${one} ${g.s.status().waitingFor}`);
+    g.forget();
+    g.blip();
+    check('link: a seat that is gone ends the session with its reason', g.s.status().failed && /restarted/.test(g.s.status().ended ?? '') && !g.tx.isOpen);
+    g.end();
+  }
+  {
+    const g = mk('lost2', true);
+    g.finish();
+    const had = !!g.s.getMatchResult();
+    g.blip();
+    check('⚠️ link: a watcher’s blip on the results keeps them', had && !!g.s.getMatchResult() && g.s.status().waitingFor === null);
+    g.end();
+  }
+  {
+    const g = mk('lost3');
+    g.room.advanceForTest(60);
+    g.tx.say({ t: 'error', message: 'Not a Zenith auto file.' });
+    check('link: an error about one action does not end the match', !g.s.status().failed && g.tx.isOpen);
+    g.room.reattach('A', () => {}, undefined, undefined, g.token, false, CLIENT_CAPS);
+    const st = g.s.status();
+    check('⚠️ link: a match opened in another tab ends here, says so, and does not reconnect to take it back',
+      st.failed && st.taken === true && !g.tx.isOpen && /another tab/.test(linkCard(st, where)?.text ?? ''), JSON.stringify(st));
+    g.end();
+  }
+  {
+    const g = mk('lost4', true);
+    g.room.advanceForTest(60);
+    g.tx.down();
+    const trying = linkCard(g.s.status(), { ...where, watching: true });
+    g.tx.say({ t: 'error', message: 'That match is no longer live.' });
+    const st = g.s.status();
+    check('⚠️ link: a watcher refused on the way back is told why, and the socket is closed',
+      trying?.trying === true && !/place/.test(trying.text) && st.failed && linkCard(st, where)?.text === 'That match is no longer live.' && !g.tx.isOpen, JSON.stringify(st));
+    g.end();
+  }
+  {
+    const g = mk('lost5', true);
+    g.room.advanceForTest(60);
+    await later(0);
+    const live = g.s.status().waitingFor;
+    g.room.detach('A');
+    await later(4000);
+    await later(0);
+    const quiet = g.s.status();
+    g.room.advanceForTest(60);
+    const back = g.s.status().waitingFor;
+    await later(61_000);
+    await later(0);
+    await later(0);
+    const over = g.s.status();
+    check('⚠️ link: a watcher of a match with no drivers sees why it stands still, and it clears if one comes back',
+      live === null && quiet.waitingFor === 'drivers' && !quiet.failed && /drivers have left/.test(linkCard(quiet, where)?.text ?? '') && back === null, `${live} ${quiet.waitingFor} ${back}`);
+    check('⚠️ link: ...and once nobody can come back it is over, with no socket left open', over.failed && /nobody came back/.test(over.ended ?? '') && !g.tx.isOpen);
+    g.end();
+  }
+  {
+    const g = mk('lost6', false, true);
+    g.room.advanceForTest(60);
+    g.tx.down();
+    g.tx.reopen();
+    check('link: a LAN link that recovers is connected again', g.s.status().waitingFor === null && g.s.status().server === 'LAN');
+    g.tx.fail();
+    const card = linkCard(g.s.status(), where);
+    check('⚠️ link: a LAN guest whose host left is told so, with nothing to refresh', card?.text === 'The host left, so the match is over.' && !card.refresh, JSON.stringify(card));
+    g.end();
+    const c = mk('lost7');
+    c.tx.down();
+    const trying = linkCard(c.s.status(), where);
+    c.tx.fail();
+    check('link: an outage keeps trying and says for how long, and only then offers a refresh',
+      trying?.trying === true && /about a minute/.test(trying.text) && /45 seconds/.test(trying.text) && linkCard(c.s.status(), where)?.refresh === true);
+    c.end();
+  }
+  performance.now = real;
+  const gv = readFileSync('src/ui/GameView.tsx', 'utf8');
+  const app = readFileSync('src/ui/App.tsx', 'utf8');
+  check('⚠️ link: no match menu opens under the connection card, and Esc leaves from it unless a run is coming back',
+    gv.includes('if (cardUp.current) return;') && gv.includes('reconnecting: lostLink && !!card?.trying && toLose && !session?.spectator,'));
+  check('⚠️ link: another tab’s match keeps its rejoin record', gv.split('(h.net?.failed && !h.net.taken)').length === 3 && app.includes('if (soloRecord && !session?.status().taken) clearActiveGame();'));
+  check('⚠️ watch: a refusal is shown and its socket closed, and a second press closes the first',
+    app.includes("lobby.on('error', gone);") && app.includes("lobby.on('closed', () => gone(") && /const gone = \(why: string\): void => \{\n\s+transport\.close\(\);/.test(app) && app.includes('watchTry.current?.close();'));
 }
 
 console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAILURES`);

@@ -18,6 +18,8 @@ import { keysOfStroke } from '../input/keyboard';
 import { ControlsTable, controlRows, type ControlRow } from './ControlsTable';
 import { CONTROL_HINT_KEY } from '../storageKeys';
 import { menuKeyDoes, pressIsRobots, runToLose } from '../matchMenu';
+import { linkCard } from '../net/linkCard';
+import { tabHosting } from '../lan/hosting';
 import { POWER_DRAW_MAX } from '../config';
 import { MobileControls, useViewport } from './MobileControls';
 import { useTurn } from './PhoneScreens';
@@ -404,7 +406,10 @@ export function GameView({
   /** a match menu, on every device. `menuRestart`: it was opened by the restart button, on Start over */
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuRestart, setMenuRestart] = useState(false);
+  /** the connection card is up: no menu opens under it, to appear when the link comes back */
+  const cardUp = useRef(false);
   const openMenu = (restart = false): void => {
+    if (cardUp.current) return;
     setMenuRestart(restart);
     setMenuOpen(true);
   };
@@ -673,7 +678,7 @@ export function GameView({
       clearTimer = window.setInterval(() => {
         if (!session) return;
         const h = controller.getHud();
-        if (h && (h.phase === 'post' || h.net?.failed)) clearActiveGame();
+        if (h && (h.phase === 'post' || (h.net?.failed && !h.net.taken))) clearActiveGame(); // another tab still needs it
       }, 250);
     }
 
@@ -690,7 +695,7 @@ export function GameView({
         // is Home still offering to rejoin a match that has already been decided.
         if (session) {
           const h = controller.getHud();
-          if (h && (h.phase === 'post' || h.net?.failed)) clearActiveGame();
+          if (h && (h.phase === 'post' || (h.net?.failed && !h.net.taken))) clearActiveGame();
         }
         controller.dispose();
         controllerRef.current = null;
@@ -868,9 +873,14 @@ export function GameView({
   const vp = useViewport();
   const stage = coarsePointer ? touchStage(vp) : null;
   const pad = usePad();
-  const lostLink = !!hud?.net && (hud.net.failed || hud.net.waitingFor === 'server');
   /** the results are on screen: the field has settled, or the score is not coming */
   const over = hud?.phase === 'post' && (hud.resultFinal || hud.resultLost);
+  /** why the match stopped. Over the results it can be put away, and stays away until it says something else. */
+  const card = hud?.net ? linkCard(hud.net, { watching: !!session?.spectator, over: !!over, hosting: tabHosting() }) : null;
+  const [cardSeen, setCardSeen] = useState('');
+  const cardTitle = useRef<HTMLHeadingElement>(null);
+  const lostLink = !!card && !(over && cardSeen === card.title);
+  cardUp.current = lostLink;
   const toLose = !!hud && runToLose(hud.phase, over);
   /** A RUN THIS PLAYER IS DRIVING. Esc, MENU and the pad's menu button open the match menu in one, and leave at
    *  once from everything else: loading, the start card, the countdown, the results, a dead link, watching. */
@@ -884,7 +894,7 @@ export function GameView({
       running,
       turned,
       editing: editingLayout,
-      reconnecting: lostLink && !hud?.net?.failed,
+      reconnecting: lostLink && !!card?.trying && toLose && !session?.spectator,
       sinceClosed: performance.now() - closedAt.current,
     });
     if (does === 'close') setMenuOpen(false);
@@ -1139,26 +1149,19 @@ export function GameView({
           onDone={layoutDone}
         />
       )}
-      {hud?.net && lostLink && (
-        <MatchOverlay titleId="gv-net-title" scrim="net-overlay" card="net-overlay-card">
-          {hud.net.failed ? (
-            <>
-              <h3 className="ds-dialog-title" id="gv-net-title">Connection lost</h3>
-              <p>The server may have restarted. Refresh the page to reconnect.</p>
-              <div className="overlay-buttons">
-                <button onClick={() => window.location.reload()}>REFRESH</button>
-                <button className="secondary" onClick={onExit}>
-                  MENU
-                </button>
-              </div>
-            </>
-          ) : (
-            <>
-              <div className="net-spinner" />
-              <h3 className="ds-dialog-title" id="gv-net-title">Reconnecting…</h3>
-              <p>Your run keeps going.</p>
-            </>
-          )}
+      {card && lostLink && (
+        // the title takes the focus: a Space or Enter meant for the robot must not press MENU
+        <MatchOverlay titleId="gv-net-title" scrim="net-overlay" card="net-overlay-card" focusOn={cardTitle}>
+          {card.trying && <div className="net-spinner" />}
+          <h3 className="ds-dialog-title" id="gv-net-title" ref={cardTitle} tabIndex={-1}>{card.title}</h3>
+          <p>{card.text}</p>
+          <div className="overlay-buttons">
+            {over && <button onClick={() => setCardSeen(card.title)}>SEE RESULTS</button>}
+            {card.refresh && <button onClick={() => window.location.reload()}>REFRESH</button>}
+            <button className="secondary" onClick={onExit}>
+              MENU
+            </button>
+          </div>
         </MatchOverlay>
       )}
       {hud && (
@@ -1798,7 +1801,7 @@ function Hud({
                 </span>
               )}
               {/* plain `.chip`, like SPEC: both are neutral facts, and `.chip.on` is the ready/ok green */}
-              {hud.net?.server && <span className="chip">SERVER {hud.net.server}</span>}
+              {hud.net?.server && <span className="chip">{hud.net.lan ? 'LAN' : `SERVER ${hud.net.server}`}</span>}
             </div>
           )}
         </div>

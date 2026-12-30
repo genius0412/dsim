@@ -48,6 +48,7 @@ import {
   ROOM_REACTIONS,
   ROOM_RETURN_MS,
   RANKED_JOIN_GRACE_MS,
+  OTHER_TAB_MESSAGE,
   READY3D_DEADLINE_MS,
   LOAD_HOLD_MAX_MS,
   STRATEGY_DURATION_MS,
@@ -2452,7 +2453,7 @@ export class Room {
     if (c.connected) {
       c.send({
         t: 'error',
-        message: 'This match is open in another tab now.',
+        message: OTHER_TAB_MESSAGE,
       });
     }
     c.send = send;

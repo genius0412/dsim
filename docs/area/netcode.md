@@ -613,6 +613,15 @@ The old P2P lockstep/mesh/TURN/Supabase-lobby is DELETED. Full roadmap: `docs/ne
   choppiness signal** — surface it when diagnosing lag reports.
 - **RECONNECTION**: the server holds a dropped slot `RECONNECT_GRACE_MS` (`detach`/`reattach`/
   `checkGrace`), the transport auto-reconnects, the session re-sends `rejoin`.
+- **A SESSION THAT IS OVER SAYS WHY AND CLOSES ITS SOCKET** (`ServerSession.end`, 2026-12-30; `NetStatus.ended`). Three
+  things end it: `rejoined: ok=false`; an `error` while disconnected; and, while connected, being kicked, banned or
+  replaced by another tab. The last has no code, so both ends share the sentence (`OTHER_TAB_MESSAGE`): rewording it
+  breaks the builds already out. Any other `error` in a match is about one action. ⚠️ A replaced tab that kept
+  retrying would take the seat back. Its rejoin record stays, since the other tab needs it (`NetStatus.taken`).
+  - **A watcher is told when nobody drives** (`waitingFor: 'drivers'`): pongs arrive, snapshots stopped 3 s ago, no
+    result and no load hold. The server sends nothing for this. After 60 s, past the 45 s hold, the session ends.
+  - **`rejoined: ok=true` is what reconnects a driver**, not the next snapshot: a finished match sends no newer one.
+  - **An outage keeps the whole retry budget** (`MAX_RECONNECT_ATTEMPTS`). A LAN tab's link (`Transport.lan`) has none.
 - ⚠️ **A REJOIN MUST CARRY THE MATCH GENERATION, OR THE ROBOT DOES NOT MOVE AND NOTHING LOOKS
   BROKEN.** `Room.onInput` drops any input stamped with a stale `gen` — that is what lets a
   rematch rebuild a world in place — and the Home rejoin card builds a FRESH `ServerSession`

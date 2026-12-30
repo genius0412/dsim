@@ -416,6 +416,7 @@ export async function acceptLanGuest(
  * with the room code, which is a thing the player can actually do.
  */
 export class DataChannelTransport implements Transport {
+  readonly lan = true;
   private messageCb: ((data: string) => void) | null = null;
   private openCb: (() => void) | null = null;
   private reopenCb: (() => void) | null = null;

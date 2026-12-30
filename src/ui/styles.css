@@ -2852,7 +2852,7 @@ button {
   display: grid;
   place-items: center;
   background: var(--ds-scrim);
-  z-index: 40;
+  z-index: 41; /* over the results (`.rv`, 40) */
 }
 .net-overlay-card {
   background: var(--ds-panel);
@@ -2864,7 +2864,8 @@ button {
 }
 /* the SIZE comes from `.ds-dialog-title` above, shared with the shell dialogs; only the
    margin is this card's own (it is not a flex column, so it cannot own the gap). */
-.net-overlay-card h3 { margin: var(--ds-s-2) 0 var(--ds-s-1); }
+/* it takes the focus so that no button does (`GameView`), and a title is no control to ring */
+.net-overlay-card h3 { margin: var(--ds-s-2) 0 var(--ds-s-1); outline: none; }
 .net-overlay-card p { color: var(--ds-mut); font-size: 13px; margin-bottom: 14px; }
 .net-spinner {
   width: 34px;

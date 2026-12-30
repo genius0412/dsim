@@ -1510,6 +1510,10 @@ export function App() {
   // the server refused to give a saved seat back — the match ended or its grace lapsed.
   // Declared here rather than with the other overlays below because `rejoinGame` sets it.
   const [rejoinGone, setRejoinGone] = useState(false);
+  /** why the match somebody pressed Watch on cannot be watched (`spectateRoom`) */
+  const [watchGone, setWatchGone] = useState<string | null>(null);
+  /** the Watch press still waiting for its match: one at a time */
+  const watchTry = useRef<WebSocketTransport | null>(null);
   // A backgrounded ranked search that PAIRED. The match will not wait — the server
   // holds the slot for RANKED_JOIN_GRACE_MS and then forfeits it — so this takes the
   // screen back rather than offering a choice, and a solo run in flight is discarded
@@ -1697,6 +1701,11 @@ export function App() {
       }
       window.clearInterval(watch);
       settle();
+      // another tab has the match now: its record is that tab's too, and the match view says so
+      if (st.taken) {
+        show();
+        return;
+      }
       clearActiveGame();
       setActiveGame(null);
       // an ordinary drop, not a refusal: the player really is in that match, so open it and
@@ -1759,6 +1768,8 @@ export function App() {
       navigate('lobby');
       return;
     }
+    watchTry.current?.close();
+    watchTry.current = null;
     let transport: WebSocketTransport;
     try {
       const r = roomJoinRegion(region, selectedServer()?.region ?? '');
@@ -1768,8 +1779,17 @@ export function App() {
     } catch {
       return;
     }
+    watchTry.current = transport;
     const lobby = new LobbyClient(transport);
+    const gone = (why: string): void => {
+      transport.close();
+      watchTry.current = null;
+      setWatchGone(why);
+    };
+    lobby.on('error', gone);
+    lobby.on('closed', () => gone('The server can’t be reached. Check your connection and try again.'));
     lobby.on('matchStart', (m) => {
+      watchTry.current = null;
       const s = new ServerSession(transport, false, m, lobby.clientId, code, true);
       setSession(s);
       setSessionKind(null); // spectating — no run of our own to restart
@@ -2143,7 +2163,7 @@ export function App() {
      * going back is what stops the away ticks accruing against your standing.
      */
     const soloRecord = sessionKind === 'record' && !sessionCoop;
-    if (soloRecord) clearActiveGame();
+    if (soloRecord && !session?.status().taken) clearActiveGame();
     session?.dispose();
     setSession(null);
     setSessionKind(null);
@@ -2750,7 +2770,7 @@ export function App() {
   const legalScreen = screen === 'privacy' || screen === 'terms';
   /** the claim and notice dialogs wait for every other modal this shell can raise, and for a popup:
    *  a popup can be a live room or the ranked strategy window, which a backdrop must never cover */
-  const modalsWait = legalScreen || annActive || showChainDisclaimer || blockedByActive || rejoinGone || badStart || startBlocked || !!pendingStart || !!popup;
+  const modalsWait = legalScreen || annActive || showChainDisclaimer || blockedByActive || rejoinGone || !!watchGone || badStart || startBlocked || !!pendingStart || !!popup;
 
   return (
     <FriendsProvider
@@ -3206,6 +3226,14 @@ export function App() {
           </p>
           <div className="overlay-buttons ds-dialog-actions">
             <button onClick={() => setRejoinGone(false)}>Back to menu</button>
+          </div>
+        </OverlayDialog>
+      )}
+      {watchGone && (
+        <OverlayDialog title="Can’t watch that match" onClose={() => setWatchGone(null)}>
+          <p className="ds-sub overlay-sub">{watchGone}</p>
+          <div className="overlay-buttons ds-dialog-actions">
+            <button onClick={() => setWatchGone(null)}>OK</button>
           </div>
         </OverlayDialog>
       )}

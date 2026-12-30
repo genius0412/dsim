@@ -50,13 +50,19 @@ export interface Snapshot {
 }
 
 export interface NetStatus {
-  /** what a stall is waiting on (null when healthy) — e.g. 'server' while
-   * reconnecting; the HUD surfaces it */
+  /** what a stall is waiting on (null when healthy): 'server' while reconnecting, 'drivers' for a
+   * watcher of a match nobody is driving; the HUD surfaces it */
   waitingFor: string | null;
   desync: boolean;
   peers: number;
   /** reconnection budget exhausted (server likely restarted) — prompt a refresh */
   failed: boolean;
+  /** why the session is over for good, in a sentence; absent when only the retries ran out */
+  ended?: string;
+  /** `ended` because another tab took the seat, which can be taken back */
+  taken?: boolean;
+  /** the room is on somebody's computer, not a server of ours */
+  lan?: boolean;
   // ---- connection-quality diagnostics (null until measured / solo path) -------
   /** smoothed round-trip time to the server in ms (ping → pong) */
   rttMs: number | null;

@@ -52,6 +52,8 @@ export interface Transport {
   onFail(cb: () => void): void;
   close(): void;
   readonly isOpen: boolean;
+  /** the far end is a room in a player's browser tab */
+  readonly lan?: boolean;
 }
 
 const RECONNECT_DELAY_MS = 1000;
