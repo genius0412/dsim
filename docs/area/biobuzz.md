@@ -2826,9 +2826,8 @@ penalized once for crossing and tapping a robot in auto. Fix that. Also overposs
 penalties." Both per-robot latches are gone from `penalties.ts`.
 
 - **G407** bills every STRATEGIC instance: each 6+ streak sustained past `BB_MOMENTARY_S`, and
-  each 5+ instance from the second onward. Nothing debounces it — the two `qualified` flags are
-  the single tick a streak crosses MOMENTARY, so a pile has to drop below the count and climb
-  back to qualify again. `bb.held[robot].g407billed` is still written, as the HUD's
+  each 5+ instance from the second onward. From `SIM_PATCH` 30 one instance draws one MAJOR at most,
+  and an unbroken hold is a new instance every 10 s: see "LET ONE GO" below. `bb.held[robot].g407billed` is still written, as the HUD's
   `controlMajor` marker and nothing else.
 - **G402** bills every crossing, and what makes two ticks one instance is a RE-ARM WINDOW
   (`BB_G402_REARM_S`, 1 s) kept on `world.penalties.episodes` — DECODE's own episode debounce,
@@ -2840,6 +2839,45 @@ penalties." Both per-robot latches are gone from `penalties.ts`.
   second hit the owner reported, which is the worse direction to be wrong in.
 - The rules lane's `bill()` now advances `world.time`, because `step.ts` does and the window is
   measured against it. A fixture with a frozen clock holds every window open forever.
+
+## 2026-12-30 — LET ONE GO: A BUMP IS FREE, TAKING A FIFTH WITH YOU IS NOT (`SIM_PATCH` 30)
+
+Baron's ruling, for both games. The manual gives no times, so every number here is ours, and they are shared
+constants in `src/config.ts`. `overGrace` (`src/sim/penalties.ts`) decides WHEN too many is a violation;
+`controlledArtifacts` still decides WHICH loose elements are herded. A game passes it an `OverRule`: its limit, its
+lowered mouths and its solids.
+
+| the fifth is | called after |
+|---|---|
+| in the hopper, riding on the frame (`bbAboard`), or in a LOWERED mouth and going with the robot | `POSSESSION_TAKE_S` 1.5 s |
+| in a lowered mouth and trapped on a wall, a FLOWER foot or a HIVE frame bar, with the stick pushing into it | `POSSESSION_WALL_S` 2 s |
+| pushed on a flat side, or behind another element | `POSSESSION_SHOVE_S` 3 s or `POSSESSION_SHOVE_DIST` 96 in |
+
+- **It is one clock per robot**, from the tick the count passes four, and it drains at `POSSESSION_LEAK` so flicking a pile
+  along adds up. `pen.over[robot]` is `{ t, n, c }`: the share of the grace spent (1 is called), the count now, and per
+  element how much of the 24 in below it has come. A driver's HUD can read `n` before the call.
+- **Letting go stops it at once.** A loose element counts only while the robot is moving and not backing off it, or is
+  pressing it on a wall. Letting go 1 s after the cue, by stopping or backing off, drew nothing in 108 of 108 driven runs.
+  A clock that ran on through `POSSESSION_BRIDGE_S` warned drivers who had already let go.
+- **"Going with the robot" is the herd test OR 24 in in the mouth at any speed** (`POSSESSION_CREEP_DIST`). The herd test
+  never sees a push under 22 in/s, so creeping a fifth up the field was free. The distance is per ELEMENT: kept per robot,
+  ploughing one pile made the next ball it met count on contact.
+- **A ball stops counting 0.5 s after contact ends** (`POSSESSION_BRIDGE_S`, in `controlledArtifacts`, so DECODE too). The
+  hold used to outlive the contact by up to 9 s, and drew MAJORs with nothing near the robot.
+- **One long hold is one offence.** A dip shorter than `BB_CONTROL_REARM_S` stops the 5+ and 6+ clocks instead of
+  zeroing them, an instance draws one MAJOR at most (`held.g407rep`), and an unbroken hold is a new instance every
+  `BB_CONTROL_AGAIN_S` (10 s). Five held for 60 s is six warnings and five MAJORs.
+- **Known gaps.** A full-speed run up the field ends before 1.5 s is up. Pulses of half stick or more throw the ball 5
+  to 25 in ahead, so it is in the intake for under a quarter of the run and one crossing draws nothing. Two partners each
+  have their own clock.
+- **Measured** on 12 careless bot matches (`controlGuard` off, 2D and 3D): 32 warnings before, 1 now, for a POLLEN that
+  rode on top of a full robot for 1.5 s.
+
+**THE AUTO-TO-TELEOP BREAK.** Robots are frozen for it, so what was billed at the buzzer is the same instance when play
+resumes, and what was still being counted is forgotten. `holdEpisodes` keeps the live episode keys current, `bb.foulEdge`
+and the live G408 instances are kept, and the herd, grace, G407 and pin clocks are cleared. Before, the first tick of TELEOP
+billed a NECTAR in a FLOWER, a held pile and a held opponent NECTAR all over again. A held opponent NECTAR keeps its one
+WARNING, and its 3 s to be ejected run from the start of TELEOP. Checks: the CONTROL lane (`overGraceChecks`, `breakChecks`).
 
 ---
 
@@ -3568,7 +3606,7 @@ re-simulates the match it was (golden `'biobuzz 2v2 (2d) @ patch 12'`, fixed `PI
 | G408 forced | billed | an opponent within a NECTAR's width driving at you (`BB_G204_SHOVE_STICK`) while you are NOT driving toward the element (`BB_G204_OWN_STICK`) is excused while momentary (`bbForcedInto`) | G204 |
 | mouth carve-out | any element at a running mouth was "on its way in" | only one this intake can take (`ControlGeometry.takes`: `bbIntakeAccepts` and the bar) | herding |
 | G407 STRATEGIC | MAJOR | MAJOR + YELLOW CARD per MATCH (`awardCard`, latch `g407card`); the MAJOR still bills per instance | Table 10-4, owner 2026-09-22 |
-| G407 REPEATED | — | the 3rd 5+ instance this match is STRATEGIC however short (`BB_G407_REPEAT_N`); instances re-arm on `pen.episodes['g407-<id>']`, 1 s | QA23 |
+| G407 REPEATED | — | the 3rd 5+ instance this match is STRATEGIC however short (`BB_G407_REPEAT_N`); instances re-arm on `pen.episodes['g407-<id>']`, 1 s, and from `SIM_PATCH` 30 an unbroken one counts again every 10 s | QA23 |
 | G407 count, 3D | an element resting on the frame was not counted | `bbAboard`: centre inside the chassis in plan, moving with the robot (≤ `BB_ABOARD_SLIP` 12 in/s relative), for `POSSESSION_CONFIRM` | QA34 |
 
 - **What stays incidental**: driving past, a poke, a robot parked against an opponent NECTAR (the
@@ -3580,7 +3618,8 @@ re-simulates the match it was (golden `'biobuzz 2v2 (2d) @ patch 12'`, fixed `PI
 - **Card strings**: `G408 CONTROL of the opponent’s NECTAR past MOMENTARY`, `G408 opponent’s NECTAR
   CONTROLLED to score`, `G407 REPEATED CONTROL of 5+ elements`. Foul strings are a SERVER change.
 - **State**: `bb.g408i` (instances, keyed `robot:element`, expire 3 s after their last tick) and
-  `bb.aboard` (seconds aboard), both cleared outside the played phases and absent until used.
+  `bb.aboard` (seconds aboard), both cleared outside the played phases (from `SIM_PATCH` 30 `g408i` is kept across the
+  AUTO-to-TELEOP break) and absent until used.
 - **Verification**: the CONTROL lane (`scripts/smoke-biobuzz/control.ts`), one incidental and one
   strategic check per change, 2D and 3D.
 
@@ -3640,8 +3679,7 @@ Held, and riding on the frame, are CONTROL from the first tick, as before.
 - **Known gaps:** the clocks are per robot and per NECTAR, so pushing five of them 2 s each draws nothing, and two
   partners get 3 s each on the same one. Knocking one out of the opponent's GARDEN is a brief push like any other.
 - **It only ever excuses.** `bbPlow` reads the herd test's own ids, so a push that was free is still free.
-- **G407 has the same two faults and was left alone**: it calls a pile after 0.45 s, and its hold outlives the
-  contact. The bots' `controlGuard` still slows for a NECTAR it could now drive through.
+- **G407 had the same two faults** until `SIM_PATCH` 30 ("LET ONE GO" above). The bots' `controlGuard` still slows for a NECTAR it could now drive through.
 
 **G407's MAJOR stays per instance.** TU07's Table 10-6 expands the G407 row ("VERBAL WARNING. MAJOR
 FOUL and YELLOW CARD per MATCH, if STRATEGIC") without capping the MAJOR; the cap ("Only 1 MAJOR FOUL

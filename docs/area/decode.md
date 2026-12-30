@@ -510,9 +510,9 @@ total. An older note here claimed the manual said 10/30; that was a PREVIOUS sea
     intermittently. Counting solely on touching ticks meant that the moment a driver STEERED,
     a robot pushing a six-clump controlled exactly THREE (its own hopper) for 97% of ticks and
     the rule never fired — reported as "when I just push a clump in open space it doesn't give
-    me [the penalty]". The drain bounds it: an artifact stops counting a couple of confirm
-    windows after the robot really has left it, and one that never established has nothing to
-    drain. The carry distance is likewise STICKY across re-stations and across the hold dying,
+    me [the penalty]". `POSSESSION_BRIDGE_S` bounds it (`SIM_PATCH` 30): an artifact stops
+    counting 0.5 s after the robot has left it. The drain never did, it kept one counted for up to
+    9 s after the robot drove off; it is only how fast the clock forgets. The carry distance is likewise STICKY across re-stations and across the hold dying,
     because ground already covered does not un-happen.
   - **CARVE-OUT C is the LOADING ZONE, scoped to the ROBOT being in it** — "inadvertent contact
     ... while attempting to acquire a SCORING ELEMENT **from the LOADING ZONE**". It used to key
