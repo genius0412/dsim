@@ -286,6 +286,8 @@ const UPDATE_ROSTER_MIN_MS = 50;
  *  reasons each, plus one score claim per match: far above what a real room files, and far
  *  below what a script can. See `Room.claimReportSlot`. */
 export const MAX_REPORT_KEYS = 256;
+/** results sent again per match (`resendResult`): four seats and a room of watchers can each have dropped */
+const MAX_RESULT_RESENDS = 40;
 /** a tick loop that throws this many times inside `TICK_ERROR_WINDOW_MS` stops its match
  *  (two seconds of continuous failure at 60 Hz). See `Room.noteTickError`. */
 const MAX_TICK_ERRORS = 120;
@@ -677,6 +679,9 @@ export class Room {
    * `ServerMsg` 'matchArchive' for what it is for and why only the host gets it.
    */
   private matchId: string | null = null;
+  /** what the finished match's room was sent, for a seat or watcher that was away for it (`resultAgain`) */
+  private resultFrames: ServerMsg[] = [];
+  private resultResends = 0;
   // the post-buzzer settle: the match is finalized once nothing left on the field can change
   // the score (see `src/sim/settle.ts`)
   private settle: SettleClock = newSettleClock();
@@ -2510,6 +2515,9 @@ export class Room {
     const rid = this.robotOf.get(id);
     if (lobby && this.world && rid !== undefined) send(this.matchStartMsg(rid));
     if (this.world) this.sendSnapshotTo(c); // immediate full resync (re-primes)
+    // the room went back to its lobby while this socket's predecessor still read as connected, so its `lobby` frame
+    // went nowhere: this session is holding a finished match (`trusted` came through `join`, and is a lobby already)
+    else if (!lobby && !trusted) send({ t: 'lobby', clientId: id, seatToken: c.seatToken });
     if (this.holdUntil) this.sayHold(); // a seat back inside the load hold must hold too
     /**
      * A SEAT RECLAIMED INSIDE THE STRATEGY WINDOW HAS TO BE TOLD WHAT IT CAME BACK TO.
@@ -2673,6 +2681,12 @@ export class Room {
       const seat = this.clients.get(id);
       if (seat && conn !== undefined && seat.conn !== undefined && conn !== seat.conn) return;
       this.react(id, msg.k);
+      return;
+    }
+    if (msg.t === 'resultAgain') {
+      const seat = this.clients.get(id);
+      if (seat && conn !== undefined && seat.conn !== undefined && conn !== seat.conn) return;
+      this.resendResult(seat ?? this.spectators.get(id));
       return;
     }
     const c = this.clients.get(id);
@@ -4262,13 +4276,10 @@ export class Room {
     // account. Sent FIRST, on the same ordered socket, so the host has it before the result it
     // belongs to. See the 'matchArchive' note in `src/net/protocol.ts`.
     this.clients.get(this.hostId)?.send({ t: 'matchArchive', matchId: this.matchId });
-    this.broadcast({
-      t: 'matchResult',
-      kind: this.config.kind,
-      record: this.config.record,
-      result,
-      replay,
-    });
+    const frames: ServerMsg[] = [{ t: 'matchResult', kind: this.config.kind, record: this.config.record, result, replay }];
+    this.resultFrames = frames;
+    this.resultResends = 0;
+    this.broadcast(frames[0]);
     // hand the authoritative outcome to the persistence layer (off the hot path).
     // ALPHA (in-development) rooms are NEVER persisted: the results screen + replay
     // still work from the broadcast above, but no leaderboard/ELO/record DB write
@@ -4371,7 +4382,8 @@ export class Room {
             }
             if (this.clients.size === 0) return;
             if (out.record) {
-              this.broadcast({ t: 'recordResult', info: out.record });
+              frames.push({ t: 'recordResult', info: out.record });
+              this.broadcast(frames[frames.length - 1]);
             }
             if (out.elo && out.elo.length) {
               const results: EloDelta[] = [];
@@ -4381,7 +4393,10 @@ export class Room {
                   results.push({ robotId, before: e.before, after: e.after, rd: e.rd, games: e.games, ...(e.decay ? { decay: e.decay } : {}) });
                 }
               }
-              if (results.length) this.broadcast({ t: 'eloResult', results });
+              if (results.length) {
+                frames.push({ t: 'eloResult', results });
+                this.broadcast(frames[frames.length - 1]);
+              }
             }
           })
           .catch((err) => console.error('[room] result broadcast failed:', err))
@@ -4729,6 +4744,7 @@ export class Room {
     this.rematchVotes.clear();
     this.recorder = null;
     this.finalized = false;
+    this.resultFrames = []; // it holds the whole replay
     this.matchId = null; // `lastMatchId` is kept: a misscore claim still points at the game just played
     this.settle = newSettleClock();
     this.rankAt = {};
@@ -4776,6 +4792,18 @@ export class Room {
     // the last driver may have closed their tab on the results screen; with the world gone
     // there is no loop and no grace reaper left to notice an empty room.
     if (this.clients.size === 0) this.emptied();
+  }
+
+  /**
+   * THE RESULT AGAIN, for one member who came back without it: a drop between the buzzer and the final score used to
+   * lose it. They ask (`resultAgain`), because this end can still read a dead link as connected when the result goes
+   * out. The replay makes it large (about 0.2 MB a driver), so a match answers `MAX_RESULT_RESENDS` of them.
+   */
+  private resendResult(to: Client | undefined): void {
+    if (!to || !this.finalized || this.resultResends >= MAX_RESULT_RESENDS) return;
+    this.resultResends++;
+    if (this.matchId && to.id === this.hostId) to.send({ t: 'matchArchive', matchId: this.matchId });
+    for (const f of this.resultFrames) to.send(f);
   }
 
   /** TEST SEAM: the live world, read-only. Lets a test assert what an input
@@ -5545,7 +5573,7 @@ export class Room {
     if (n < MAX_TICK_ERRORS || !this.loop) return;
     console.error(`[room ${this.code}] ${n} tick errors in ${TICK_ERROR_WINDOW_MS} ms - stopping the match`);
     this.tickErrors = [];
-    this.broadcast({ t: 'error', message: 'This match hit a server error and was stopped. Return to the menu to start another.' });
+    this.broadcast({ t: 'error', code: 'match_stopped', message: 'This match hit a server error and was stopped. Return to the menu to start another.' });
     this.stop();
   }
 

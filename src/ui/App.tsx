@@ -1533,6 +1533,12 @@ export function App() {
   const [watchGone, setWatchGone] = useState<string | null>(null);
   /** the Watch press still waiting for its match: one at a time */
   const watchTry = useRef<WebSocketTransport | null>(null);
+  const [watchWait, setWatchWait] = useState(false);
+  const cancelWatch = (): void => {
+    watchTry.current?.close();
+    watchTry.current = null;
+    setWatchWait(false);
+  };
   // A backgrounded ranked search that PAIRED. The match will not wait — the server
   // holds the slot for RANKED_JOIN_GRACE_MS and then forfeits it — so this takes the
   // screen back rather than offering a choice, and a solo run in flight is discarded
@@ -1629,6 +1635,7 @@ export function App() {
         encodeMsg({ t: 'rejoin', room: ref.room, clientId: ref.clientId, caps: CLIENT_CAPS, seatToken: ref.seatToken }),
       ),
     );
+    saveActiveGame(ref); // the seat is this tab's now: one still reconnecting elsewhere reads that and stops
     const s = new ServerSession(transport, false, ref.start, ref.clientId, ref.room, false, ref.seatToken ?? '');
     rejoiningRef.current = s;
     /**
@@ -1787,8 +1794,7 @@ export function App() {
       navigate('lobby');
       return;
     }
-    watchTry.current?.close();
-    watchTry.current = null;
+    cancelWatch();
     let transport: WebSocketTransport;
     try {
       const r = roomJoinRegion(region, selectedServer()?.region ?? '');
@@ -1799,16 +1805,19 @@ export function App() {
       return;
     }
     watchTry.current = transport;
+    setWatchWait(true);
     const lobby = new LobbyClient(transport);
     const gone = (why: string): void => {
       transport.close();
       watchTry.current = null;
+      setWatchWait(false);
       setWatchGone(why);
     };
     lobby.on('error', gone);
     lobby.on('closed', () => gone('The server can’t be reached. Check your connection and try again.'));
     lobby.on('matchStart', (m) => {
-      watchTry.current = null;
+      watchTry.current = null; // the session's now
+      setWatchWait(false);
       const s = new ServerSession(transport, false, m, lobby.clientId, code, true);
       setSession(s);
       setSessionKind(null); // spectating — no run of our own to restart
@@ -2101,6 +2110,7 @@ export function App() {
   }, [session]);
   useEffect(() => {
     screenRef.current = screen;
+    cancelWatch(); // gone elsewhere, their own match included: a late answer must not take the screen
   }, [screen]);
 
   /**
@@ -3272,6 +3282,16 @@ export function App() {
           </p>
           <div className="overlay-buttons ds-dialog-actions">
             <button onClick={() => setRejoinGone(false)}>Back to menu</button>
+          </div>
+        </OverlayDialog>
+      )}
+      {watchWait && (
+        <OverlayDialog title="Connecting to the match" onClose={cancelWatch}>
+          <p className="ds-sub overlay-sub" role="status">
+            We keep trying for about a minute.
+          </p>
+          <div className="overlay-buttons ds-dialog-actions">
+            <button onClick={cancelWatch}>Cancel</button>
           </div>
         </OverlayDialog>
       )}

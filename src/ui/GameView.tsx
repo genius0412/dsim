@@ -878,6 +878,9 @@ export function GameView({
   /** why the match stopped. Over the results it can be put away, and stays away until it says something else. */
   const card = hud?.net ? linkCard(hud.net, { watching: !!session?.spectator, over: !!over, hosting: tabHosting() }) : null;
   const [cardSeen, setCardSeen] = useState('');
+  useEffect(() => {
+    if (!card) setCardSeen(''); // the next drop is news again
+  }, [!card]);
   const cardTitle = useRef<HTMLHeadingElement>(null);
   const lostLink = !!card && !(over && cardSeen === card.title);
   cardUp.current = lostLink;
@@ -978,7 +981,7 @@ export function GameView({
   // CO-OP (duo record): restarting is a VOTE. The run belongs to both drivers, so neither can pull it
   // out from under the other. Available MID-MATCH as well as on the results screen, and the R binding
   // does exactly this.
-  if (session && hud?.rematch && hud.rematch.need > 1)
+  if (session && !card && hud?.rematch && hud.rematch.need > 1)
     actions.push({
       label: `REMATCH ${hud.rematch.votes}/${hud.rematch.need}`,
       menu: `Rematch ${hud.rematch.votes}/${hud.rematch.need}`,
@@ -1402,13 +1405,14 @@ export function GameView({
           canRematch={!session}
           onRematch={() => controllerRef.current?.rematch()}
           onRunAgain={onRestartRun}
-          rematchVote={hud.rematch}
+          /* NOTHING THAT NEEDS THE LINK while it is down: the press would go nowhere, and the room may not be there */
+          rematchVote={card ? null : hud.rematch}
           onQueueAgain={session?.ranked ? onQueueAgain : undefined}
           /* Host only, and read fresh on every results render rather than captured once:
              the crown migrates when a host leaves, and this overlay re-renders off the HUD
              clock, so the player who inherits the room sees the control appear. */
-          onBackToLobby={onBackToLobby && (session?.isHost() || anyReturn) ? onBackToLobby : undefined}
-          returnAt={session?.roomReturnAt?.() ?? null}
+          onBackToLobby={!card && onBackToLobby && (session?.isHost() || anyReturn) ? onBackToLobby : undefined}
+          returnAt={card ? null : (session?.roomReturnAt?.() ?? null)}
           onRematchVote={() => controllerRef.current?.toggleRematch()}
           onExit={onExit}
           /* every OTHER driver in this match, by robot id + the name they played under.
@@ -1422,12 +1426,12 @@ export function GameView({
               : []
           }
           onReport={
-            session?.sendReport
+            !card && session?.sendReport
               ? (rid, reason, detail) => session.sendReport?.(rid, reason, detail)
               : undefined
           }
           onReportScore={
-            session?.sendScoreReport ? (detail) => session.sendScoreReport?.(detail) : undefined
+            !card && session?.sendScoreReport ? (detail) => session.sendScoreReport?.(detail) : undefined
           }
           matchResult={controllerRef.current?.getMatchResult() ?? null}
           lanHost={!!session?.isHost()}

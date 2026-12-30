@@ -25,6 +25,8 @@ export interface ActiveGameRef {
   /** what kind of game, for the rejoin card's label (on Play) */
   kind: 'ranked' | 'custom' | 'record';
   savedAt: number;
+  /** the tab that has the seat (`TAB_ID`), stamped by `saveActiveGame`. Absent: an older build wrote it */
+  tab?: string;
 }
 
 import { ACTIVE_GAME_KEY as KEY } from '../storageKeys';
@@ -33,9 +35,13 @@ import { ACTIVE_GAME_KEY as KEY } from '../storageKeys';
  * far shorter, so a stale rejoin just fails cleanly regardless). */
 const TTL_MS = 6 * 60 * 1000;
 
+/** THIS PAGE LOAD. Not in `sessionStorage`: a duplicated tab copies that, and would pass for the tab it came from. */
+const TAB_ID = Math.random().toString(36).slice(2);
+
+/** remember the match, as this tab's: every tab that takes the seat saves the record on its way in */
 export function saveActiveGame(ref: ActiveGameRef): void {
   try {
-    localStorage.setItem(KEY, JSON.stringify(ref));
+    localStorage.setItem(KEY, JSON.stringify({ ...ref, tab: TAB_ID }));
   } catch {
     /* storage unavailable — rejoin just won't be offered */
   }
@@ -72,6 +78,12 @@ export function loadActiveGame(): ActiveGameRef | null {
     clearActiveGame();
     return null;
   }
+}
+
+/** another tab of this browser has taken this seat since, so a tab still reconnecting must not ask for it */
+export function seatInOtherTab(room: string, clientId: string): boolean {
+  const r = loadActiveGame();
+  return !!r?.tab && r.tab !== TAB_ID && r.room === room && r.clientId === clientId;
 }
 
 export function clearActiveGame(): void {

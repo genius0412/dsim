@@ -645,7 +645,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-dialog-actions` | src/ui/phone-lobby.css:828 | 17 |
+| `.ds-dialog-actions` | src/ui/phone-lobby.css:828 | 18 |
 | `.ds-dialog-title` | src/ui/phone-lobby.css:803 | 16 |
 
 ## `ds-field` — 2
@@ -757,7 +757,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-sub` | src/ui/shell.css:2462 | 26 |
+| `.ds-sub` | src/ui/shell.css:2462 | 27 |
 | `.ds-sub-row` | src/ui/shell.css:2487 | 2 |
 
 ## `ds-table` — 2

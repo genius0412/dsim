@@ -1881,7 +1881,7 @@ export function ReplayView({
           <aside className="ds-replay-rail">
             <PenaltyLog entries={penalties} tick={tick} done={done} solo={solo} onSeek={seek} />
             {adminMatchId && (
-              <ScoreEditor matchId={adminMatchId} live={score} onSeekEnd={playToEnd} />
+              <ScoreEditor matchId={adminMatchId} live={score} loading={catchingUp} onSeekEnd={playToEnd} />
             )}
           </aside>
         )}
@@ -2013,7 +2013,7 @@ export function ReplayView({
                 />
                 {adminMatchId && (
                   <div className="ph-replay-admin">
-                    <ScoreEditor matchId={adminMatchId} live={score} onSeekEnd={playToEnd} />
+                    <ScoreEditor matchId={adminMatchId} live={score} loading={catchingUp} onSeekEnd={playToEnd} />
                   </div>
                 )}
               </div>

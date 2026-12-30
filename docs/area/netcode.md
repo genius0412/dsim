@@ -617,13 +617,21 @@ The old P2P lockstep/mesh/TURN/Supabase-lobby is DELETED. Full roadmap: `docs/ne
 - **RECONNECTION**: the server holds a dropped slot `RECONNECT_GRACE_MS` (`detach`/`reattach`/
   `checkGrace`), the transport auto-reconnects, the session re-sends `rejoin`.
 - **A SESSION THAT IS OVER SAYS WHY AND CLOSES ITS SOCKET** (`ServerSession.end`, 2026-12-30; `NetStatus.ended`). Three
-  things end it: `rejoined: ok=false`; an `error` while disconnected; and, while connected, being kicked, banned or
-  replaced by another tab. The last has no code, so both ends share the sentence (`OTHER_TAB_MESSAGE`): rewording it
-  breaks the builds already out. Any other `error` in a match is about one action. ⚠️ A replaced tab that kept
-  retrying would take the seat back. Its rejoin record stays, since the other tab needs it (`NetStatus.taken`).
+  things end it: `rejoined: ok=false`; an `error` while disconnected; and, while connected, `kicked`, `banned`,
+  `match_stopped` (the server gave up on a match that kept throwing) or `other_tab`. Servers from before the last code
+  send only the sentence (`OTHER_TAB_MESSAGE`), so the client matches on both: do not reword it. Any other `error` in a
+  match is about one action. ⚠️ A replaced tab that kept retrying would take the seat back. Its rejoin record stays,
+  since the other tab needs it (`NetStatus.taken`).
+  - **A tab whose link was down hears no `other_tab`**, so the record says whose seat it is: `saveActiveGame` stamps the
+    page load (`ActiveGameRef.tab`), and a session about to `rejoin` ends as taken if another tab's stamp is on it.
   - **A watcher is told when nobody drives** (`waitingFor: 'drivers'`): pongs arrive, snapshots stopped 3 s ago, no
     result and no load hold. The server sends nothing for this. After 60 s, past the 45 s hold, the session ends.
   - **`rejoined: ok=true` is what reconnects a driver**, not the next snapshot: a finished match sends no newer one.
+  - **A result missed in a drop is asked for** (`resultAgain`, from a seat or a watcher that is back without one). The
+    client asks because the room can still read a dead link as connected when it broadcasts. It gets `matchResult` and
+    the rating or record frames, at most `MAX_RESULT_RESENDS` times a match: about 0.2 MB a driver each.
+  - **A room that recycled while a session was away**: `reattach` sends `lobby` to a session that comes back to no
+    world, and a watcher, who is sent only a roster, reads that roster as the lobby.
   - **An outage keeps the whole retry budget** (`MAX_RECONNECT_ATTEMPTS`). A LAN tab's link (`Transport.lan`) has none.
 - ⚠️ **A REJOIN MUST CARRY THE MATCH GENERATION, OR THE ROBOT DOES NOT MOVE AND NOTHING LOOKS
   BROKEN.** `Room.onInput` drops any input stamped with a stale `gen` — that is what lets a

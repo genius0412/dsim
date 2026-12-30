@@ -473,8 +473,9 @@ Controls screen stands the layer down the same way while a rebind is armed
   start card, the countdown, the results, a dead link, watching. The rules are `src/matchMenu.ts`.
   - **The connection card and this menu are never both up** (`cardUp`). `src/net/linkCard.ts` writes the card: every
     state says why the match stopped and has MENU, and its title takes the focus so a Space or Enter meant for the
-    robot presses nothing. Over the results SEE RESULTS puts it away until it says something else. Esc leaves from it,
-    except while a run's link is coming back.
+    robot presses nothing. Over the results SEE RESULTS puts it away until it says something else or the link drops again;
+    while its cause stands the results offer no rematch, room button, countdown or reports. Esc leaves from it, except
+    while a run's link is coming back.
   - ⚠️ **Esc never costs a run.** It does nothing while a run's link reconnects, under the turn screen, and for
     `MENU_GRACE_MS` after the menu closed itself; in the button editor it is Done.
   - **R / pad Back, RESET and NEW RUN open it on Start over from AUTO until the results are up** (`runToLose`);

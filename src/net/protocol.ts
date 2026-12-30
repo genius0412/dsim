@@ -234,7 +234,8 @@ export const ROOM_CAPACITY = 4;
  * second copy in the UI would drift the first time either is tuned.
  */
 export const RANKED_JOIN_GRACE_MS = 20000;
-/** what a match's old tab is told when another one takes the seat; the client reads it by this text (it has no code) */
+/** what a match's old tab is told when another one takes the seat, with the code `other_tab`. Servers from before the
+ *  code send the sentence alone, so clients match on both: do not reword it */
 export const OTHER_TAB_MESSAGE = 'This match is open in another tab now.';
 export const STRATEGY_DURATION_MS = 20000;
 
@@ -1003,6 +1004,12 @@ export type ClientMsg =
   /** `'rooms3'`: one of the fixed reactions (`ROOM_REACTIONS[k]`). One a second per socket. */
   | { t: 'react'; k: number }
   /**
+   * I CAME BACK TO A FINISHED MATCH WITHOUT ITS RESULT: send it again. From a seat or a watcher, after a reconnect
+   * and only while it holds none, because the replay in it is large (up to about 0.9 MB with four drivers). Nothing is sent when
+   * the match is still running (the result is broadcast as ever); an older server ignores it.
+   */
+  | { t: 'resultAgain' }
+  /**
    * REPORT another driver in this room, by ROBOT ID.
    *
    * Never by user id: the client is not told who its opponents are, and this keeps it that
@@ -1312,6 +1319,8 @@ export type ErrorCode =
   | 'banned'
   /** this seat was taken back by another tab of the same browser; this socket no longer speaks for it */
   | 'other_tab'
+  /** the server stopped this match after repeated errors: no more snapshots and no result are coming */
+  | 'match_stopped'
   /** this machine is at its room cap — the same code can be joined elsewhere, so the
    *  client should offer a different region rather than just reporting a failure */
   | 'region_full'

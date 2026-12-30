@@ -215,11 +215,14 @@ export function PhoneFouls({ entries, tick, done, solo, onSeek }: Parameters<typ
 export function ScoreEditor({
   matchId,
   live,
+  loading,
   onSeekEnd,
 }: {
   matchId: string;
   /** the score the replay is showing at this tick */
   live: { red: number; blue: number };
+  /** a seek is under way, so `live` is still the score of the tick it left */
+  loading: boolean;
   /** play the replay through to its end, so `live` is the final score */
   onSeekEnd: () => void;
 }) {
@@ -333,7 +336,7 @@ export function ScoreEditor({
         <div className="rr-cmp-col">
           <span className="rr-cap">Replay now</span>
           <span className="rr-cmp-num">
-            <b className="red">{live.red}</b> — <b className="blue">{live.blue}</b>
+            {loading ? 'Loading…' : <><b className="red">{live.red}</b> — <b className="blue">{live.blue}</b></>}
           </span>
           <button className="ds-btn ghost small" onClick={onSeekEnd}>
             Play to the end
@@ -344,6 +347,7 @@ export function ScoreEditor({
       <div className="rr-actions">
         <button
           className="ds-btn small"
+          disabled={loading}
           onClick={() => {
             setRed(String(live.red));
             setBlue(String(live.blue));

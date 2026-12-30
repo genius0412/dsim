@@ -8,6 +8,7 @@ import { notePersonal, ratingToast, recordToast } from '../eventToasts';
 import { regionLabel, isKnownRegion, lanActive, selectedServer } from './env';
 import { restoreWireClocks } from './wireClocks';
 import { importVisuals } from './importVisualsClient';
+import { seatInOtherTab } from './activeGame';
 import {
   CLIENT_CAPS,
   OTHER_TAB_MESSAGE,
@@ -154,6 +155,8 @@ export class ServerSession implements NetSession {
   private refused = false;
   /** why it is over, for the player (`end`) */
   private ended: string | undefined;
+  /** ...and it is over HERE only: another tab has the seat */
+  private taken = false;
   private readonly lan: boolean;
   private lastPongAt = -Infinity;
   /** the newest snapshot is of a finished match, whose stream stops for its results */
@@ -206,7 +209,7 @@ export class ServerSession implements NetSession {
       drivers?: MatchDriver[];
       region?: string;
     },
-    readonly clientId: string,
+    public clientId: string,
     readonly room: string,
     spectator = false,
     seatToken = '',
@@ -256,6 +259,8 @@ export class ServerSession implements NetSession {
      */
     if (!spectator) {
       transport.onReopen(() => {
+        // this link was down while another tab took the seat, so nothing told us
+        if (seatInOtherTab(this.room, this.clientId)) return this.end(OTHER_TAB_MESSAGE, true);
         // reclaim our in-match slot on the fresh socket; a snapshot resyncs us
         this.failed = false;
         // a room in a tab keeps the seat through a link hiccup and answers no `rejoin`
@@ -283,11 +288,12 @@ export class ServerSession implements NetSession {
 
   /** IT IS OVER AND SAYS WHY. The socket closes too: one left retrying would take the seat back from the tab
    *  that has it now, or ask for a match that is gone for ever. */
-  private end(why: string): void {
+  private end(why: string, taken = false): void {
     this.connected = false;
     this.failed = true;
     this.refused = true;
     this.ended = why;
+    this.taken = taken;
     this.transport.close();
   }
 
@@ -307,6 +313,11 @@ export class ServerSession implements NetSession {
   driverName(robotId: number): string | undefined {
     const name = this.names.get(robotId);
     return name && this.roster?.away?.includes(robotId) ? `${name} (reconnecting)` : name;
+  }
+
+  /** back from a drop without a result: the match may have finished meanwhile, and the room only answers if it has */
+  private askResult(): void {
+    if (!this.matchResult) this.transport.send(encodeMsg({ t: 'resultAgain' }));
   }
 
   private rebuildNames(): void {
@@ -420,7 +431,7 @@ export class ServerSession implements NetSession {
       peers: this.otherRobots,
       failed: this.failed,
       ended: this.ended,
-      taken: this.ended === OTHER_TAB_MESSAGE,
+      taken: this.taken,
       lan: this.lan,
       rttMs,
       snapHz,
@@ -624,9 +635,10 @@ export class ServerSession implements NetSession {
     } else if (m.t === 'siteStatus') {
       applyPushedStatus(m.lockdown ?? null, m.banners ?? []);
     } else if (m.t === 'error') {
-      // Refused on the way back in, replaced by another tab, or removed: nothing more is coming. Any other
-      // error during a match is about one action, and the match goes on.
-      if (!this.connected || m.message === OTHER_TAB_MESSAGE || m.code === 'kicked' || m.code === 'banned') this.end(m.message);
+      // Refused on the way back in, replaced by another tab, removed, or the match stopped by the server: nothing more
+      // is coming. Any other error during a match is about one action, and the match goes on.
+      const taken = m.code === 'other_tab' || m.message === OTHER_TAB_MESSAGE; // an older server sends no code
+      if (!this.connected || taken || m.code === 'match_stopped' || m.code === 'kicked' || m.code === 'banned') this.end(m.message, taken);
     } else if (m.t === 'matchStart') {
       // a watcher who reconnects to the match whose results are up: it is re-sent without them, so keep ours
       if (this.spectator && this.matchResult && (m.gen ?? 0) === this.gen && m.seed === this.seed) {
@@ -667,6 +679,7 @@ export class ServerSession implements NetSession {
       this.hold = null; // a rematch is held (or not) on its own terms; the room will say
       this.lateStart = null;
       this.restartCb?.();
+      if (this.spectator && !this.connected) this.askResult(); // a watcher back from a drop
     } else if (m.t === 'roster') {
       // THE ONLY THING THIS SESSION WANTS FROM A ROSTER: who holds the crown. The room
       // broadcasts one whenever somebody leaves, and a host who leaves passes it on
@@ -676,9 +689,13 @@ export class ServerSession implements NetSession {
       this.roster = m;
       // ...and, for the visuals relay, who holds an imported robot (a watcher or a late joiner learns it here)
       importVisuals.noteRoster(this.clientId, m.players, m.settings);
+      // A WATCHER BACK IN A ROOM THAT IS A LOBBY AGAIN: a match would have come before this roster, and the room
+      // said `lobby` while we were gone
+      if (this.spectator && !this.connected) this.lobbyCb?.(this.clientId, true);
     } else if (m.t === 'welcome') {
       // a reattach re-sends this; keep the seat credential current (see the field note)
       if (m.seatToken) this.seatToken = m.seatToken;
+      this.clientId = m.clientId; // a watcher who reconnects is given a new one
       importVisuals.onWelcome(m.clientId);
     } else if (m.t === 'lobby') {
       /**
@@ -716,6 +733,7 @@ export class ServerSession implements NetSession {
         this.connected = true;
         // a reclaimed seat says it can play again, in case the report was lost with the socket
         this.viewSentGen = -1;
+        this.askResult();
       }
     }
     // 'drop' is reflected in the next snapshot already; nothing to do here
