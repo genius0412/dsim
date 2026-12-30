@@ -33,6 +33,9 @@ export interface PenaltyEntry {
   line: PenaltyLine;
 }
 
+/** a press lands 2 s before the call, so what led to it is seen (the results screen's list does the same) */
+const CALL_LEAD = 120;
+
 /** THE HOUSE WORDS, not shorter ones invented for a narrow column: the live HUD's
  *  (`timerPanel`) and the burned-in video's (`hudLabels`), END GAME split out of teleop the same
  *  way. It said AUTO and POST-MATCH until design review 09-07 — the drift this list exists to
@@ -62,15 +65,20 @@ function whenLabel(e: PenaltyEntry): string {
  * frame — several thousand physics ticks, synchronously, while the watcher stares at a blank
  * canvas — to save them dragging the seek bar. So it fills in as the match runs, exactly like
  * the live event feed it comes from, and a moderator who wants the whole list drags to the
- * end, which costs the same re-simulation at a moment they chose.
+ * end, which costs the same re-simulation at a moment they chose. A call once seen stays: going
+ * back dims the ones still ahead.
  */
 export function PenaltyLog({
   entries,
+  tick,
   done,
   solo,
   onSeek,
 }: {
+  /** every call seen so far, those still ahead of `tick` included */
   entries: PenaltyEntry[];
+  /** where the replay is */
+  tick: number;
   /** the replay has played out, so an empty list means there were none */
   done: boolean;
   /**
@@ -80,7 +88,7 @@ export function PenaltyLog({
    * the deduction instead. It is the same subtraction the record results screen makes.
    */
   solo: boolean;
-  /** jump the replay to the tick a call landed on — the reason this is a list of buttons */
+  /** jump the replay to just before a call — the reason this is a list of buttons */
   onSeek: (tick: number) => void;
 }) {
   return (
@@ -92,7 +100,7 @@ export function PenaltyLog({
         <ol className="rr-pen">
           {entries.map((e, i) => (
             <li key={`${e.tick}-${i}`}>
-              <button className="rr-pen-row" onClick={() => onSeek(e.tick)} title="Jump to this call">
+              <button className={`rr-pen-row${e.tick > tick ? ' ahead' : ''}`} onClick={() => onSeek(Math.max(0, e.tick - CALL_LEAD))} title="Jump to this call">
                 <span className="rr-when">{whenLabel(e)}</span>
                 {e.line.kind === 'foul' ? (
                   <>
@@ -143,7 +151,7 @@ export function PenaltyLog({
 }
 
 /** THE SAME LOG ON A PHONE: one row a call in the options sheet, a finger's size */
-export function PhoneFouls({ entries, done, solo, onSeek }: Parameters<typeof PenaltyLog>[0]) {
+export function PhoneFouls({ entries, tick, done, solo, onSeek }: Parameters<typeof PenaltyLog>[0]) {
   return (
     <section className="ph-fouls">
       <h2>Fouls</h2>
@@ -161,7 +169,8 @@ export function PhoneFouls({ entries, done, solo, onSeek }: Parameters<typeof Pe
             return (
               <li key={`${e.tick}-${i}`}>
                 <button
-                  onClick={() => onSeek(e.tick)}
+                  className={e.tick > tick ? 'ahead' : undefined}
+                  onClick={() => onSeek(Math.max(0, e.tick - CALL_LEAD))}
                 >
                   <span className={`ph-foul-side ${side}`}>{side === 'red' ? 'RED' : 'BLUE'}</span>
                   <span className="ph-foul-what">

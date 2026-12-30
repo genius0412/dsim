@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { fetchReplay, ReplayPrivateError } from '../net/api';
 import {
+  isReplay,
+  REPLAY_FORMAT,
   ReplayPlayer,
   replayFidelity,
   replayRefusal,
@@ -48,6 +50,7 @@ import {
 } from './replayVideo';
 import { SIM_DT, BALANCE_VERSION, SIM_VERSION } from '../config';
 import { parsePenaltyEvent } from '../sim/penaltyLog';
+import { LoadFailed } from './LoadFailed';
 import { PenaltyLog, PhoneFouls, ScoreEditor, type PenaltyEntry } from './ReplayRail';
 import { importedTopsSettled } from '../render/importedAssets';
 import { curveFor } from './pace/store';
@@ -84,6 +87,8 @@ const EMPTY_FOULS: Record<'red' | 'blue', FoulTally> = { red: NO_FOULS, blue: NO
 const SPEEDS = [0.5, 1, 2] as const;
 /** how far ←/→ jump: five seconds of ticks */
 const SEEK_JUMP = Math.round(5 / SIM_DT);
+/** how much of a frame a long seek may step for (ms): the rest is the page's own */
+const SEEK_SLICE_MS = 12;
 
 /** m:ss from seconds. Rounds ONCE, before splitting — rounding the two halves separately
  *  prints "1:00" for 119.7 s, because the minutes half floors the unrounded value. */
@@ -193,10 +198,12 @@ export function ReplayView({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   /** a phone's replay is a video player over the whole screen, drawn AROUND the same stage */
   const phone = usePhonePages();
-  const [status, setStatus] = useState<'loading' | 'ready' | 'error' | 'stale' | 'private'>(
+  const [status, setStatus] = useState<'loading' | 'ready' | 'error' | 'stale' | 'private' | 'broken'>(
     'loading',
   );
   const [error, setError] = useState('');
+  /** Try again: one more load */
+  const [retry, setRetry] = useState(0);
   // WHICH refusal, so the stale screen can give the real reason instead of one guess
   const [refusal, setRefusal] = useState<ReplayRefusal | null>(null);
   /** set when the replay PLAYS but the sim has moved under it, so the note can name which of
@@ -226,6 +233,10 @@ export function ReplayView({
   /** the sideways player's controls are up */
   const [shown, setShown] = useState(true);
   const [tick, setTick] = useState(0);
+  /** a seek too long for one frame is under way (`seek`): where to, and who is waiting for it */
+  const seeking = useRef<{ target: number; done: (reached: boolean) => void } | null>(null);
+  /** ...and it has taken more than its first slice, so the bar says so */
+  const [catchingUp, setCatchingUp] = useState(false);
   const [total, setTotal] = useState(1);
   // live scoreboard, sampled with the progress readout (never per frame)
   const [score, setScore] = useState({ red: 0, blue: 0 });
@@ -244,8 +255,8 @@ export function ReplayView({
    */
   const [fouls, setFouls] = useState(EMPTY_FOULS);
   const [penalties, setPenalties] = useState<PenaltyEntry[]>([]);
-  /** how much of the player's log has been parsed, so the 10 Hz readout does not re-parse an
-   *  unchanged list — and so a REBUILD (which resets the log to empty) is noticed */
+  /** the longest log parsed so far, so the 10 Hz readout does not re-parse an unchanged list and a
+   *  seek back leaves the calls still ahead in it; a new player starts it over (`replacePlayer`) */
   const logLen = useRef(-1);
   /** the rail: the penalty timeline, and the score editor when an admin opened a match */
   const [railOpen, setRailOpen] = useState(false);
@@ -285,6 +296,8 @@ export function ReplayView({
   const [capturePct, setCapturePct] = useState(0);
   /** the format being written, so the bar can say what it is doing and how long it will take */
   const [capturing, setCapturing] = useState<VideoFormatId | null>(null);
+  /** the format of a save that failed, until it is tried again or closed */
+  const [videoFailed, setVideoFailed] = useState<VideoFormatId | null>(null);
   /** set to stop a fast capture between frames */
   const abortCapture = useRef(false);
   /**
@@ -361,7 +374,19 @@ export function ReplayView({
      */
     const ensurePhysics = (r: Replay): Promise<void> =>
       (r.physics ?? '2d') !== '3d' || physics3dReady() ? Promise.resolve() : initPhysics3d();
+    const failed = (e: unknown): void => {
+      if (dead) return;
+      // eslint-disable-next-line no-console
+      console.warn('The replay did not load.', e);
+      setError(e instanceof Error && e.message === 'Server returned 404' ? 'It was removed, or the link is wrong.' : '');
+      setStatus('error');
+    };
     const use = (r: Replay): void => {
+      // a newer build's format has a shape of its own, and its own answer below
+      if (!(r?.format > REPLAY_FORMAT) && !isReplay(r)) {
+        setStatus('broken');
+        return;
+      }
       replay.current = r;
       // A replay is a deterministic INPUT log, and whether this build can re-run it —
       // exactly, approximately, or not at all — is `replayFidelity`, which is deliberately
@@ -391,19 +416,13 @@ export function ReplayView({
           replacePlayer(p);
           renderer.current = new Renderer();
           setTotal(Math.max(1, r.ticks));
-          seek(p.world.tick);
+          void seek(p.world.tick);
           setStatus('ready');
         },
-        (e: unknown) => {
-          if (dead) return;
-          setError(
-            e instanceof Error
-              ? `Couldn’t load the 3D physics this replay needs. ${e.message}`
-              : 'Couldn’t load the 3D physics this replay needs. Check your connection and try again.',
-          );
-          setStatus('error');
-        },
-      );
+        failed,
+      ).catch((e: unknown) => {
+        if (!dead) cannotPlay(e); // the physics is here, so it is the recording
+      });
     };
     if (preloadReplay) {
       use(preloadReplay);
@@ -434,14 +453,12 @@ export function ReplayView({
           setStatus('private');
           return;
         }
-        const why = e instanceof Error ? e.message : String(e);
-        setError(why === 'Server returned 404' ? 'It was removed, or the link is wrong.' : why);
-        setStatus('error');
+        failed(e);
       });
     return () => {
       dead = true;
     };
-  }, [replayId, preloadReplay]);
+  }, [replayId, preloadReplay, retry]);
 
   // render loop + a 10 Hz progress readout (no per-frame React churn)
   useEffect(() => {
@@ -542,17 +559,29 @@ export function ReplayView({
     let raf = 0;
     let lastT = performance.now();
     let acc = 0;
+    let undrawn = 0;
     const loop = (t: number): void => {
       const p = player.current!;
       const dt = Math.min((t - lastT) / 1000, 0.25);
       lastT = t;
-      if (playingRef.current && scrubTo.current === null) {
+      if (seeking.current) {
+        seekSlice();
+        // a long seek draws one frame in ten: the time goes to getting there
+        if (seeking.current && ++undrawn % 10) {
+          raf = requestAnimationFrame(loop);
+          return;
+        }
+      } else if (playingRef.current && scrubTo.current === null) {
         acc += dt * speedRef.current;
         let n = 0;
-        while (acc >= SIM_DT && n < 8 && !p.done) {
-          p.stepOnce();
-          acc -= SIM_DT;
-          n++;
+        try {
+          while (acc >= SIM_DT && n < 8 && !p.done) {
+            p.stepOnce();
+            acc -= SIM_DT;
+            n++;
+          }
+        } catch (e) {
+          return cannotPlay(e);
         }
         /**
          * NEVER CARRY MORE THAN A FEW TICKS OF DEBT.
@@ -710,7 +739,7 @@ export function ReplayView({
       window.clearTimeout(timer);
       timer = window.setTimeout(() => {
         // a finger resting on the seek bar sends nothing, and neither does a keyboard on a button
-        if (dragging.current || root.querySelector(':focus-visible')) arm();
+        if (seeking.current || dragging.current || root.querySelector(':focus-visible')) arm();
         else setShown(false);
       }, HIDE_AFTER_MS);
     };
@@ -748,7 +777,7 @@ export function ReplayView({
         setPlay(!playingRef.current);
       } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
         e.preventDefault();
-        seek(clamp(p.world.tick + (e.key === 'ArrowLeft' ? -SEEK_JUMP : SEEK_JUMP), 0, total));
+        seekBy(e.key === 'ArrowLeft' ? -SEEK_JUMP : SEEK_JUMP);
       }
     };
     window.addEventListener('keydown', onKey);
@@ -760,7 +789,7 @@ export function ReplayView({
   const sync = (): void => {
     const p = player.current;
     const w = p?.world;
-    if (!p || !w || scrubTo.current !== null) return;
+    if (!p || !w || seeking.current || scrubTo.current !== null) return;
     setTick(w.tick);
     setScore({ red: w.match.scores.red.total, blue: w.match.scores.blue.total });
     setLabels(hudLabels(w, null, p.done));
@@ -779,11 +808,9 @@ export function ReplayView({
         red: cards?.blue.red ?? 0,
       },
     });
-    // LENGTH, not content: the log only ever grows within one player, and a seek backwards
-    // builds a NEW player whose log starts empty — which this catches as a length that went
-    // down. Re-parsing an unchanged list ten times a second would be the only cost of not
-    // checking, and the list is re-rendered from state either way.
-    if (p.log.length !== logLen.current) {
+    // THE LONGEST LOG REACHED: a seek back shortens the player's, and the calls it had reached are the
+    // ones still ahead (one replay has one log, so a shorter one is always the start of a longer one).
+    if (p.log.length > logLen.current) {
       logLen.current = p.log.length;
       const out: PenaltyEntry[] = [];
       for (const e of p.log) {
@@ -795,8 +822,9 @@ export function ReplayView({
   };
 
   const setPlay = (v: boolean): void => {
+    if (v) endSeek(false); // from wherever a seek has got to
     // replaying from the end restarts
-    if (v && player.current?.done) rebuild();
+    if (v && player.current?.done) void rebuild();
     playingRef.current = v;
     setPlaying(v);
   };
@@ -812,6 +840,9 @@ export function ReplayView({
     const prev = player.current;
     player.current = next;
     if (prev && prev !== next) disposePhysics3dFor(prev.world);
+    seeking.current?.done(false);
+    seeking.current = null;
+    logLen.current = -1;
     // a new player's log starts empty: the cues start over with it
     cueSeen.current = 0;
     penaltyCues.current.reset();
@@ -826,22 +857,44 @@ export function ReplayView({
     cueSeen.current = p.log.length;
     penaltyCues.current.frame(fed, replayPins(p), performance.now());
   };
-  const rebuild = (): void => {
-    seek(0);
-  };
+  const rebuild = (): Promise<boolean> => seek(0);
   /** run it out to the recorded end — how a moderator gets the FINAL score the misscore claim
    *  is about, and what the seek bar's right edge does anyway */
-  const playToEnd = (): void => {
-    if (!player.current) return;
-    seek(total);
-    playingRef.current = false;
-    setPlaying(false);
+  const playToEnd = async (): Promise<void> => {
+    if (await seek(total)) setPlay(false);
   };
-  const seek = (target: number): void => {
+  /**
+   * GO TO A TICK WITHOUT FREEZING THE PAGE. The first slice runs here, so a short way (or anywhere already
+   * visited) is there at once; the frame loop steps the rest, `SEEK_SLICE_MS` a frame. Answers true once
+   * there, and false if another seek, Play or leaving ended it first.
+   */
+  const seek = (target: number): Promise<boolean> => {
+    endSeek(false);
     scrubTo.current = null;
+    if (!player.current) return Promise.resolve(false);
+    return new Promise((done) => {
+      seeking.current = { target, done };
+      seekSlice();
+      if (!seeking.current) return;
+      setTick(target); // the thumb waits where it was put
+      setCatchingUp(true);
+    });
+  };
+  const seekSlice = (): void => {
+    const until = performance.now() + SEEK_SLICE_MS;
+    try {
+      if (player.current!.seekSome(seeking.current!.target, () => performance.now() < until)) endSeek(true);
+    } catch (e) {
+      cannotPlay(e);
+    }
+  };
+  /** the seek under way is over, there or not: the replay goes on from the tick it is at */
+  const endSeek = (reached: boolean): void => {
+    const job = seeking.current;
     const p = player.current;
-    if (!p) return;
-    p.seekTo(target);
+    if (!job || !p) return;
+    seeking.current = null;
+    setCatchingUp(false);
     penaltyCues.current.reset();
     // a SEEK is silent: everything it stepped over is marked heard, and a pin it landed inside
     // is latched without a cue
@@ -849,13 +902,27 @@ export function ReplayView({
     penaltyCues.current.skipTo(p.log.length - 1);
     penaltyCues.current.adoptPins(replayPins(p));
     sync();
+    job.done(reached);
+  };
+  /** ←/→ and the phone's ±5: from where a seek is going, so two presses are ten seconds */
+  const seekBy = (by: number): void => {
+    if (player.current) void seek(clamp((seeking.current?.target ?? player.current.world.tick) + by, 0, total));
+  };
+  /** the recording itself will not run: say so, and stop */
+  const cannotPlay = (e: unknown): void => {
+    // eslint-disable-next-line no-console
+    console.warn('The replay cannot be played.', e);
+    seeking.current?.done(false);
+    seeking.current = null;
+    cancelRecording();
+    setStatus('broken');
   };
 
   const commitScrub = (): void => {
     dragging.current = false;
     const t = scrubTo.current;
     scrubTo.current = null;
-    if (t !== null) seek(t);
+    if (t !== null) void seek(t);
   };
 
   const pct = Math.round((tick / total) * 100);
@@ -913,6 +980,17 @@ export function ReplayView({
     saveBlob(new Blob([JSON.stringify(r)], { type: 'application/json' }), filename('json'));
   };
 
+  /** a failed save says so and offers another go; the data file has its own button */
+  const saveVideo = (id: VideoFormatId): void => {
+    setVideoFailed(null);
+    startCapture(id).catch((e: unknown) => {
+      // eslint-disable-next-line no-console
+      console.warn('The video could not be saved.', e);
+      stopFilming();
+      setVideoFailed(id);
+    });
+  };
+
   /**
    * SAVE AS A VIDEO, as fast as the machine will go.
    *
@@ -935,7 +1013,7 @@ export function ReplayView({
 
     // only where this browser has no H.264 encoder at all — see `availableVideoFormats`
     if (!fmt.fast) {
-      startRealtime(id);
+      await startRealtime(id);
       return;
     }
 
@@ -1166,9 +1244,9 @@ export function ReplayView({
     setCapturing(null);
     setCapturePct(0);
     // an MP4 the encoder would not produce is still an MP4 the browser can FILM, and that is a
-    // better answer than silently handing back the JSON
+    // better answer than none
     if (!blob && !abortCapture.current && id === 'mp4' && realtimeMime()) {
-      startRealtime(id);
+      await startRealtime(id);
       return;
     }
     // a cancelled capture is not a failure and must not claim to be one
@@ -1176,17 +1254,17 @@ export function ReplayView({
       saveBlob(blob, filename(fmt.ext));
       countBurnIn(fmt.ext);
     }
-    else if (!abortCapture.current) downloadData();
+    else if (!abortCapture.current) setVideoFailed(id);
     // playback is left exactly where the viewer had it — it was never taken away
   };
 
   /** the REAL-TIME path, for MP4 — `MediaRecorder` over the live canvas. It cannot go faster:
    *  it stamps frames by when they arrive, not by the timestamp they carry. */
-  const startRealtime = (id: VideoFormatId): void => {
+  const startRealtime = async (id: VideoFormatId): Promise<void> => {
     const canvas = canvasRef.current;
     const mime = realtimeMime();
     if (!canvas || !mime) {
-      downloadData();
+      setVideoFailed(id);
       return;
     }
     /**
@@ -1213,18 +1291,12 @@ export function ReplayView({
     rec.onstop = () => {
       const parts = chunks.current;
       chunks.current = [];
-      recorder.current = null;
-      stopVisibility.current?.();
-      stopVisibility.current = null;
-      setRecording(false);
-      setCapturing(null);
-      // release the forced 2D view and let the on-screen scene follow the preference again
-      realtimeCapture.current = false;
-      syncSceneRef.current?.();
-      if (!discard.current && parts.length) {
+      stopFilming();
+      if (discard.current) return;
+      if (parts.length) {
         saveBlob(new Blob(parts, { type: mime }), filename(fmt.ext));
         countBurnIn(fmt.ext);
-      }
+      } else setVideoFailed(id);
     };
     /**
      * HIDE THE TAB AND A REAL-TIME CAPTURE STARVES — so pause the encoder with it.
@@ -1258,10 +1330,22 @@ export function ReplayView({
     });
     refit.current?.();
     setRate(1); // a real-time capture IS real time: the file and the "left" readout assume 1×; left at 1× after, on purpose
-    rebuild(); // record the whole match, not from wherever the viewer is paused
+    await rebuild(); // record the whole match, not from wherever the viewer is paused
     rec.start();
     playingRef.current = true;
     setPlaying(true);
+  };
+
+  /** the real-time path is over, however it ended */
+  const stopFilming = (): void => {
+    recorder.current = null;
+    stopVisibility.current?.();
+    stopVisibility.current = null;
+    setRecording(false);
+    setCapturing(null);
+    // release the forced 2D view and let the on-screen scene follow the preference again
+    realtimeCapture.current = false;
+    syncSceneRef.current?.();
   };
 
   const cancelRecording = (): void => {
@@ -1399,11 +1483,11 @@ export function ReplayView({
       onChange={(e) => {
         const t = Number(e.target.value);
         if (e.target.hasPointerCapture(lastPointer.current) && t < player.current!.world.tick) {
+          endSeek(false);
           scrubTo.current = t;
           setTick(t);
         } else {
-          scrubTo.current = null;
-          seek(t);
+          void seek(t);
         }
       }}
       onPointerDown={(e) => {
@@ -1413,7 +1497,8 @@ export function ReplayView({
       }}
       onLostPointerCapture={commitScrub}
       aria-label="Seek"
-      aria-valuetext={timeText}
+      aria-valuetext={catchingUp ? 'Loading…' : timeText}
+      aria-busy={catchingUp}
       title="Space plays or pauses. ← and → jump 5 seconds."
     />
   );
@@ -1454,11 +1539,16 @@ export function ReplayView({
 
   const has3d = !!replay.current && !!moduleFor(replay.current.game).scene;
   const shown3d = has3d && view === '3d';
-  const jump = (by: number) => (): void => {
-    if (player.current) seek(clamp(player.current.world.tick + by, 0, total));
-  };
   const setups = replay.current?.setups ?? [];
   const sides = (['red', 'blue'] as const).map((a) => setups.filter((r) => r.alliance === a).length);
+  /** a save that failed: in the header beside the field, and over the seek bar on a phone */
+  const failedNote = videoFailed && !capturing && (
+    <div className={phone ? 'ds-replay-rec' : 'ds-replay-saving'} role="alert">
+      <span className="rec-label">Couldn’t save the video</span>
+      <button className="ds-btn ghost" onClick={() => saveVideo(videoFailed)}>Try again</button>
+      <button className="ds-btn ghost" onClick={() => setVideoFailed(null)}>Close</button>
+    </div>
+  );
   const phoneBar = (
     <header className="ph-vtop">
       <button className="ds-btn ph-key" onClick={onClose} aria-label="Back">
@@ -1528,7 +1618,7 @@ export function ReplayView({
             <button className="ds-btn ghost" onClick={cancelRecording}>Cancel</button>
           </div>
         ) : (
-          <h1 className="ds-panel-title">Replay</h1>
+          failedNote || <h1 className="ds-panel-title">Replay</h1>
         )}
         {/* DOWNLOAD BELONGS HERE, not in the transport row below: it is an action on the
             replay, not on playback, and two ghost buttons wedged between the seek bar and the
@@ -1648,7 +1738,7 @@ export function ReplayView({
                     <button
                       key={f.id}
                       className="ds-dl-opt"
-                      onClick={() => pick(() => void startCapture(f.id))}
+                      onClick={() => pick(() => saveVideo(f.id))}
                     >
                       <span className="dl-h">
                         {f.label}
@@ -1663,8 +1753,7 @@ export function ReplayView({
                       <em>{dataBytes ? `${Math.max(1, Math.round(dataBytes / 1024))} KB` : '.json'}</em>
                     </span>
                     <span className="dl-d">
-                      The input log. Plays in DSIM on balance v{BALANCE_VERSION}, sim v
-                      {SIM_VERSION}.
+                      The raw input log, for tools and bug reports.
                     </span>
                   </button>
                   <p className="ds-dl-note">
@@ -1679,9 +1768,12 @@ export function ReplayView({
 
       {status === 'loading' && <div className="ds-loading">Loading replay…</div>}
       {status === 'error' && (
+        <LoadFailed what="the replay" onRetry={() => setRetry((n) => n + 1)}>{error || undefined}</LoadFailed>
+      )}
+      {status === 'broken' && (
         <div className="ds-empty">
-          <div className="big">Couldn’t load the replay</div>
-          {error}
+          <div className="big">This replay can’t be played</div>
+          The recording is damaged, or this version of DSIM can’t read it.
         </div>
       )}
       {status === 'private' && (
@@ -1695,7 +1787,7 @@ export function ReplayView({
       )}
       {status === 'stale' && (
         <div className="ds-empty">
-          <div className="big">Replay unavailable</div>
+          <div className="big">This replay can’t be played</div>
           {refusal && replay.current ? REFUSAL_TEXT[refusal](replay.current) : ''}
           {/* a FUTURE container is not a retired one — the score line would read as consolation
               for something a refresh fixes */}
@@ -1787,7 +1879,7 @@ export function ReplayView({
         </div>
         {!phone && status === 'ready' && railOpen && (
           <aside className="ds-replay-rail">
-            <PenaltyLog entries={penalties} done={done} solo={solo} onSeek={seek} />
+            <PenaltyLog entries={penalties} tick={tick} done={done} solo={solo} onSeek={seek} />
             {adminMatchId && (
               <ScoreEditor matchId={adminMatchId} live={score} onSeekEnd={playToEnd} />
             )}
@@ -1822,6 +1914,7 @@ export function ReplayView({
         </div>
       )}
 
+      {phone && status === 'ready' && failedNote}
       {phone && status === 'ready' && (
         <>
           {!recording && (
@@ -1830,8 +1923,9 @@ export function ReplayView({
                 <span className="ds-num">{mmss(tick * SIM_DT)}</span>
                 <span className="ph-seek">
                   {seekBar}
-                  {/* the fouls PLAYBACK HAS REACHED: the log is the sim's own, so there is nothing further on to mark */}
-                  {penalties.map((e, i) => e.line.kind === 'foul' && e.tick <= tick && (
+                  {catchingUp && <span className="ph-seek-load">Loading…</span>}
+                  {/* the fouls SEEN SO FAR: the log is the sim's own, so there is nothing further on to mark */}
+                  {penalties.map((e, i) => e.line.kind === 'foul' && (
                     <i key={i} aria-hidden="true" style={{ ['--at' as string]: e.tick / total }} />
                   ))}
                 </span>
@@ -1844,13 +1938,13 @@ export function ReplayView({
               >
                 {speed}×
               </button>
-              <button className="ds-btn ph-key big" onClick={jump(-SEEK_JUMP)} aria-label="−5 seconds">
+              <button className="ds-btn ph-key big" onClick={() => seekBy(-SEEK_JUMP)} aria-label="−5 seconds">
                 {ICON.back5}
               </button>
               <button className="ds-btn ph-key big primary" onClick={() => setPlay(!playing)} aria-label={playing ? 'Pause' : 'Play'}>
                 {playing ? ICON.pause : ICON.play}
               </button>
-              <button className="ds-btn ph-key big fwd" onClick={jump(SEEK_JUMP)} aria-label="+5 seconds">
+              <button className="ds-btn ph-key big fwd" onClick={() => seekBy(SEEK_JUMP)} aria-label="+5 seconds">
                 {ICON.fwd5}
               </button>
               {has3d && (
@@ -1890,7 +1984,7 @@ export function ReplayView({
                     title="Save video"
                     note={f.fast ? 'In the view on screen' : 'Recorded in real time, in 2D'}
                     side={f.fast ? fastEta : mmss(runtime)}
-                    onClick={() => pick(() => void startCapture(f.id))}
+                    onClick={() => pick(() => saveVideo(f.id))}
                   />
                 ))}
                 {pace && (
@@ -1903,12 +1997,13 @@ export function ReplayView({
                 )}
                 <SheetOption
                   title="Save replay data"
-                  note="Plays in DSIM on this version only"
+                  note="The raw input log, for tools and bug reports."
                   side={dataBytes ? `${Math.max(1, Math.round(dataBytes / 1024))} KB` : undefined}
                   onClick={() => pick(downloadData)}
                 />
                 <PhoneFouls
                   entries={penalties}
+                  tick={tick}
                   done={done}
                   solo={solo}
                   onSeek={(t) => {
@@ -1956,7 +2051,7 @@ export function ReplayView({
             ))}
           </div>
           {seekBar}
-          <span className="ds-replay-time">{timeText}</span>
+          <span className="ds-replay-time">{catchingUp ? 'Loading…' : timeText}</span>
         </div>
       )}
     </div>

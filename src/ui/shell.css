@@ -4440,6 +4440,14 @@ tr.lb-detail td {
   white-space: nowrap;
 }
 
+/* a call already seen and still ahead of where the replay is: grey, and as readable as any label */
+.rr-pen .rr-pen-row.ahead,
+.rr-pen .rr-pen-row.ahead *,
+.ph-fouls li > .ahead * {
+  background: none;
+  color: var(--ds-mut);
+}
+
 /* the score editor. The two numbers side by side ARE the judgement, so they get equal weight
    and equal width — a stored figure with the live one tucked under a label would make the
    comparison something you do rather than something you see. */

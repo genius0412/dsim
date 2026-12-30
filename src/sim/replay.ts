@@ -2,6 +2,7 @@ import type { Alliance, GameId, GameMode, MatchPhase, Physics, RobotCommand, Rob
 import * as C from '../config';
 import { DEFAULT_ASSISTS, type RobotSetup } from './spawn';
 import { simModuleFor } from '../games/sim';
+import { isGameId } from '../games/types';
 import { keepPhysics3dFor, seatPhysics3dFor } from '../games/biobuzz/sim3d/engine';
 import { MATCH_SETTLE_MAX_S } from './settle';
 import {
@@ -237,7 +238,8 @@ export class ReplayRecorder {
  * link. Three of them are FATAL and two are merely a DRIFT; `replayFidelity` below is what
  * sorts them, and this type carries only the reason.
  *
- *  • `future`     — recorded by a build NEWER than this one; the reader cannot parse it.
+ *  • `future`     — recorded by a build NEWER than this one: a format the reader cannot parse, or a
+ *                    SIM_VERSION whose rules it does not have.
  *  • `balance`    — a different BALANCE_VERSION, i.e. robots perform differently now.
  *  • `behaviour`  — a different SIM_VERSION: same balance, changed physics/rules.
  *  • `unstamped`  — recorded before DSIM stamped SIM_VERSION at all, so which behaviour
@@ -290,12 +292,34 @@ export function replayRefusal(
   simVersion: number,
   simPatch: number = C.SIM_PATCH,
 ): ReplayRefusal | null {
-  if (r.format > REPLAY_FORMAT) return 'future';
+  if (r.format > REPLAY_FORMAT || (r.sim ?? 0) > simVersion) return 'future';
   if (r.balanceVersion !== balanceVersion) return 'balance';
   if (r.format < 2 && r.setups.some((s) => tankSteered(s.spec.drivetrain))) return 'tank';
   if ((r.sim ?? 0) !== simVersion) return r.sim === undefined ? 'unstamped' : 'behaviour';
   if ((r.patch ?? 0) > simPatch) return 'newer';
   return null;
+}
+
+/**
+ * IS THIS A REPLAY AT ALL? Its shape only, and nothing is changed: `sanitizeReplay` clamps geometry, which
+ * would play an old match back as another one. A `future` container answers for itself (`replayRefusal`).
+ */
+export function isReplay(raw: unknown): raw is Replay {
+  const r = raw as Replay | null | undefined;
+  return (
+    !!r &&
+    Number.isFinite(r.format) &&
+    Number.isFinite(r.seed) &&
+    Number.isInteger(r.ticks) &&
+    r.ticks > 0 &&
+    (r.game == null || isGameId(r.game)) &&
+    Array.isArray(r.setups) &&
+    r.setups.length > 0 &&
+    r.setups.every((s) => Number.isInteger(s?.id) && (s.alliance === 'red' || s.alliance === 'blue') && typeof s.spec?.drivetrain === 'string') &&
+    !!r.tracks &&
+    typeof r.tracks === 'object' &&
+    Object.values(r.tracks).every((t) => Array.isArray(t) && t.length % trackStride(r.format) === 0 && t.every(Number.isFinite))
+  );
 }
 
 /**
@@ -487,6 +511,14 @@ export class ReplayPlayer {
    * then step the rest. The state is the one a run from the start reaches, bit for bit (smoke).
    */
   seekTo(target: number): void {
+    this.seekSome(target, () => true);
+  }
+
+  /**
+   * `seekTo` A SLICE AT A TIME, for a page that must not freeze: steps while `more` says so, and says whether
+   * it is there. Call it again to go on; between two calls it is an ordinary player at an earlier tick.
+   */
+  seekSome(target: number, more: () => boolean): boolean {
     let i = Math.min(this.keys.length - 1, Math.floor(target / this.every));
     while (i > 0 && !this.keys[i]) i--;
     const k = this.keys[i];
@@ -499,7 +531,8 @@ export class ReplayPlayer {
       this.cursor = { ...k.cursor };
       this.current = new Map(k.current);
     }
-    while (this.world.tick < target && this.stepOnce());
+    while (this.world.tick < target && more() && this.stepOnce());
+    return this.world.tick >= target || this.done;
   }
 
   get done(): boolean {

@@ -325,6 +325,12 @@
   display: flex;
   align-items: center;
 }
+.ph-seek-load {
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+}
 .ph-seek > i {
   position: absolute;
   left: calc(var(--knob) / 2 + (100% - var(--knob)) * var(--at) - 2px);

@@ -1547,7 +1547,11 @@ phone: `docs/mobile-ui-guidelines.md`.
   lists what keeps them up. Hidden controls are see-through, never removed, so a keyboard still reaches them.
   Fouls, the camera, saving, the drift note and the admin score editor are in the ⋯ sheet. ⚠️ Everything is drawn
   AROUND one `.ds-replay-stage`, which keeps its place in the tree. A seek goes from a saved point
-  (`ReplayPlayer.seekTo`, netcode.md).
+  (`ReplayPlayer.seekSome`, netcode.md).
+- **THE REPLAY'S FOUL LIST** keeps every call seen: after going back, those still ahead are grey, and a press lands
+  2 s before the call. A video that could not be saved says so with Try again, and saves nothing else in its place.
+- **A RUN KEPT ON THIS DEVICE HAS NO ADDRESS**: `/replay` with no id opens My records, where it is listed. Back from
+  one returns to the Records tab it was opened from (Home on a phone, like every page).
 - **THE STICKS LET GO** (`InputManager.releaseVirtual`) on the turn screen, on leaving the app and when the pad
   or a pressed button goes away: no touchend is promised for any of them, and the robot kept driving. A finger
   left on the glass does nothing until it is put down again. A watcher gets no sticks.
