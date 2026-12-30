@@ -90,7 +90,7 @@ import { InputManager } from './input/input';
 import { actionMode, effectiveBindings, type ControlBindings } from './input/bindings';
 import { Renderer } from './render/renderer';
 import { MatchAudio } from './audio';
-import { CardLedger, PenaltyCuePlayer, pinViews, type FedEvent, type PinView } from './penaltyFeed';
+import { CardLedger, PenaltyCuePlayer, overLine, pinViews, type FedEvent, type PinView } from './penaltyFeed';
 import { ToastFeed, type Toast } from './toastFeed';
 import { cardSubject } from './sim/penaltyLog';
 import type { MatchResultInfo, NetSession, NetStatus, Snapshot } from './net/session';
@@ -482,6 +482,8 @@ export interface HudSnapshot {
    * nothing came within `RESULT_LOST_AFTER_S`. The results screen says so instead of waiting. */
   resultLost: boolean;
   toasts: Toast[];
+  /** this driver's own robot has too many and it is not a foul yet (`overLine`), else null */
+  overLine: string | null;
   /** multiplayer status (null in solo): stall target + desync + connection quality */
   net: NetStatus | null;
   /** how many people are watching this match (0 when nobody is, or in solo).
@@ -3940,6 +3942,7 @@ export class GameController {
           (this.matchOverAt !== null &&
             performance.now() - this.matchOverAt > RESULT_LOST_AFTER_S * 1000)),
       toasts: this.toasts.shown(performance.now()),
+      overLine: this.spectator ? null : overLine(w, this.localRobotId, mod.controlLimit),
       net: this.session ? this.session.status() : null,
       spectators: this.session?.spectatorCount?.() ?? 0,
       rematch: this.rematchTally(),

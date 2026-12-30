@@ -434,6 +434,7 @@ import {
   cueLoudness,
   pinViews,
   ruleCode,
+  overLine,
   strongestCue,
   type PenaltyCue,
 } from '../src/penaltyFeed';
@@ -28114,6 +28115,43 @@ const dumperSetup = (): RobotSetup => {
   check(
     'foul log: lines age out, sanctions later than the rest',
     spec.shown(3000 + TOAST_MS).length === 1 && spec.shown(3000 + FOUL_TOAST_MS).length === 0,
+  );
+}
+
+/* ---- LET ONE GO: the line a driver gets before an over-possession is called ---- */
+{
+  const w = createWorld('match', 0x9005, [0, 1].map((id) => (
+    { id, alliance: 'red' as const, spec: coerceSpec({ ...DEFAULT_SPEC }, DEFAULT_SPEC, 'decode'), assists: { ...DEFAULT_ASSISTS }, startIndex: id }
+  )));
+  const line = (n: number, t: number, at = w): string | null => {
+    at.penalties.over = { 0: { t, n } };
+    return overLine(at, 0, simModuleFor('decode').controlLimit);
+  };
+  check('LET ONE GO (DECODE): shown at 4 before the call', line(4, 0) === 'HOLDING 4 · LET ONE GO', String(line(4, 0)));
+  check('LET ONE GO (DECODE): ...and says how many when it is more than one', line(5, 0.9) === 'HOLDING 5 · LET 2 GO', String(line(5, 0.9)));
+  check('LET ONE GO (DECODE): nothing at the limit, or once it is called', line(3, 0.5) === null && line(4, 1) === null);
+  check('LET ONE GO: never for a partner', line(4, 0) !== null && overLine(w, 1, 3) === null);
+  check('LET ONE GO: a game with no such limit never shows it', simModuleFor('chain').controlLimit === undefined && overLine(w, 0, undefined) === null);
+
+  // online: the snapshot carries it whole, and an older server's has none
+  const wire = (x: World): World => unslimWorld(JSON.parse(JSON.stringify(slimWorld(x))), x.balls, () => DEFAULT_SPEC);
+  const online = overLine(wire(w), 0, 3);
+  delete w.penalties.over;
+  check('LET ONE GO: reaches an online client, and an older server without it shows nothing', online === 'HOLDING 4 · LET ONE GO' && overLine(wire(w), 0, 3) === null, String(online));
+
+  const { createElement } = await import('react');
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const { EventLog } = await import('../src/ui/EventLog');
+  const log = (over: string | null): string =>
+    renderToStaticMarkup(createElement(EventLog, { hud: { overLine: over, toasts: [], phase: 'teleop' } as unknown as HudSnapshot, show: false }));
+  check(
+    'LET ONE GO: a pinned line in the event log, there with in-match messages off, and gone after',
+    log('HOLDING 4 · LET ONE GO').includes('<div class="eventlog-line eventlog-pinned">HOLDING 4 · LET ONE GO</div>') && !log(null).includes('eventlog-line'),
+    log('HOLDING 4 · LET ONE GO'),
+  );
+  check(
+    'LET ONE GO: the HUD asks for the local robot, and never while watching',
+    readFileSync('src/game.ts', 'utf8').includes('overLine: this.spectator ? null : overLine(w, this.localRobotId, mod.controlLimit)'),
   );
 }
 

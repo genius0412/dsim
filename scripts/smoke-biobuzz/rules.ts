@@ -52,7 +52,8 @@ import {
   bbRobotsContact,
   updateBiobuzzPenalties,
 } from '../../src/games/biobuzz/penalties';
-import { biobuzzFieldHud } from '../../src/games/biobuzz/hud';
+import { biobuzzFieldHud, heldBump, type HeldBump } from '../../src/games/biobuzz/hud';
+import { overLine } from '../../src/penaltyFeed';
 import { bbScene, bbSceneAt } from '../../src/games/biobuzz/scenes';
 import { footprintExtents, loadZone } from '../../src/sim/field';
 import { robotIntersectsRect } from '../../src/sim/physics';
@@ -2017,9 +2018,20 @@ function penaltyChecks(check: Check): void {
     w.match.phaseTimeLeft = 90;
     const r = w.robots[0];
     const majors = () => w.match.fouls.red.major;
+    // the MAJOR line as the driver's HUD samples it: how long each showing of it lasted, in seconds
+    const seen: HeldBump = { count: 0, at: -Infinity };
+    const shows: number[] = [];
+    let up = false;
     const hold = (n: number, seconds: number) => {
       r.hopper = Array(n).fill('yellow');
-      bill(w, ticks(seconds));
+      for (let i = 0; i < ticks(seconds); i++) {
+        bill(w, 1);
+        const f = biobuzzFieldHud(w);
+        const now = heldBump(seen, f.controlMajor.red, f.time, 3);
+        if (now && !up) shows.push(0);
+        if (now) shows[shows.length - 1] += SIM_DT;
+        up = now;
+      }
     };
 
     // 5, MOMENTARILY, then back to 4 — the manual's "reversed quickly" case.
@@ -2038,10 +2050,10 @@ function penaltyChecks(check: Check): void {
       majors() === 1 && w.match.scores.blue.foulPoints === BB_PTS.foulMajor,
       `major=${majors()} pts=${w.match.scores.blue.foulPoints}`);
 
-    // the HUD chip escalates from WARNED to MAJORED — same slot, `.chip.bad` in `HudSlots.tsx`.
+    // the HUD line escalates from WARNED to MAJORED — same slot, `.eventlog-pinned.bad` in `HudSlots.tsx`.
     const hud = biobuzzFieldHud(w);
-    check('HUD: controlMajor flips for the offending alliance once the MAJOR bills',
-      hud.controlMajor.red === true && hud.controlMajor.blue === false,
+    check('HUD: controlMajor counts for the offending alliance once the MAJOR bills',
+      hud.controlMajor.red === 1 && hud.controlMajor.blue === 0,
       `red=${hud.controlMajor.red} blue=${hud.controlMajor.blue}`);
 
     /**
@@ -2054,6 +2066,16 @@ function penaltyChecks(check: Check): void {
     check('G407 STRATEGIC: a third instance draws a SECOND MAJOR — no per-MATCH cap (2026-09-22)',
       majors() === 2 && w.match.scores.blue.foulPoints === 2 * BB_PTS.foulMajor,
       `major=${majors()} pts=${w.match.scores.blue.foulPoints}`);
+    hold(4, 4);
+    check('HUD: the CONTROL 5+ MAJOR line leaves after 3 s and shows again for the second one',
+      shows.length === 2 && shows.every((s) => Math.abs(s - 3) < 0.05), shows.map((s) => s.toFixed(2)).join(', '));
+    // a server from before the count sends only the flag, and one from before the rule neither
+    const old = structuredClone(w);
+    delete old.biobuzz!.g407;
+    const flag = biobuzzFieldHud(old).controlMajor.red;
+    old.biobuzz!.held = {};
+    check('HUD: controlMajor reads an older server’s flag as one MAJOR, and nothing as none',
+      flag === 1 && biobuzzFieldHud(old).controlMajor.red === 0, String(flag));
   }
 
   {
@@ -2211,7 +2233,10 @@ function penaltyChecks(check: Check): void {
     herd(five, 1, 30);
     check('G407: a HERDED pile of five is not called while the driver may still let one go',
       warnings() === 0 && w.penalties.over?.[0]?.n === 5, `${warnings()} ${JSON.stringify(w.penalties.over)}`);
+    const line = (id: number): string | null => overLine(w, id, simModuleFor('biobuzz').controlLimit);
+    check('HUD: ...and its driver is told, but no other robot’s', line(0) === 'HOLDING 5 · LET ONE GO' && line(1) === null, `${line(0)} / ${line(1)}`);
     herd(five, POSSESSION_TAKE_S, 30);
+    check('HUD: ...until it is called', line(0) === null, String(line(0)));
     check('G407: a HERDED pile of five warns — and the hopper is EMPTY', warnings() === 1, String(warnings()));
     check('G407: ...and the line names the COUNT, which is now hopper + herded',
       w.events.some((e) => e === 'WARNING - BLUE (G407 CONTROL of 5+ elements)'),

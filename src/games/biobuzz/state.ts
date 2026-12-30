@@ -280,6 +280,8 @@ export interface BiobuzzState {
   sortRev?: Record<number, number>;
   /** G408 instances this match (CONTROL of the opponent's NECTAR), per robot id (`penalties.ts`). */
   g408?: Record<number, number>;
+  /** G407 MAJORs this match, per robot id: what the HUD's line counts (`penalties.ts`). Absent until one. */
+  g407?: Record<number, number>;
   /**
    * G408 INSTANCES IN PROGRESS, keyed `<robot id>:<element id>` (`penalties.ts`, `SIM_PATCH` 13):
    * when the instance began (`at`), the last tick the robot controlled the element (`last`), and

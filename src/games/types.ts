@@ -359,6 +359,9 @@ export interface GameSimModule {
    * Read by the replay player and by the upload door (`sanitizeReplay`). Absent: the coerced spec.
    */
   recordedSpec?(spec: RobotSpec, recorded: RobotSpec, patch: number): RobotSpec;
+  /** how many artifacts one robot may CONTROL: the limit `PenaltyState.over` is read against for the
+   * HUD's LET ONE GO line. Absent on a game with no such rule. */
+  controlLimit?: number;
   /**
    * This game's own HUD slice, read once per HUD poll and carried on
    * `HudSnapshot.gameHud`.

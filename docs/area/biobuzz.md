@@ -2827,8 +2827,8 @@ penalties." Both per-robot latches are gone from `penalties.ts`.
 
 - **G407** bills every STRATEGIC instance: each 6+ streak sustained past `BB_MOMENTARY_S`, and
   each 5+ instance from the second onward. From `SIM_PATCH` 30 one instance draws one MAJOR at most,
-  and an unbroken hold is a new instance every 10 s: see "LET ONE GO" below. `bb.held[robot].g407billed` is still written, as the HUD's
-  `controlMajor` marker and nothing else.
+  and an unbroken hold is a new instance every 10 s: see "LET ONE GO" below. `bb.g407[robot]` counts them for the HUD's
+  `controlMajor`; `bb.held[robot].g407billed` is still written, for a client from before the count.
 - **G402** bills every crossing, and what makes two ticks one instance is a RE-ARM WINDOW
   (`BB_G402_REARM_S`, 1 s) kept on `world.penalties.episodes` — DECODE's own episode debounce,
   not `foulEdge`, which this rule no longer uses. It is there because the contact test flickers:
@@ -2855,7 +2855,11 @@ lowered mouths and its solids.
 
 - **It is one clock per robot**, from the tick the count passes four, and it drains at `POSSESSION_LEAK` so flicking a pile
   along adds up. `pen.over[robot]` is `{ t, n, c }`: the share of the grace spent (1 is called), the count now, and per
-  element how much of the 24 in below it has come. A driver's HUD can read `n` before the call.
+  element how much of the 24 in below it has come.
+- **The driver is told before the call.** The event log pins `HOLDING 5 · LET ONE GO` (`HOLDING 6 · LET 2 GO`) for the
+  driver's own robot while `n` is over the limit and `t` is under 1, in DECODE from four too (`overLine`,
+  `docs/area/ui.md`). Once called, `CONTROL 5+` shows for 3 s, or `CONTROL 5+ MAJOR` for 3 s after each MAJOR. All three
+  holds are on `world.time`, so they end in free drive as well.
 - **Letting go stops it at once.** A loose element counts only while the robot is moving and not backing off it, or is
   pressing it on a wall. Letting go 1 s after the cue, by stopping or backing off, drew nothing in 108 of 108 driven runs.
   A clock that ran on through `POSSESSION_BRIDGE_S` warned drivers who had already let go.

@@ -1,4 +1,4 @@
-import type { Alliance, CardColor, PinState } from './types';
+import type { Alliance, CardColor, PinState, World } from './types';
 import { parsePenaltyEvent, type CardLine, type PenaltyLine } from './sim/penaltyLog';
 
 /**
@@ -145,6 +145,19 @@ export function pinViews(
     if (a) out.push({ key, pinnerAlliance: a, counting: st.seconds > 0 });
   }
   return out;
+}
+
+/**
+ * THE LINE A DRIVER GETS WHILE THERE IS STILL TIME to let one go: `HOLDING 5 · LET ONE GO`, or null.
+ * For `robotId` alone, off `PenaltyState.over` (an older server sends none). It goes once the violation
+ * is called (`t` 1), when the foul's own lines take over, and an entry can stand with a legal `n` while
+ * something creeps along in the intake.
+ */
+export function overLine(world: World, robotId: number, limit: number | undefined): string | null {
+  const over = world.penalties.over?.[robotId];
+  if (!over || limit === undefined || over.t >= 1 || over.n <= limit) return null;
+  const extra = over.n - limit;
+  return `HOLDING ${over.n} · LET ${extra === 1 ? 'ONE' : extra} GO`;
 }
 
 /** how long a latched pin must stay GONE before it counts as ended — longer than any gap a

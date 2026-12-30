@@ -1726,7 +1726,7 @@ button {
 
 /* the CONTROL 5+ MAJOR escalation — same slot as the plain warning, `--ds-red-ink` in place
    of `--ds-warn` (unfilled, like `.chip.desync`, since this line never fills like `.chip.bad`
-   does). A latch, not a held bump, so it stays this colour for the rest of the match. */
+   does). Held 3 s for each MAJOR. */
 .eventlog-pinned.bad {
   color: var(--ds-red-ink);
   border-left-color: var(--ds-red);

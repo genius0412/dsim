@@ -29,6 +29,7 @@ export const DECODE_SIM: GameSimModule = {
   colliders: decodeColliders,
   createWorld,
   step,
+  controlLimit: C.POSSESSION_LIMIT, // G408
   // the match is finalized when nothing left can score — see `decodeSettled`
   settled: decodeSettled,
   // a competition's ranking-point measures, all read at the end (see `decodeRankFacts`)

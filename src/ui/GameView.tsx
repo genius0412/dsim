@@ -1475,7 +1475,7 @@ function Hud({
                   names a destination per chip):
                     · SERVER <region>, WATCHING <n>, ⚠ DESYNC → the bottom-right `.net-corner`,
                       below (on a phone, DESYNC alone, at the foot of this cluster);
-                    · WAITING · <name>, PIN / CONTROL 5+ → pinned lines in the event log
+                    · WAITING · <name>, PIN / LET ONE GO / CONTROL 5+ → pinned lines in the event log
                       (`GamePinnedNotice` / `eventlog-pinned`), because each is a call to action
                       rather than a standing fact — shown whatever the messages toggle says;
                     · FOULS → `FoulChip`, in every game's breakdown row (design review C39);

@@ -394,6 +394,12 @@ that season has none) — then the bind panels —
   600 ms, cards never), and no weaker cue over a stronger one still sounding. A driver hears their
   own ALLIANCE's sanctions; a spectator, and a replay watched without a driver, hears both.
   Replays sound them on the frame playback steps past the line, at any speed; a seek is silent.
+- **LET ONE GO** (`overLine`, `src/penaltyFeed.ts`, 2026-12-30): `HOLDING 4 · LET ONE GO` in DECODE, from 5 in
+  BIOBUZZ, while the driver can still avoid the foul. Shared, not a game's slot: `EventLog` draws it as a
+  `.eventlog-pinned` line from `HudSnapshot.overLine`, which reads `world.penalties.over` for the LOCAL robot
+  against `GameSimModule.controlLimit`. So it is the same in 2D, 3D and on a phone, the "In-match messages"
+  toggle does not hide it (no pinned line is hidden), the log's polite live region reads it out, and it is
+  never a partner's or an opponent's. Watching a match shows none, and a replay has no event log.
 - **THE CARD SIGNAL** (`src/ui/CardSignal.tsx`, same day, owner: "The Y CARD UI looks very odd").
   It was a 12×16 tile holding a "Y" beside the word CARD in the `.sub-hud`: it read "Y CARD", wore
   the supporter gold and the alliance red, named no rule and no robot, showed only the local

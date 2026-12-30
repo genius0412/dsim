@@ -787,9 +787,11 @@ function bbG408(
 /** G407's STRATEGIC sanction: the MAJOR (every instance, owner ruling 2026-09-22) and, from
  * `SIM_PATCH` 13, the YELLOW CARD once per MATCH. */
 function bbG407Strategic(world: World, r: RobotState, v13: boolean, rule: string): void {
-  const latch = (world.biobuzz!.held[r.id] ??= {});
-  // a HUD marker, not a gate: `hud.ts` reads it for the `controlMajor` chip.
+  const bb = world.biobuzz!;
+  const latch = (bb.held[r.id] ??= {});
+  // HUD markers, not gates: `hud.ts` counts `g407` for `controlMajor`, and a client from before it reads the flag.
   latch.g407billed = true;
+  (bb.g407 ??= {})[r.id] = (bb.g407[r.id] ?? 0) + 1;
   bbAwardFoul(world, r.alliance, 'major', rule);
   if (!v13 || latch.g407card) return;
   latch.g407card = true;
@@ -1105,8 +1107,8 @@ export function updateBiobuzzPenalties(
    *
    * Nothing debounces it, because nothing needs to: `qualified5`/`qualified6` are the single
    * tick a streak CROSSES `BB_MOMENTARY_S`, so a held pile qualifies once and then has to drop
-   * below the count and climb back to qualify again. The flag is still SET, as a HUD marker —
-   * `hud.ts`'s `controlMajor` chip reads it to show the escalation — but nothing reads it here.
+   * below the count and climb back to qualify again. The flag is still SET, beside
+   * the count `hud.ts`'s `controlMajor` reads (`bb.g407`), but nothing reads either here.
    *
    * ── TIME TO LET ONE GO, AND ONE BILL AN INSTANCE (`SIM_PATCH` 30, Baron's ruling 2026-12-30) ──
    * The count this loop reads is `overGrace`'s, so a loose fifth counts here only once the driver has had

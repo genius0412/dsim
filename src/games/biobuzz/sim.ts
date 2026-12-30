@@ -17,6 +17,7 @@ import { BIOBUZZ_BOT } from './ai';
 import { biobuzzColliders } from './colliders';
 import { bbRecordedHeights } from './coerce';
 import { biobuzzHud } from './hudRobot';
+import { BB_CONTROL_LIMIT } from './penalties';
 import { bbRobotSolids } from './robot';
 import { bbSettled } from './settle';
 import { createBiobuzzWorld } from './spawn';
@@ -143,6 +144,7 @@ export const BIOBUZZ_SIM: GameSimModule = {
   // `{ field: { scored }, robot: { hopper, cap, mode } | null }` — the contract's §5 slice.
   // DOM-free, because the authoritative server computes it for its clients too.
   hud: biobuzzHud,
+  controlLimit: BB_CONTROL_LIMIT, // G407
   // THIS GAME'S OWN ARTIFACT-SOLID GEOMETRY. Absent on DECODE and CR, which get the shared
   // `robotSolids` unchanged; filled here because a BIOBUZZ sweeper is a roller bar on any
   // edge and DECODE's front funnel is not a description of it. See `bbRobotSolids`.

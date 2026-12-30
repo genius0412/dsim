@@ -150,13 +150,11 @@ export interface BiobuzzFieldHud {
    */
   warnings: Record<Alliance, number>;
   /**
-   * G407 MAJOR — has this alliance drawn the STRATEGIC escalation this MATCH (owner ruling
-   * 2026-09-19)? A FLAG, not a count. Since 2026-09-22 every STRATEGIC instance bills a MAJOR
-   * (`penalties.ts`), but the chip's job is only to distinguish "warned" from "MAJOR billed"
-   * (`HudSlots.tsx`); `bb.held[robot].g407billed` is set on the first and stays set, and the
-   * match tally carries the count.
+   * G407 MAJORs this alliance has drawn this MATCH — the STRATEGIC escalation (owner ruling
+   * 2026-09-19). A COUNT, for the same reason `warnings` is one: every STRATEGIC instance bills
+   * (2026-09-22), and as a flag the first one's line stayed up all match and hid the rest.
    */
-  controlMajor: Record<Alliance, boolean>;
+  controlMajor: Record<Alliance, number>;
   /**
    * G408 WARNINGS this alliance has drawn this MATCH — CONTROL of the OPPONENT's NECTAR, one per
    * instance (`penalties.ts`, `bb.g408`). A count, for the same reason `warnings` is one. The
@@ -164,6 +162,8 @@ export interface BiobuzzFieldHud {
    * chrome already shows a robot's card.
    */
   opponentNectar: Record<Alliance, number>;
+  /** `world.time`: the clock a held line is timed on. The match clock does not run in free drive. */
+  time: number;
 }
 
 /** an empty slice — the shape a pre-BIOBUZZ snapshot gets, with every count at 0. */
@@ -215,9 +215,25 @@ function emptyHud(): BiobuzzFieldHud {
     nectarIn: null,
     pins: [],
     warnings: { red: 0, blue: 0 },
-    controlMajor: { red: false, blue: false },
+    controlMajor: { red: 0, blue: 0 },
     opponentNectar: { red: 0, blue: 0 },
+    time: 0,
   };
+}
+
+/** where a held line has got to: the count last seen, and when (`world.time`) it last went up */
+export interface HeldBump {
+  count: number;
+  at: number;
+}
+
+/** has `count` gone up within the last `hold` seconds? Moves `s` on (`useHeldBump`, `HudSlots.tsx`). */
+export function heldBump(s: HeldBump, count: number, time: number, hold: number): boolean {
+  if (count !== s.count) {
+    s.at = count > s.count ? time : -Infinity;
+    s.count = count;
+  }
+  return time - s.at < hold;
 }
 
 /** G408 warnings per ALLIANCE, summed off `bb.g408`. Absent on every world that never drew one. */
@@ -250,18 +266,15 @@ function controlWarnings(world: World): Record<Alliance, number> {
 }
 
 /**
- * HAS EITHER ALLIANCE DRAWN THE G407 MAJOR THIS MATCH — a robot with `bb.held[id].g407billed`
- * set, read off `world.biobuzz` for the same reason the warning above reads
- * `world.penalties`: the flag already exists (`penalties.ts`), already rides every snapshot,
- * and a second copy on the HUD's own state would be a `state.ts` edit to store what the world
- * already stores. Defaulted at every step — a snapshot from a build that predates the rule
- * arrives without `held` at all, and a HUD is the last place that should throw.
+ * G407 MAJORs per ALLIANCE, summed off `bb.g407`. A server from before it sends only the
+ * `bb.held[id].g407billed` flag, which reads as one; one from before the rule sends neither, and a
+ * HUD is the last place that should throw.
  */
-function controlMajors(world: World, bb: NonNullable<World['biobuzz']>): Record<Alliance, boolean> {
-  const out: Record<Alliance, boolean> = { red: false, blue: false };
+function controlMajors(world: World, bb: NonNullable<World['biobuzz']>): Record<Alliance, number> {
+  const out: Record<Alliance, number> = { red: 0, blue: 0 };
   for (const r of world.robots) {
     if (r.passive) continue;
-    if (bb.held[r.id]?.g407billed) out[r.alliance] = true;
+    out[r.alliance] += bb.g407?.[r.id] ?? (bb.held?.[r.id]?.g407billed ? 1 : 0);
   }
   return out;
 }
@@ -350,5 +363,6 @@ export function biobuzzFieldHud(world: World): BiobuzzFieldHud {
   out.warnings = controlWarnings(world);
   out.controlMajor = controlMajors(world, bb);
   out.opponentNectar = opponentNectarWarnings(world, bb);
+  out.time = world.time;
   return out;
 }
