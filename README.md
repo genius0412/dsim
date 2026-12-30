@@ -41,10 +41,13 @@ Three games ("seasons") are playable:
 
 ## Run it
 
+You need Node 22.22.3 or newer (on Node 24, 24.11.1 or newer). The repository is large, so
+`git clone --filter=blob:none https://github.com/genius0412/dsim` saves a lot of downloading.
+
 ```bash
 npm install
 npm run dev        # dev server at http://localhost:5173
-npm test           # headless sim verification (both games)
+npm test           # headless sim verification (all three games)
 npm run build      # tsc (strict) + vite build
 npm run server     # the authoritative game server, locally
 ```

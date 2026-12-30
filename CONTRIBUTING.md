@@ -1,4 +1,4 @@
-# Contributing to DECODE 2D Simulator
+# Contributing to DSIM
 
 Thanks for your interest in contributing! A few things to know before you send a pull
 request.
