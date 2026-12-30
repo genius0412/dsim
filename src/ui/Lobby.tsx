@@ -616,10 +616,10 @@ export function Lobby({
    * Every server room of a 3D season holds its start until each seat's chunks have landed
    * (`READY3D_CAP`), so the only thing that keeps that wait at zero is asking for them before
    * the room exists — a code entry screen is one of the few places in this app where a player
-   * spends seconds doing nothing else. A no-op for DECODE and Chain Reaction.
+   * spends seconds doing nothing else.
    */
   useEffect(() => {
-    void preloadRoomPhysics(roomGame);
+    void preloadRoomPhysics(roomGame).catch(() => {});
     preloadRoomView(roomGame);
   }, [roomGame]);
 

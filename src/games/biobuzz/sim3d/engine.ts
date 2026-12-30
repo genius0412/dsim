@@ -53,23 +53,22 @@ let inFlight: Promise<void> | null = null;
  * room: a second call while the first is still in flight awaits the SAME promise rather than
  * importing (and re-initializing) the module twice.
  *
- * The two imports are kicked off TOGETHER (one round trip each, in parallel) but `mod` is
- * published first: nothing in `./impl` calls `rapier3d()` at module-evaluation time, and
- * ordering it this way keeps that a property of the loader rather than of every module the
- * barrel pulls in.
+ * The two imports are kicked off TOGETHER (one round trip each, in parallel). Nothing in `./impl`
+ * may call `rapier3d()` at module-evaluation time: `mod` is published only once both are in.
  */
 export async function initPhysics3d(): Promise<void> {
   if (mod && impl) return;
   if (!inFlight) {
     inFlight = (async () => {
       // matches the spike's exact call: the compat build needs `init()` before any world uses it.
-      const wasm = import('@dimforge/rapier3d-deterministic-compat');
-      const barrel = import('./impl');
-      const resolved: Rapier3d = await wasm;
+      const [resolved, barrel] = await Promise.all([import('@dimforge/rapier3d-deterministic-compat'), import('./impl')]);
       await resolved.init();
       mod = resolved;
-      impl = await barrel;
-    })();
+      impl = barrel;
+    })().finally(() => {
+      // a FAILED load is forgotten, so the next call is a real retry
+      inFlight = null;
+    });
   }
   return inFlight;
 }

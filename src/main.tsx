@@ -21,7 +21,7 @@ import { CHUNK_RELOAD_KEY } from './storageKeys';
 import { optionalChunkFailed } from './optionalChunks';
 import { appBuild, probePrimary } from './net/env';
 import { dismissBoot, holdBoot } from './ui/screenFade';
-import { AppBoundary, StartFailed } from './ui/AppBoundary';
+import { AppBoundary } from './ui/AppBoundary';
 // Self-hosted (not a CDN <link>): the Electron build runs from file:// with
 // vite `base: './'`, so fingerprinted woff2 must be bundled to resolve offline.
 // Variable cuts, because shell.css asks for weights off the 100 grid (750).
@@ -74,11 +74,15 @@ void fontsLoaded.then(releaseFonts);
 window.setTimeout(releaseFonts, FONT_HOLD_MS);
 const fontsOrTimeout = Promise.race([fontsLoaded, new Promise<void>((r) => setTimeout(r, FONT_MOUNT_MS))]);
 
-// Init the Rapier physics WASM (shared src/sim) before the first sim step. It
-// inlines its WASM as base64 (no separate asset), so this is a fast local
-// decode — block the initial render on it so no GameController steps early.
-// If this page was served BY a LAN host, play on that host. Runs alongside the physics
-// init rather than after it, so a guest at a venue never waits on it; it resolves in
+// START the 2D physics engine now, behind the page: 630 KB no menu needs, so nothing here waits for it.
+// Every screen that steps the sim awaits it itself, and says so when it does not arrive (`ENGINE_FAILED`).
+initPhysics().catch((err: unknown) => {
+  // eslint-disable-next-line no-console
+  console.warn('[app] Couldn’t load the physics engine. The next match tries again.', err);
+});
+
+// If this page was served BY a LAN host, play on that host. Runs alongside the rest
+// of the boot rather than after it, so a guest at a venue never waits on it; it resolves in
 // milliseconds on a LAN and is skipped outright on https. See src/net/lanAdopt.ts.
 const lanReady = adoptLanFromOrigin().catch(() => false);
 
@@ -107,10 +111,10 @@ window.addEventListener('vite:preloadError', (e) => {
 });
 
 /*
- * THE SITE STATUS BEFORE THE FIRST PAINT (`src/net/siteStatus.ts`). Asked now, beside the
- * physics init, so a closed site renders the closed screen instead of the menus:
+ * THE SITE STATUS BEFORE THE FIRST PAINT (`src/net/siteStatus.ts`). Asked now, before
+ * anything renders, so a closed site renders the closed screen instead of the menus:
  *  - a build baked closed (the alpha) mounts the closed screen at once, no network wait;
- *  - a closed answer mounts it the moment it lands, physics or not;
+ *  - a closed answer mounts it the moment it lands;
  *  - otherwise the app waits for the answer at most BOOT_WAIT_MS from here, then opens (FAIL
  *    OPEN: an unreachable server is not a closed site). A later answer can still close it.
  */
@@ -119,8 +123,6 @@ const statusRead = loadSiteStatus();
 const statusOrTimeout = Promise.race([statusRead, new Promise<void>((r) => setTimeout(r, BOOT_WAIT_MS))]);
 
 let bootReady = false;
-/** the physics engine did not load (`initPhysics()` rejected): the gate shows `StartFailed` in place of the app */
-let bootFailed = false;
 /**
  * A BUILD BAKED CLOSED (the alpha) KEEPS THE BOOT SCREEN UP WHILE IT ASKS. It mounts at once, and
  * before the first answer every viewer reads as closed, so a tester saw "Alpha is closed · Checking
@@ -167,7 +169,7 @@ function Root() {
   const save = useSaveNeeded();
   // the first answer is not in yet, on a build that starts closed: stay on the boot screen
   const asking = closed && gateWait && !site.loaded;
-  const showing = (save && BUILD_CLOSED) || (closed ? !asking : save || ready || bootFailed);
+  const showing = (save && BUILD_CLOSED) || (closed ? !asking : save || ready);
   useEffect(() => {
     if (showing) dismissBoot();
   }, [showing]);
@@ -179,8 +181,6 @@ function Root() {
         <SaveScreen />
       ) : closed ? (
         asking ? null : <ClosedScreen />
-      ) : bootFailed ? (
-        <StartFailed />
       ) : ready ? (
         <>
           {/* a throw anywhere in the app is a card with a way Home, never an empty page (`AppBoundary`) */}
@@ -223,21 +223,9 @@ if (BUILD_CLOSED || saveNeeded()) mount();
 void statusRead.then(() => {
   if (isClosed(getSiteState())) mount();
 });
-Promise.all([initPhysics(), lanReady, statusOrTimeout, fontsOrTimeout]).then(
-  () => {
-    bootReady = true;
-    bumpBoot();
-    mount();
-  },
-  // A REJECTION IS A SCREEN, NOT A SILENCE. `initPhysics()` is the one input that can reject (the others
-  // are caught or timed), and with nothing handling it `mount()` never ran: the boot screen stayed
-  // up for good, the mark and its bar, with no message and nothing to press. Mount the failure card; the
-  // boot screen fades off it like off any first screen. A site closed since (`Root`) still gets its own.
-  (err: unknown) => {
-    // eslint-disable-next-line no-console
-    console.warn('[app] Couldn’t load the physics engine.', err);
-    bootFailed = true;
-    bumpBoot();
-    mount();
-  },
-);
+// every one of these is caught or timed, so this always mounts
+void Promise.all([lanReady, statusOrTimeout, fontsOrTimeout]).then(() => {
+  bootReady = true;
+  bumpBoot();
+  mount();
+});

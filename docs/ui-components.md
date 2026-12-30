@@ -236,14 +236,14 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-closed` | src/ui/shell.css:10591 | 23 |
+| `.ds-closed` | src/ui/shell.css:10591 | 18 |
 | `.ds-closed-access` | src/ui/shell.css:10644 | 1 |
-| `.ds-closed-actions` | src/ui/shell.css:10636 | 3 |
+| `.ds-closed-actions` | src/ui/shell.css:10636 | 2 |
 | `.ds-closed-brand` | src/ui/shell.css:10614 | 1 |
-| `.ds-closed-card` | src/ui/shell.css:10602 | 3 |
-| `.ds-closed-msg` | src/ui/shell.css:10631 | 2 |
+| `.ds-closed-card` | src/ui/shell.css:10602 | 2 |
+| `.ds-closed-msg` | src/ui/shell.css:10631 | 1 |
 | `.ds-closed-note` | src/ui/shell.css:10653 | 4 |
-| `.ds-closed-title` | src/ui/shell.css:10624 | 5 |
+| `.ds-closed-title` | src/ui/shell.css:10624 | 4 |
 | `.ds-closed-word` | src/ui/shell.css:10619 | 1 |
 
 ## `ds-dl` — 9
@@ -646,7 +646,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 | class | declared | used |
 |---|---|---|
 | `.ds-dialog-actions` | src/ui/phone-lobby.css:810 | 14 |
-| `.ds-dialog-title` | src/ui/phone-lobby.css:785 | 15 |
+| `.ds-dialog-title` | src/ui/phone-lobby.css:785 | 16 |
 
 ## `ds-field` — 2
 

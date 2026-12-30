@@ -950,7 +950,7 @@ export function Matchmaking({
      * nothing on this screen depends on it, and a failure is answered by the room's own
      * deadline rather than by refusing to queue.
      */
-    void preloadRoomPhysics(queueGame);
+    void preloadRoomPhysics(queueGame).catch(() => {});
     preloadRoomView(queueGame);
     setError('');
     setUnverified(false);

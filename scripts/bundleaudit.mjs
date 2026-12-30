@@ -150,10 +150,11 @@
  *                the same file statically (their bundles carry it), so only the client's copy is lazy.
  *                Matched by FILENAME.
  *   setup      — first-time setup (`FirstSetup-*.js`), once per device.
- *   other      — everything else. In practice this is empty: `@dimforge/rapier2d-compat` is a
- *                STATIC import (`src/sim/physicsEngine.ts`), so the 2D physics engine lives
- *                inside `main` already and always has (that is existing, unchanged behavior,
- *                not something this audit needs to gate) — CSS/fonts/images are not `.js`/
+ *   physics2d  — RAPIER 2D (`rapier2d-*.js`, 2026-12-30), behind `src/sim/rapier2d.ts` and reached only
+ *                by `initPhysics()`'s `import()`. Every page starts it, none waits for it. Matched by
+ *                FILENAME, before the 3D engine's content markers. ⚠️ A static import of the package
+ *                folds it back into `main`.
+ *   other      — everything else. In practice this is empty. CSS/fonts/images are not `.js`/
  *                `.wasm` and are never read here at all.
  * A `.wasm` file's bytes are checked as a byte string (ASCII substrings survive a raw
  * buffer scan regardless of the surrounding binary), and its FILENAME is checked too —
@@ -224,6 +225,7 @@ function routeFor(file, buf) {
   const base = file;
   if (/^index-[^/]*\.js$/.test(base)) return 'main';
   if (/^hostWorker-[^/]*\.js$/.test(base)) return 'hostWorker';
+  if (/^rapier2d-[^/]*\.js$/.test(base)) return 'physics2d';
   // THE PACE WORKER (`src/ui/pace/paceWorker.ts`): re-simulates a reference replay into the
   // pace curve. It carries the whole server-safe sim, like the LAN host worker, and is fetched
   // only when a pace is on and its curve is not already stored on the device.
@@ -609,7 +611,12 @@ const BASELINE = {
   // the settling line that opens it.
   // 2026-12-28: 1111.3 -> 1134.4, MEASURED: 21.97 of it was already there (alpha @ d54ae4b5 builds at 1133.27, inside
   // the tolerance); the rest is the preset picker, its data and the New robot popup.
-  main: { gzip: 1134.4 * 1000 },
+  // 2026-12-30: 1134.4 -> 504.91 (-629.5), MEASURED: the 2D physics engine left for its own chunk (`physics2d`),
+  // fetched behind the page instead of before it.
+  main: { gzip: 504.91 * 1000 },
+  // 2026-12-30: NEW, MEASURED: Rapier 2D (`rapier2d-*.js`). Unchanged bytes keep their name, so a deploy no longer
+  // sends it again; the two sim workers import the same file.
+  physics2d: { gzip: 626.57 * 1000 },
   // 2026-12-28: NEW, MEASURED: first-time setup, fetched once by a device that has never opened DSIM.
   setup: { gzip: 2.9 * 1000 },
   // 2026-12-26: NEW, MEASURED: the winter decor's components. Its stylesheet is a lazy file beside it (2 KB), and the
@@ -635,13 +642,16 @@ const BASELINE = {
   // alpha build (`VITE_APP_CHANNEL=alpha`) carries it again and measures about 23 KB higher.
   // 2026-12-28: 818.82 -> 835.38, RAISED: the BIOBUZZ rules it hosts, `SIM_PATCH` 12 to 23 (open intakes, sandbox robots,
   // build limits, folded starts). The last patch is 0.2 KB of it. Nothing new is imported.
-  hostWorker: { gzip: 835.38 * 1000 },
+  // 2026-12-30: 835.38 -> 207.39 (-627.99), MEASURED without Zenith on both sides (788.63 -> 160.64): the 2D engine is
+  // the shared `physics2d` file now.
+  hostWorker: { gzip: 207.39 * 1000 },
   // 2026-10-07: NEW, MEASURED. `paceWorker-*.js` (see the route table): the server-safe sim and
   // Rapier 2D, the replay player and the curve. The same weight as the LAN host's sim, and like it
   // fetched only by somebody who uses it: a player with a pace on whose curve is not yet stored.
   // 2026-12-26: 725.11 -> 739.65 (+14.54), MEASURED: 13.38 of drift already there, +1.16 the wide sandbox
   // ranges in the sim it carries.
-  paceWorker: { gzip: 739.65 * 1000 },
+  // 2026-12-30: 739.65 -> 121.35, MEASURED: the 2D engine is the shared `physics2d` file now.
+  paceWorker: { gzip: 121.35 * 1000 },
   // 2026-10-04: 1125.06 -> 1147.60 (+22.54), MEASURED. 22.26 of it was already on alpha
   // (e5c3f6a8 builds 1147.32, 0.24 under the tolerance edge); the side-roller import fix
   // (`SIM_PATCH` 6: `bbImportClipReach`, the patch flag threaded through the 3D compound) is the

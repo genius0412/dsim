@@ -18,6 +18,7 @@
  * importing it costs nothing until it is called — that is the whole point of that file.
  */
 import { initPhysics3d, physics3dReady } from '../games/biobuzz/sim3d/engine';
+import { initPhysics, physicsReady } from '../sim/physicsEngine';
 import { simModuleFor } from '../games/sim';
 import { serverPhysics } from '../games/types';
 import type { GameId } from '../types';
@@ -29,19 +30,19 @@ export function roomNeeds3d(game: GameId): boolean {
 
 /** is this client able to step a server room of `game` RIGHT NOW — chunks and all? */
 export function roomPhysicsReady(game: GameId): boolean {
-  return !roomNeeds3d(game) || physics3dReady();
+  return physicsReady() && (!roomNeeds3d(game) || physics3dReady());
 }
 
 /**
  * START FETCHING what a server room of `game` will need, as early as the intent is known.
  *
- * Idempotent (`initPhysics3d` resolves the same in-flight promise), a no-op for a game with
- * no 3D solve, and deliberately UNAWAITED at most call sites: nothing on screen depends on
+ * The 2D engine for every game (the match screen waits for it), the 3D one where rooms run 3D.
+ * Idempotent (both resolve the same in-flight promise, and retry one that failed), and deliberately UNAWAITED at most call sites: nothing on screen depends on
  * it, and a failure here is not a failure of the screen that asked — the room's own gate and
  * `RecordRun`'s preflight are where a load that never lands is answered.
  */
-export function preloadRoomPhysics(game: GameId): Promise<void> {
-  return roomNeeds3d(game) ? initPhysics3d() : Promise.resolve();
+export async function preloadRoomPhysics(game: GameId): Promise<void> {
+  await Promise.all([initPhysics(), roomNeeds3d(game) ? initPhysics3d() : null]);
 }
 
 /**
@@ -55,11 +56,11 @@ export function preloadRoomPhysics(game: GameId): Promise<void> {
  */
 export function announcePhysicsReady(lobby: { physicsReady(): void }, game: GameId): void {
   if (!roomNeeds3d(game)) return;
-  void initPhysics3d().then(
+  void preloadRoomPhysics(game).then(
     () => lobby.physicsReady(),
     (err: unknown) => {
       // eslint-disable-next-line no-console
-      console.warn('BIOBUZZ 3D physics failed to load; this seat will not report ready.', err);
+      console.warn('The physics failed to load; this seat will not report ready.', err);
     },
   );
 }

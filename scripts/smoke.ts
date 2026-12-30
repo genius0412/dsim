@@ -3,6 +3,7 @@
  * opens the gate, and checks scoring math. Run with: npx tsx scripts/smoke.ts
  */
 import { intakeStaysDown } from './smoke-biobuzz/harness';
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join as joinPath, resolve as pathResolve, sep as pathSep } from 'node:path';
@@ -47471,32 +47472,65 @@ function fxImportFixed(): RobotSpec {
     check('input: ...and let go', !kb.held('w'));
   }
 
-  // ---- UIPLAY-03: a physics engine that does not load ends on a card, not on the boot screen ------------
+  // ---- UIPLAY-03 / PERF-1: pages open without the 2D engine; what steps waits for it, and a failed load can be retried
   {
-    const main = readFileSync('src/main.tsx', 'utf8').replace(/\r\n/g, '\n');
+    const src = (f: string): string => readFileSync(f, 'utf8').replace(/\r\n/g, '\n');
+    const main = src('src/main.tsx');
     check(
-      '⚠️ boot: a rejected `initPhysics()` is handled — it sets the failure and still mounts',
-      /Promise\.all\(\[initPhysics\(\), lanReady, statusOrTimeout, fontsOrTimeout\]\)\.then\(\s*\(\) => \{[\s\S]*?\},[\s\S]*?\(err: unknown\) => \{[\s\S]*?bootFailed = true;\s*bumpBoot\(\);\s*mount\(\);/.test(main),
-      'src/main.tsx — with no handler, mount() never ran and the boot screen stayed up forever',
+      '⚠️ boot: the 2D engine starts with the page and the page does not wait for it, and its failure is handled',
+      /\ninitPhysics\(\)\.catch\(/.test(main) && /Promise\.all\(\[lanReady, statusOrTimeout, fontsOrTimeout\]\)/.test(main),
+      'src/main.tsx',
+    );
+    const gv = src('src/ui/GameView.tsx');
+    check(
+      '⚠️ boot: a match waits for the 2D engine before its controller exists, and a failed load is a card with Try again and a way out',
+      /if \(!physicsReady\(\)\) \{[\s\S]{0,300}?await initPhysics\(\);[\s\S]{0,300}?setEngineFailed\(true\);\s*return;[\s\S]*?new GameController\(/.test(gv) &&
+        /\{engineFailed && \([\s\S]{0,300}?\{ENGINE_FAILED\}[\s\S]{0,300}?bootRef\.current\?\.\(\);[\s\S]{0,80}?TRY AGAIN[\s\S]{0,120}?onClick=\{onExit\}/.test(gv),
+      'src/ui/GameView.tsx',
+    );
+    const rv = src('src/ui/ReplayView.tsx');
+    check(
+      '⚠️ boot: a replay, a record run, the gallery and an auto rehearsal wait for the 2D engine too',
+      /Promise\.all\(\[initPhysics\(\)/.test(rv) &&
+        /\[replayId, preloadReplay, attempt\]/.test(rv) &&
+        /if \(!roomPhysicsReady\(settings\.game\)\)[\s\S]{0,400}preloadRoomPhysics\(settings\.game\)\.then\(connect/.test(src('src/ui/RecordRun.tsx')) &&
+        /initPhysics\(\)\]/.test(src('src/games/biobuzz/GalleryRoute.tsx')) &&
+        /initPhysics\(\)\]/.test(src('src/ui/AutonomousSetup.tsx')) &&
+        /await initPhysics\(\);\s*const r = runAutoHeadless/.test(src('src/ui/zenithLaunch.ts')),
     );
     check(
-      'boot: the gate shows the failure card in place of the app, and the boot screen leaves for it',
-      /\) : bootFailed \? \(\s*<StartFailed \/>\s*\) : ready \? \(/.test(main) && /const showing = \(save && BUILD_CLOSED\) \|\| \(closed \? !asking : save \|\| ready \|\| bootFailed\);/.test(main),
-      'src/main.tsx Root',
+      'boot: a replay link, which shows nothing without the engine, asks for it with the page',
+      /name: 'replay-link-engine-preload'[\s\S]{0,700}?startsWith\('\/replay\/'\)/.test(src('vite.config.ts')),
     );
-    let html = '';
-    try {
-      const { renderToStaticMarkup } = await import('react-dom/server');
-      const { createElement } = await import('react');
-      const { StartFailed } = await import('../src/ui/AppBoundary');
-      html = renderToStaticMarkup(createElement(StartFailed));
-    } catch (e) {
-      html = `threw: ${(e as Error).message}`;
-    }
+    // the loader itself, in a process where nothing is loaded yet and WebAssembly refuses the first time
+    const out = execFileSync(
+      process.execPath,
+      [
+        '--import',
+        'tsx',
+        '--input-type=module',
+        '-e',
+        `const p2 = await import('./src/sim/physicsEngine.ts'), p3 = await import('./src/games/biobuzz/sim3d/engine.ts');
+         const { createWorld, DEFAULT_ASSISTS } = await import('./src/sim/spawn.ts'), { DEFAULT_SPEC } = await import('./src/sim/specDefaults.ts'), { step } = await import('./src/sim/world.ts');
+         const tick = () => { try { step(createWorld('free', 1, [{ id: 0, alliance: 'blue', spec: DEFAULT_SPEC, assists: DEFAULT_ASSISTS, startIndex: 0 }]), 1 / 60, new Map()); return 'stepped'; } catch (e) { return e.message; } };
+         const say = (p) => p.then(() => 'ok', () => 'failed');
+         const early = tick(), real = WebAssembly.instantiate;
+         // the engines hand over raw bytes; node's own fetch, a compiled module
+         WebAssembly.instantiate = (b, i) => (b instanceof WebAssembly.Module ? real(b, i) : Promise.reject(new Error('blocked')));
+         const shared = p2.initPhysics() === p2.initPhysics();
+         const first = [await say(p2.initPhysics()), await say(p3.initPhysics3d()), p2.physicsReady(), p3.physics3dReady()];
+         WebAssembly.instantiate = real;
+         const again = [await say(p2.initPhysics()), await say(p3.initPhysics3d()), p2.physicsReady(), p3.physics3dReady()];
+         console.log('RESULT' + JSON.stringify({ early, shared, first, again, after: tick() }));`,
+      ],
+      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] },
+    );
+    const r = JSON.parse(out.slice(out.indexOf('RESULT') + 6)) as { early: string; shared: boolean; first: unknown[]; again: unknown[]; after: string };
+    check('⚠️ engine: a step before `initPhysics()` is refused by name, and steps after it', r.early.includes('await initPhysics() first') && r.after === 'stepped', `${r.early} / ${r.after}`);
     check(
-      'boot: the failure card says what failed, that it reloads, and has the one button',
-      /role="alert"/.test(html) && /Couldn’t start the simulator\./.test(html) && /WebAssembly/.test(html) && (html.match(/<button/g) ?? []).length === 1 && />Reload</.test(html),
-      html.slice(0, 120),
+      '⚠️ engine: callers share one load, and a failed load (2D or 3D) is forgotten, so the next call really retries',
+      r.shared && JSON.stringify(r.first) === '["failed","failed",false,false]' && JSON.stringify(r.again) === '["ok","ok",true,true]',
+      JSON.stringify(r),
     );
   }
 

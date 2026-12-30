@@ -43,6 +43,8 @@ import { setShellState } from './shellState';
 import type { Alliance, DrivetrainType, RobotSpec } from '../types';
 import { coerceAssists, PLAYER_ASSISTS } from '../sim/spawn';
 import { initPhysics3d, physics3dReady } from '../games/biobuzz/sim3d/engine';
+import { initPhysics, physicsReady } from '../sim/physicsEngine';
+import { ENGINE_FAILED } from './AppBoundary';
 import { getCameraPref, getViewPref, subscribeCameraPref, subscribeViewPref, type CameraPref } from '../games/biobuzz/graphics/store';
 import { requestFreeCamReset } from '../games/biobuzz/graphics/freeCam';
 import { resumePadNav, suspendPadNav } from '../input/padNav';
@@ -444,8 +446,11 @@ export function GameView({
       !session &&
       (settings.practicePhysics ?? '3d') === '3d' &&
       !!moduleFor(settings.game).physicsOptions?.includes('3d');
-    return need3d && !physics3dReady();
+    return !physicsReady() || (need3d && !physics3dReady());
   });
+  /** the 2D engine did not load: the match cannot start, and the card over the field offers a retry */
+  const [engineFailed, setEngineFailed] = useState(false);
+  const bootRef = useRef<(() => Promise<void>) | null>(null);
   /**
    * THE ONLINE HALF OF THE SAME PANEL (Day 3).
    *
@@ -487,6 +492,20 @@ export function GameView({
     let onKey: ((e: KeyboardEvent) => void) | null = null;
 
     async function boot(): Promise<void> {
+      // THE 2D ENGINE FIRST, for every match: practice steps it, a room predicts on it, and a failed 3D
+      // load falls back to it. `main.tsx` started it at boot, so this is normally already in.
+      if (!physicsReady()) {
+        if (need3d) void initPhysics3d().catch(() => {}); // beside it, not after; answered below
+        try {
+          await initPhysics();
+        } catch (err) {
+          // eslint-disable-next-line no-console
+          console.warn('The physics engine failed to load; the match can’t start.', err);
+          if (!cancelled) setEngineFailed(true);
+          return;
+        }
+        if (cancelled) return;
+      }
       // GameView.tsx: load the 3D physics chunk BEFORE the world exists, never after — a
       // world built with `practicePhysics: '3d'` steps into `step3d` on its very first
       // tick, and stepping one before `initPhysics3d()` resolves is the bug this await
@@ -614,6 +633,7 @@ export function GameView({
       }, 250);
     }
 
+    bootRef.current = boot;
     void boot();
 
     return () => {
@@ -749,7 +769,10 @@ export function GameView({
   const [loadLines] = useState(() => {
     const mod = moduleFor(settings.game);
     return {
-      physics: !!mod.physicsOptions?.includes('3d') && (!!session || (settings.practicePhysics ?? '3d') === '3d'),
+      physics:
+        mod.physicsOptions?.includes('3d') && (!!session || (settings.practicePhysics ?? '3d') === '3d')
+          ? '3D physics'
+          : physicsLoading && 'Physics',
       view: !!mod.scene && getViewPref() === '3d',
       drivers: !!session && session.setups.filter((s) => !s.passive).length > 1,
     };
@@ -770,7 +793,7 @@ export function GameView({
   const step = (k: string, busy: boolean): void => {
     loadSteps.push({ k, status: busy ? 'Loading…' : 'Ready', done: !busy });
   };
-  if (loadLines.physics) step('3D physics', physicsBusy);
+  if (loadLines.physics) step(loadLines.physics, physicsBusy);
   // the view is not asked for until there is a controller, so before the first HUD it is not ready
   if (loadLines.view) step('3D view', sceneLoading || !hud);
   if (loadLines.drivers) {
@@ -979,6 +1002,25 @@ export function GameView({
           onChange={(mobileLayout) => onSettingsChange?.({ ...settings, mobileLayout })}
           onDone={() => (onLayoutDone ? onLayoutDone() : setEditingLayout(false))}
         />
+      )}
+      {engineFailed && (
+        <MatchOverlay titleId="gv-engine-title" scrim="net-overlay" card="net-overlay-card">
+          <h3 className="ds-dialog-title" id="gv-engine-title">Couldn’t start the match</h3>
+          <p>{ENGINE_FAILED}</p>
+          <div className="overlay-buttons">
+            <button
+              onClick={() => {
+                setEngineFailed(false);
+                void bootRef.current?.();
+              }}
+            >
+              TRY AGAIN
+            </button>
+            <button className="secondary" onClick={onExit}>
+              MENU
+            </button>
+          </div>
+        </MatchOverlay>
       )}
       {hud?.net && (hud.net.failed || hud.net.waitingFor === 'server') && (
         <MatchOverlay titleId="gv-net-title" scrim="net-overlay" card="net-overlay-card">

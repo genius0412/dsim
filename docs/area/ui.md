@@ -877,11 +877,12 @@ worktree that did it; frame sheets in HANDOFF's 2026-11-02 section).
   screen (faded out, hidden, off screen, or under the stage) for 3 s it finishes the shell's
   fades, removes a boot screen that never left and resets the scroll; 2 s later, still blank, it
   goes Home, once per page. Both log a warning (`[app]`, `[shell]`). Smoke: "blank page:".
-  **A physics engine that does not load is a card too** (`StartFailed`, `AppBoundary.tsx`): nothing
-  mounts until `initPhysics()` answers, so a rejection (a browser or mode that refuses WebAssembly) left
-  the boot screen up for good, with no message and nothing to press. `main.tsx` handles the rejection:
-  `bootFailed` mounts the card (named cause, one Reload button) and the boot screen fades off it like
-  off any first screen; a site closed in the meantime still gets the closed screen first. Smoke: "boot:".
+  **A physics engine that does not load is a card too** (`ENGINE_FAILED`, `AppBoundary.tsx`). Pages open
+  without the 2D engine: `main.tsx` starts `initPhysics()` at boot and waits for nothing, and `GameView`
+  waits for it before it builds a controller, behind the loading screen. A failure is a card over the
+  field with Try again and Menu (a replay's is on its page); the loader forgets a failed load, so Try
+  again downloads it again. A record run waits before it dials, and a room preloads the engine with
+  `preloadRoomPhysics`, so no clock starts first. Smoke: "boot:" and "engine:".
 - ⚠️ **THE FIRST PLAY CLICK** (owner, same day: "Extreme lag when clicking play for the first time").
   Profiled: every card on Play carries a BIOBUZZ 3D picture, made on first sight, and with no builder
   turntable to borrow the batch made a scene of its own at the PLAYER's tier. On Ultra that scene built

@@ -22,7 +22,9 @@ import {
 } from '../games/biobuzz/graphics/store';
 import { installViewKey, toggleViewPref, viewKeyName } from '../games/biobuzz/graphics/viewKey';
 // the lazy 3D physics chunk — fetched only for a `'3d'` container (see `ensurePhysics`)
-import { disposePhysics3dFor, initPhysics3d, physics3dReady } from '../games/biobuzz/sim3d/engine';
+import { disposePhysics3dFor, initPhysics3d } from '../games/biobuzz/sim3d/engine';
+import { initPhysics } from '../sim/physicsEngine';
+import { ENGINE_FAILED } from './AppBoundary';
 import { Renderer } from '../render/renderer';
 import { rangeFill } from './rangeFill';
 import { usePhonePages } from './device';
@@ -335,6 +337,8 @@ export function ReplayView({
    *  transparent frame. See `syncSceneRef` above. */
   const realtimeCapture = useRef(false);
 
+  /** the retry of a failed load: bumping it runs the effect below again */
+  const [attempt, setAttempt] = useState(0);
   // fetch the replay (or use a preloaded one) + build the player
   useEffect(() => {
     let dead = false;
@@ -346,18 +350,17 @@ export function ReplayView({
      *
      * `ReplayPlayer`'s constructor builds the world and the render loop steps it on the very
      * next tick, so the await has to sit between the container arriving and the player being
-     * made — which is what this wrapper is. The header above says "physics WASM is already
-     * inited (main.tsx)", and that is still true of the 2D module; the 3D one is a lazy chunk
-     * by design (a viewer watching a DECODE replay must never pay for it), so it is fetched
-     * here, once, on the one kind of container that needs it.
+     * made — which is what this wrapper is. The 2D engine is normally in already (`main.tsx`
+     * starts it at boot); the 3D one is a lazy chunk by design (a viewer watching a DECODE
+     * replay must never pay for it), so only the one kind of container that needs it asks.
      *
      * A FAILED load becomes the `error` state rather than a silent 2D re-simulation: re-running
      * a 3D log against the 2D pipeline would produce a different match from the same inputs and
      * show something that never happened, which is the exact failure `replayRefusal` exists to
      * prevent for a version mismatch.
      */
-    const ensurePhysics = (r: Replay): Promise<void> =>
-      (r.physics ?? '2d') !== '3d' || physics3dReady() ? Promise.resolve() : initPhysics3d();
+    const ensurePhysics = (r: Replay): Promise<unknown> =>
+      Promise.all([initPhysics(), (r.physics ?? '2d') === '3d' ? initPhysics3d() : null]);
     const use = (r: Replay): void => {
       replay.current = r;
       // A replay is a deterministic INPUT log, and whether this build can re-run it —
@@ -386,11 +389,9 @@ export function ReplayView({
         },
         (e: unknown) => {
           if (dead) return;
-          setError(
-            e instanceof Error
-              ? `Couldn’t load the 3D physics this replay needs. ${e.message}`
-              : 'Couldn’t load the 3D physics this replay needs. Check your connection and try again.',
-          );
+          // eslint-disable-next-line no-console
+          console.warn('The physics this replay needs failed to load.', e);
+          setError(ENGINE_FAILED);
           setStatus('error');
         },
       );
@@ -431,7 +432,7 @@ export function ReplayView({
     return () => {
       dead = true;
     };
-  }, [replayId, preloadReplay]);
+  }, [replayId, preloadReplay, attempt]);
 
   // render loop + a 10 Hz progress readout (no per-frame React churn)
   useEffect(() => {
@@ -1672,6 +1673,11 @@ export function ReplayView({
         <div className="ds-empty">
           <div className="big">Couldn’t load the replay</div>
           {error}
+          <p>
+            <button type="button" className="ds-btn" onClick={() => setAttempt((n) => n + 1)}>
+              Try again
+            </button>
+          </p>
         </div>
       )}
       {status === 'private' && (

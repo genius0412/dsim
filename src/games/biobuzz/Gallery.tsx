@@ -647,8 +647,8 @@ export function BiobuzzGallery() {
    * fraction of a second, which is the right trade for a dev page: an incrementally-filling
    * grid is a page `shots.cjs` can screenshot half-drawn.
    *
-   * Rapier is already initialised by the time this mounts (`main.tsx` awaits `initPhysics()`
-   * before rendering the app), which is why this can step at all.
+   * Rapier is already initialised by the time this mounts (`GalleryRoute.tsx` awaits `initPhysics()`
+   * beside this chunk), which is why this can step at all.
    */
   const stills = useMemo(() => {
     const m = new Map<string, { tick: number; world: World }[]>();
