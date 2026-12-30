@@ -446,12 +446,15 @@ const REMOVED_MAX = 64;
 const BAN_COVERS_HOST =
   'You are both signed out on the same network, so this ban would cover you too. Kick them, or sign in first.';
 const BAN_DISCORD_GUEST = 'A guest in a Discord activity can be kicked, but not banned.';
-/** plain sentences, so a client from before the codes shows something it can stand behind */
-const removedFrame = (why: 'kicked' | 'banned'): ServerMsg => ({
+/** plain sentences, so a client from before the codes shows something it can stand behind. `network`: a guest who is
+ *  only covered by the ban of somebody else's network, or may be */
+const removedFrame = (why: 'kicked' | 'banned', network = false): ServerMsg => ({
   t: 'error',
   code: why,
   message:
-    why === 'banned' ?
+    network ?
+      'Someone signed out on this network was banned from this room, so nobody signed out here can join until it closes. Sign in to join.'
+    : why === 'banned' ?
       'The host banned you from this room. You cannot join it again until the room closes.'
     : 'The host removed you from this room. You can join again with the room code.',
 });
@@ -1050,7 +1053,7 @@ export class Room {
 
   /** a watcher a ban covers is told and put out */
   private dropWatcher(s: Client): void {
-    s.send(removedFrame('banned'));
+    s.send(removedFrame('banned', !s.userId));
     this.detach(s.id);
   }
 
@@ -1680,7 +1683,7 @@ export class Room {
 
   add(client: Client): void {
     if (this.isBanned(client)) {
-      client.send(removedFrame('banned'));
+      client.send(removedFrame('banned', !client.userId));
       return;
     }
     /**
@@ -1821,7 +1824,7 @@ export class Room {
   addSpectator(client: Client): void {
     // a signed-in watcher is attached before its account is verified: `rekeyWatcher` asks again
     if (this.isBanned(client) && !client.claimsAccount) {
-      client.send(removedFrame('banned'));
+      client.send(removedFrame('banned', !client.userId));
       return;
     }
     // A WATCHER STEPS THE WORLD, so one on a build without imports cannot watch a match that
