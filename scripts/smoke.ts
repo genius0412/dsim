@@ -525,7 +525,7 @@ import {
 import type { ServerMsg, QueueMode } from '../src/net/protocol';
 import { dsin, dcos, dtan, datan2, hyp, rot, wrapAngle, clamp } from '../src/math';
 import { initPhysics } from '../src/sim/physicsEngine';
-import { DECODE_KIT_HOOD_DEG, FLY_EXIT_EFFICIENCY, FLY_FEED_MIN_FRAC, TURRET_OFFSET_FRAC } from '../src/config';
+import { GRAVITY, DECODE_KIT_HOOD_DEG, FLY_EXIT_EFFICIENCY, FLY_FEED_MIN_FRAC, TURRET_OFFSET_FRAC } from '../src/config';
 import { decodeFixedAim, decodeFixedAimErr, decodeFixedAimTol, decodeFixedRelease } from '../src/sim/fixedShot';
 import { coerceFlywheel, flyExitSpeedAt } from '../src/sim/flywheelSpec';
 import { flyReady, flySetpoint } from '../src/sim/flywheel';
@@ -576,7 +576,7 @@ import {
   CHAIN_PTS,
   chainArmReach,
 } from '../src/games/chain/config';
-import { CHAIN_HOOKS_PER_GOAL, accelSide, accelMultiplier, catalystRailHalf, catalystRailTarget, catalystMouth, catalystTrackTarget, chainEvalStart, chainFitAnchor, chainStartExtents, chainHeadingFits, chainNearestFittingHeading, chainSnapStartPose, chainIntakeMouths, chainMirrorStart, chainSnapStart, chainStartLegal, hookPos, labAreas, onRingStand, ringStandBoxes, ringStands } from '../src/games/chain/state';
+import { CHAIN_HOOKS_PER_GOAL, accelSide, accelMultiplier, catalystRailHalf, catalystRailTarget, catalystGrabReach, catalystMouth, catalystTrackTarget, chainEvalStart, chainFitAnchor, chainStartExtents, chainHeadingFits, chainNearestFittingHeading, chainSnapStartPose, chainIntakeMouths, chainMirrorStart, chainSnapStart, chainStartLegal, hookPos, labAreas, onRingStand, ringStandBoxes, ringStands } from '../src/games/chain/state';
 import {
   CHAIN_CATALYSTS,
   CHAIN_CATALYST_TYPES,
@@ -762,8 +762,9 @@ const GOLDEN: Record<number, Record<string, string[]>> = {
     'decode 2v2 @ patch 29': ['d3022bac45c08d85', '27a27dbacf93a19e', '30957503e8bb1ace', '0a9156d4ac7e7195', 'f239c0530136017d', 'deab4f9a69fa97a2'],
     'decode endgame': ['2030f1c53bbe3ce9', 'c68e9735bc4fd453', 'a614d4d07fd4daf9', '11c733b7b39413c7'],
     'decode endgame @ patch 29': ['3b9d810c02bd3914', '1c20b9abda179361', '36656dec80993361', '0e6f99892e5fa0bb'],
-    // (2026-12-30, `SIM_PATCH` 30: G06's calls, and the robot in the foul line. Robots and particles do not move)
-    'chain 2v2': ['7812f1564d90b2fe', '629eb8e1d65e2a65', 'a5e607c7b0ebe3f1', 'fcb5db6de2d81f66', '84095a6d40b105ba', '03a1d35f00736903'],
+    // (2026-12-30, `SIM_PATCH` 30: G06's calls, and the robot in the foul line, and 5 for each robot out of
+    // its Lab Area as AUTO ends. Robots and particles do not move)
+    'chain 2v2': ['7812f1564d90b2fe', '629eb8e1d65e2a65', 'a5e607c7b0ebe3f1', 'fcb5db6de2d81f66', 'ff354e8c13a11633', '419eddb44b3d776e'],
     'chain 2v2 @ patch 29': ['cf5f39a500d7f3d5', 'e092c89d2d413cfa', 'fbd9baa5385dd445', '12ded1338c9f7637', 'a6749d8218e78654', 'e7af9771737af2ff'],
   },
 };
@@ -1007,7 +1008,6 @@ const goldenScore = (w: World): number => w.match.scores.red.total + w.match.sco
   check('ball ids: every id on the field is distinct', new Set(ids).size === ids.length);
 }
 
-// ---- untrusted-input edges that must not move a valid input ----------------
 // ---- the human player stands down for its own robot only (`SIM_PATCH` 30) --------------------------
 {
   // any robot within 20 in of the LOADING ZONE used to stop it, and BASE is inside that: a partner parked early
@@ -1074,6 +1074,7 @@ const goldenScore = (w: World): number => w.match.scores.red.total + w.match.sco
   check('ball ids: a hand-loaded artifact does not take the id of one that left', id.got > id.left && idOld.got === idOld.left, `${JSON.stringify(id)} / ${JSON.stringify(idOld)}`);
 }
 
+// ---- untrusted-input edges that must not move a valid input ----------------
 {
   // sanitizeReplay: an id is an INTEGER slot. It used to test the raw value for duplicates and
   // round afterwards, so 0.6 and 1.4 were two robots that both spawned as robot 1.
@@ -8157,8 +8158,8 @@ function ramOffCentreSamples(
   const ZERO = cmd({ leftDrive: 0, rightDrive: 0 });
   const FULL = cmd({ driveY: 1, leftDrive: 1, rightDrive: 1 });
   const COAST: Partial<RobotSpec> = { zeroPower: 'coast' };
-  const zpWorld = (g: GameId | 'bb3d', specs: Partial<RobotSpec>[]) => {
   let zpPatch: number | undefined; // the rules the pinned scenes run under
+  const zpWorld = (g: GameId | 'bb3d', specs: Partial<RobotSpec>[]) => {
     const mod = simModuleFor(g === 'bb3d' ? 'biobuzz' : g);
     const w = mod.createWorld(
       'free',
@@ -8173,8 +8174,8 @@ function ramOffCentreSamples(
       undefined,
       g === 'biobuzz' ? '2d' : g === 'bb3d' ? '3d' : undefined,
     ) as World;
-    w.balls.length = 0;
     if (zpPatch) w.simPatch = zpPatch;
+    w.balls.length = 0;
     return { w, st: (c: Map<number, RobotCommand>) => mod.step(w, SIM_DT, c) };
   };
   /** launched at its top speed along the long diagonal from a corner, then let go */
@@ -8228,7 +8229,6 @@ function ramOffCentreSamples(
     'push-side mecanum': '2831089631 8.48', 'push-side tank': '2754807622 3.34', 'push-side swerve': '674164345 3.54',
     'push-side xdrive': '2019590497 11.08', 'push-side butterfly': '2341718357 7.05',
   };
-  const brakeGot: string[] = [];
   // `SIM_PATCH` 30 (2026-12-30): the human player no longer waits for an opponent, so these worlds stage other artifacts.
   // The hash moves with them and the distance does not. Stamped 29, every scene still lands on the row it had.
   const BRAKE_PINS: Record<string, string> = {
@@ -8236,6 +8236,7 @@ function ramOffCentreSamples(
     'stop mecanum': '1939188261 12.17', 'stop tank': '898028178 12.55', 'stop swerve': '4211918532 10.32',
     'stop xdrive': '882246101 15.13', 'stop butterfly': '3742546706 12.63',
   };
+  const brakeGot: string[] = [];
   for (const [patch, pins] of [[29, BRAKE_PINS_29], [undefined, BRAKE_PINS]] as const) for (const dt of DTS) {
     zpPatch = patch;
     const s = zpStop('decode', { drivetrain: dt });
@@ -8522,13 +8523,13 @@ function ramOffCentreSamples(
     'roll butterfly': '3497420616 23.45', 'spin butterfly': '1120454965 66.94',
     'push-side mecanum': '4066368451 63.51', 'reverse-100ms mecanum': '1976094312 15.91', 'reverse-100ms tank': '3349082702 17.57',
   };
-  const coastGot: string[] = [];
   // (`SIM_PATCH` 30, as `BRAKE_PINS`: the hashes move, the distances do not)
   const COAST_PINS: Record<string, string> = {
     ...COAST_PINS_29,
     'strafe mecanum': '1159908644 8.18', 'roll tank': '1014179496 39.62', 'roll xdrive': '1960953767 16.43',
     'strafe xdrive': '561540913 16.43', 'reverse-100ms mecanum': '1350940520 15.91',
   };
+  const coastGot: string[] = [];
   const pinned = (k: string, hash: number, v: number) => {
     const got = `${hash} ${v.toFixed(2)}`;
     if (got !== (zpPatch ? COAST_PINS_29 : COAST_PINS)[k]) coastGot.push(`${zpPatch ? '@29 ' : ''}'${k}': '${got}'`);
@@ -26758,7 +26759,7 @@ const dumperSetup = (): RobotSetup => {
     let reachOk = true;
     const detail: string[] = [];
     for (const t of CHAIN_CATALYST_TYPES) {
-      const R = CHAIN_CATALYSTS[t].reach;
+      const R = catalystGrabReach({ ...DEFAULT_SPEC, catalystType: t, catalystMount: 'front' }, {});
       const inside = grabsAt(t, mouthAt + R - 1);
       const outside = grabsAt(t, mouthAt + R + 1);
       if (!inside || outside) reachOk = false;
@@ -27248,7 +27249,7 @@ const dumperSetup = (): RobotSetup => {
           for (const d of [5, 9, 13, 17, 24]) {
             const { w, rob, ring } = mk(t);
             ring.pos = { x: d, y: 0 };
-            const offered = chainCatalystPrompt(w.chain!, rob)?.action === 'pickup';
+            const offered = chainCatalystPrompt(w, w.chain!, rob)?.action === 'pickup';
             press(w, rob);
             if (offered !== (ring.carriedBy === rob.id)) return false;
           }
@@ -27516,17 +27517,17 @@ const dumperSetup = (): RobotSetup => {
     free.carriedBy = null;
     // far from any ring → no prompt
     rob.pos = { x: 60, y: 60 };
-    const farNull = chainCatalystPrompt(w.chain!, rob) === null;
+    const farNull = chainCatalystPrompt(w, w.chain!, rob) === null;
     // next to the free ring, claw pointed at it → pickup
     rob.pos = { x: -10, y: 0 };
     rob.heading = 0;
-    const canPick = chainCatalystPrompt(w.chain!, rob)?.action === 'pickup';
+    const canPick = chainCatalystPrompt(w, w.chain!, rob)?.action === 'pickup';
     // carrying, facing an empty own hook → place
     free.carriedBy = rob.id;
     const hk = hookPos('blue', 0);
     rob.pos = { x: hk.x - 12, y: hk.y };
     rob.heading = 0;
-    const canPlace = chainCatalystPrompt(w.chain!, rob)?.action === 'place';
+    const canPlace = chainCatalystPrompt(w, w.chain!, rob)?.action === 'place';
     check('chain ring prompt: reports pickup/place availability (and null when out of range)', farNull && canPick && canPlace, `far=${farNull} pick=${canPick} place=${canPlace}`);
   }
 
@@ -39905,9 +39906,10 @@ const IMP_REVIEW_HULLS: Record<string, ImportedRobot> = {
 // ---- Chain Reaction: a beam blocks an import at the hull's extent TOWARD it ----------------
 {
   const LONG = IMP_REVIEW_HULLS.longFront;
-  const run = (patch: Partial<RobotSpec>, heading: number) => {
+  const run = (patch: Partial<RobotSpec>, heading: number, simPatch?: number) => {
     const spec = coerceSpec({ ...DEFAULT_SPEC, ...patch, groundClearance: 0.5, drivetrain: 'tank' }, DEFAULT_SPEC, 'chain');
     const w = createChainWorld('free', 5, [{ id: 0, alliance: 'blue', spec, assists: { fieldCentric: false, aimAssist: false, autoIntake: false, autoFire: false }, startIndex: 0 }]);
+    if (simPatch) w.simPatch = simPatch;
     w.balls.length = 0;
     const r = w.robots[0];
     r.pos = { x: 40, y: -22 };
@@ -39926,7 +39928,8 @@ const IMP_REVIEW_HULLS: Record<string, ImportedRobot> = {
   };
   const rear = run({ imported: LONG }, -Math.PI / 2);
   const front = run({ imported: LONG }, Math.PI / 2);
-  const std = run({ length: 18, width: 16 }, -Math.PI / 2);
+  // (under the rule imports still use: from `SIM_PATCH` 30 a standard chassis does not jump here at all)
+  const std = run({ length: 18, width: 16 }, -Math.PI / 2, 29);
   check(
     'imports/chain beam: a hull with a short rear, driven rear-first into a beam it cannot cross, is held at the beam (no jump bigger than a standard chassis takes)',
     rear.jump <= std.jump + 1e-4 && rear.jump < 1 && rear.gap >= 0 && rear.gap < 1,
@@ -44953,6 +44956,125 @@ function fxImportFixed(): RobotSpec {
     'notices: the refund is opt-in per correction and gated on the live ladder',
     /searchParams\.get\('refund'\) === '1' && match\.liveBoard/.test(idx),
   );
+}
+
+// ---- Chain Reaction: the rules `SIM_PATCH` 30 added ------------------------------------------------
+{
+  const solo = (spec: Partial<RobotSpec>, patch?: number): World => {
+    const w = createChainWorld('match', 5, [{ ...chainSetup(0, 'blue'), spec: coerceSpec({ ...DEFAULT_SPEC, ...spec }, DEFAULT_SPEC, 'chain'), assists: { ...DEFAULT_ASSISTS, fieldCentric: false, autoIntake: false, autoFire: false } }]);
+    if (patch) w.simPatch = patch;
+    w.match.phase = 'teleop';
+    w.match.phaseTimeLeft = 100;
+    w.balls.length = 0;
+    return w;
+  };
+
+  // BEAMS: a robot that cannot clear one is put out the shortest way, not over the beam's end
+  const beamRun = (spec: Partial<RobotSpec>, pos: { x: number; y: number }, heading: number, c: Partial<RobotCommand>, patch?: number): { jump: number; x: number; in: boolean } => {
+    const w = solo({ groundClearance: 0.5, ...spec }, patch);
+    const r = w.robots[0];
+    r.pos = { ...pos };
+    r.heading = heading;
+    let jump = 0;
+    for (let i = 0; i < 150; i++) {
+      const p = { ...r.pos };
+      chainStep(w, SIM_DT, new Map([[0, cmd(c)]]));
+      jump = Math.max(jump, hyp(r.pos.x - p.x, r.pos.y - p.y));
+    }
+    return { jump, x: r.pos.x, in: CHAIN_BEAMS.some((b) => robotIntersectsRect(r, { x0: b.rect.x0 + 0.3, x1: b.rect.x1 - 0.3, y0: b.rect.y0 + 0.3, y1: b.rect.y1 - 0.3 })) };
+  };
+  const beamScenes: [string, Partial<RobotSpec>, { x: number; y: number }, number, Partial<RobotCommand>, boolean][] = [
+    ['nose into a beam end, 3 in off its axis', {}, { x: 0, y: 3 }, 0, { driveY: 1 }, true],
+    ['nose into a beam end, dead centre', {}, { x: 0, y: 0 }, 0, { driveY: 1 }, true],
+    ['a corner on a beam end', {}, { x: 0, y: 7 }, 0, { driveY: 1 }, true],
+    ['a tank into a beam end', { drivetrain: 'tank' }, { x: 0, y: 3 }, 0, { leftDrive: 1, rightDrive: 1 }, true],
+    ['a strafe into its side', { length: 17, width: 15 }, { x: 45, y: 14 }, 0, { driveX: 1 }, false],
+  ];
+  for (const [name, spec, pos, h, c, end] of beamScenes) {
+    const now = beamRun(spec, pos, h, c);
+    const old = beamRun(spec, pos, h, c, 29);
+    check(
+      `chain beams: ${name} never jumps 2 in, and stays blocked`,
+      now.jump < 2 && old.jump > 2 && !now.in && (!end || now.x < 16),
+      `${now.jump.toFixed(2)} in, x ${now.x.toFixed(1)} (was ${old.jump.toFixed(2)} in, x ${old.x.toFixed(1)})`,
+    );
+  }
+
+  // SHOTS: one almost along the goal wall does not leave the field upward, and an ordinary one is the same shot
+  const shot = (pos: { x: number; y: number }, headingDeg: number, patch?: number): number[] => {
+    const w = solo({ scoreMode: 'dumper', shooterMount: 'front', length: 15, width: 15 }, patch);
+    const r = w.robots[0];
+    r.pos = { ...pos };
+    r.heading = (headingDeg * Math.PI) / 180;
+    r.hopper = Array(6).fill('green');
+    chainStep(w, SIM_DT, new Map([[0, cmd({ fire: true })]]));
+    // the peak from the climb: a tick after launch the rest of the arc is ballistic
+    return w.balls.filter((b) => b.state.kind === 'flight').map((b) => (b.z + (b.vz * Math.abs(b.vz)) / (2 * GRAVITY)) / 12);
+  };
+  const along = shot({ x: 64, y: -48 }, 89);
+  const alongOld = shot({ x: 64, y: -48 }, 89, 29);
+  check('chain shot: one beside the goal wall peaks under 12 ft', along.length > 0 && along.length === alongOld.length && Math.max(...along) < 12 && Math.max(...alongOld) > 20, `${Math.max(...along).toFixed(1)} ft, was ${Math.max(...alongOld).toFixed(1)}`);
+  const across = shot({ x: 30, y: 0 }, 0);
+  check('chain shot: an ordinary one is unchanged', across.length > 0 && JSON.stringify(across) === JSON.stringify(shot({ x: 30, y: 0 }, 0, 29)), `${across.map((n) => n.toFixed(2))}`);
+
+  // THE CATAPULT'S CLAW over its own intake: the robot drives into the corner assembly until its bumper is on it
+  const corner = CHAIN_HALF_X - CHAIN_RINGSTAND_BOX; // the assembly's inner corner
+  const atStand = (mount: 'front' | 'back' | 'left' | 'right', intakeMount: 'front' | 'back' | 'side' | 'frontback', intake: 'sloped' | 'vector' | 'triangle', patch?: number): boolean => {
+    const w = solo({ length: 15, width: 15, catalystType: 'launcher', catalystMount: mount, intakeMount, intake }, patch);
+    const r = w.robots[0];
+    if (r.spec.catalystMount !== mount || r.spec.intakeMount !== intakeMount) return true; // the builder does not offer it
+    r.heading = Math.PI / 4 - MOUNT_ANGLE[mount];
+    const e = robotExtents(r);
+    const out = (mount === 'front' ? e.front : mount === 'back' ? e.rear : e.half) + 0.05;
+    r.pos = { x: corner - out * Math.SQRT1_2, y: corner - out * Math.SQRT1_2 };
+    chainStep(w, SIM_DT, new Map([[0, cmd({ catalyst: true })]]));
+    return w.chain!.catalysts.some((c) => c.carriedBy === 0);
+  };
+  for (const intake of ['sloped', 'vector', 'triangle'] as const) {
+    const pairs = [['front', 'front'], ['back', 'back'], ['front', 'frontback'], ['back', 'frontback'], ['left', 'side'], ['right', 'side']] as const;
+    const missed = pairs.filter(([m, i]) => !atStand(m, i, intake));
+    check(`chain catapult: takes a ring off its stand over a ${intake} intake on the same side`, missed.length === 0, missed.join(' '));
+    if (intake === 'sloped') check('chain catapult: ...which it could not before patch 30', !atStand('front', 'front', intake, 29));
+  }
+  {
+    const w = solo({ length: 15, width: 15, catalystType: 'launcher', catalystMount: 'front', intakeMount: 'front', intake: 'sloped' });
+    const r = w.robots[0];
+    const ring = w.chain!.catalysts[0];
+    ring.hook = { alliance: 'red', index: 0 };
+    const h = hookPos('red', 0);
+    r.heading = Math.PI;
+    const at = (d: number): boolean => {
+      r.pos = { x: h.x + r.spec.length / 2 + d, y: h.y };
+      return chainCatalystPrompt(w, w.chain!, r) !== null;
+    };
+    check('chain catapult: a ring on a HOOK is still taken from 5 in and no further', at(4.9) && !at(5.1));
+    const g = (m: RobotSpec['catalystMount'], type: RobotSpec['catalystType'] = 'launcher'): number => catalystGrabReach({ ...r.spec, catalystMount: m, catalystType: type }, {});
+    check('chain catapult: a mount clear of the intake gains one inch, and no other mechanism gains any', g('back') === 6 && g('frontleft') === 6 && g('front', 'turret') === 7 && g('front', 'rail') === 7);
+  }
+
+  // LAB LEAVE: 5 for each robot out of its Lab Area as AUTO ends, once
+  const leave = (patch?: number): World => {
+    const w = createChainWorld('match', 7, [chainSetup(0, 'blue'), { ...chainSetup(1, 'blue') }, { ...chainSetup(2, 'red'), startIndex: 0 }]);
+    if (patch) w.simPatch = patch;
+    w.balls.length = 0;
+    w.match.phase = 'auto';
+    w.match.phaseTimeLeft = 1;
+    w.robots[0].pos = { x: 0, y: 30 }; // out
+    w.robots[1].pos = { x: CHAIN_HALF_X - CHAIN_LAB - 4, y: -CHAIN_HALF_Y + 12 }; // centre out, bumper still in
+    runChain(w, cmd({}), 0.5);
+    check('chain leave: nothing before AUTO ends', w.match.scores.blue.total === 0);
+    runChain(w, cmd({}), 0.6);
+    return w;
+  };
+  const lw = leave();
+  check('chain leave: 5 as AUTO ends for the robot that is out, none for one partly in or one that stayed', lw.match.phase === 'transition' && lw.match.scores.blue.total === CHAIN_PTS.labLeave && lw.match.scores.red.total === 0, `${lw.match.phase} ${lw.match.scores.blue.total} ${lw.match.scores.red.total}`);
+  check('chain leave: counted in the AUTO ranking number', simModuleFor('chain').rankFacts!(lw, 'autoEnd').blue.auto === CHAIN_PTS.labLeave);
+  lw.robots[0].pos = { ...CHAIN_START_POSES[0].pos };
+  lw.robots[1].pos = { x: 20, y: -40 };
+  runChain(lw, cmd({}), 1);
+  check('chain leave: kept after AUTO and never given again', lw.match.scores.blue.total === CHAIN_PTS.labLeave && lw.events.filter((e) => e.startsWith('LEAVE')).length === 1, `${lw.match.scores.blue.total} ${lw.events.join(',')}`);
+  const lo = leave(29);
+  check('chain leave: a match recorded before patch 30 scores none', lo.match.scores.blue.total === 0 && lo.chain!.leftLab === undefined);
 }
 
 // ---- NO INTAKE: the human player loads the robot in its LOADING ZONE (G432) ----------------------

@@ -1,6 +1,7 @@
 import type { DrivetrainType, RobotSpec, RobotState, Vec2, World } from '../../types';
 import type { Rect } from '../../sim/field';
 import { robotExtents, robotIntersectsRect, wheelContacts } from '../../sim/physics';
+import { simPatchAtLeast } from '../../config';
 import { clamp, dcos, dsin, hyp, wrapAngle } from '../../math';
 import { rotatedPolyBounds } from '../../sim/imported';
 import { SANDBOX_LIMITS } from '../../sim/sandboxLimits';
@@ -12,6 +13,7 @@ import {
   CHAIN_BEAM_STRAFE_BLOCK_FWD,
   CHAIN_BEAM_WHEEL_R,
   CHAIN_BEAM_CURB_SLOP,
+  CHAIN_BEAM_SKIN,
   CHAIN_BEAM_GROUND_FLOOR,
   CHAIN_BEAM_YAW_GAIN,
   CHAIN_BEAM_YAW_MAX_KICK,
@@ -396,6 +398,36 @@ export function beamStrafeBlock(world: World): void {
   }
 }
 
+/** move a standard robot's footprint out of `b` along the least overlap over the four face directions (the beam's
+ *  two and its own two), and stop its motion into the beam */
+function beamPushOut(r: RobotState, b: Rect): void {
+  const e = robotExtents(r);
+  const c = dcos(r.heading);
+  const s = dsin(r.heading);
+  const ahead = (e.front - e.rear) / 2;
+  const dx = r.pos.x + ahead * c - (b.x0 + b.x1) / 2;
+  const dy = r.pos.y + ahead * s - (b.y0 + b.y1) / 2;
+  let depth = Infinity;
+  let n = { x: 0, y: 0 };
+  for (const a of [{ x: 1, y: 0 }, { x: 0, y: 1 }, { x: c, y: s }, { x: -s, y: c }]) {
+    const d = dx * a.x + dy * a.y;
+    const o =
+      ((e.front + e.rear) / 2) * Math.abs(c * a.x + s * a.y) +
+      e.half * Math.abs(c * a.y - s * a.x) +
+      ((b.x1 - b.x0) / 2) * Math.abs(a.x) +
+      ((b.y1 - b.y0) / 2) * Math.abs(a.y) -
+      Math.abs(d);
+    if (o >= depth) continue;
+    depth = o;
+    n = d >= 0 ? a : { x: -a.x, y: -a.y };
+  }
+  r.pos.x += n.x * (depth + CHAIN_BEAM_SKIN);
+  r.pos.y += n.y * (depth + CHAIN_BEAM_SKIN);
+  const into = Math.min(0, r.vel.x * n.x + r.vel.y * n.y);
+  r.vel.x -= into * n.x;
+  r.vel.y -= into * n.y;
+}
+
 /**
  * POST-solve: a robot whose frame can't clear a beam is blocked like a wall — keep it on
  * the side it's on and stop its across-beam motion (it can still drive ALONGSIDE).
@@ -409,6 +441,9 @@ export function beamStrafeBlock(world: World): void {
  * (re-clamped there every tick), and held one that backed in `reach / 2` further off than its
  * rear needed. A symmetric footprint (`frontback`, `side`, no reach) has the offset at exactly
  * 0 and behaves as before, bit for bit.
+ *
+ * From `SIM_PATCH` 30 a standard robot is put out THE SHORTEST WAY instead (`beamPushOut`), sideways off a
+ * beam's end included. Measuring along the beam's short axis only threw one that touched an end 10 in over.
  */
 export function beamBlock(world: World): void {
   for (const r of world.robots) {
@@ -425,6 +460,10 @@ export function beamBlock(world: World): void {
     const ahead = (e.front - e.rear) / 2; // footprint centre, along the heading from r.pos
     for (const beam of CHAIN_BEAMS) {
       if (!robotIntersectsRect(r, beam.rect)) continue;
+      if (!hb && simPatchAtLeast(world, 30)) {
+        beamPushOut(r, beam.rect);
+        continue;
+      }
       if (beam.axis === 'y') {
         const bc = (beam.rect.y0 + beam.rect.y1) / 2;
         const bh = (beam.rect.y1 - beam.rect.y0) / 2;

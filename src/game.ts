@@ -3879,7 +3879,7 @@ export class GameController {
           oppParticlePts: w.chain.particlePoints[opp],
           endgame: w.chain.endgame[this.localRobotId] ?? 'none',
           carrying: w.chain.catalysts.some((c) => c.carriedBy === this.localRobotId),
-          ringAction: chainCatalystPrompt(w.chain, r)?.action ?? null,
+          ringAction: chainCatalystPrompt(w, w.chain, r)?.action ?? null,
           storage: chainHopperCap(r.spec),
           mode: r.spec.scoreMode ?? 'turret',
           foulPts: w.match.scores[a].foulPoints,

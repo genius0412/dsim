@@ -51,6 +51,12 @@ construction, so the server's DECODE-only G304 gate stays off.
   draw the arm at the fixed stowed `CHAIN_ARM_DRAW` (2.2"), because an arm is only extended
   while it actuates — top-down it just says which way it points. Do NOT wire the sprite to
   `reach`; drawing it extended made every robot look permanently mid-grab.
+  **The LAUNCHER picks a ring up further than it places one** (`catalystGrabReach`, `SIM_PATCH` 30):
+  its 5" is from the chassis edge, so an intake on that same edge kept every ring out of reach. A ring
+  that is not on a hook is taken from 5" + 1" + the reach of an intake on the claw's own side; hooks,
+  for placing and for taking off, stay at 5". Measured, 240 blind approaches to a stand per mount pair
+  (15" chassis, sloped): front/front 0 to 10, left/side 0 to 23, and pairs that already worked did not
+  move. Adding the ring's radius for every mount instead would have made those half as good again.
 - **RING STAND** — a 22.5" vertical pole very close to each field corner (inset APPROX).
   Robots ASCEND (endgame) / DESCEND (auto).
 - **LAB AREA** — each alliance's two 24" corner squares on its side: start / leave / park.
@@ -68,7 +74,10 @@ CATALYST seated on that alliance's hooks. Ring-Stand **descend 100** (auto) / **
 teleop / last 20 s endgame. The alliance total is recomputed each tick as
 `particlePoints + endgame + foulPoints` — endgame status is DERIVED from position
 (`endgameOf`: ascended = slow near a stand > parked = centre in a Lab square), and the AUTO
-descent is LATCHED (`descentAwarded`) so a robot that came down keeps the points all match.
+descent is LATCHED (`descended`) so a robot that came down keeps the points all match. **The Lab
+leave is judged once, on the last tick of AUTO** (`leftLab`, from `SIM_PATCH` 30; before it nothing
+scored it): a robot with no part of its footprint in either of its Lab squares. It is in the AUTO
+ranking number too (`rankFacts.ts`).
 
 ## Particle lifecycle (bespoke, not Rapier)
 
@@ -200,6 +209,10 @@ checked rather than inherited: total traction is `mass · µ` whichever way the 
 between axles, so a raised centre of gravity costs you tipping margin and dynamic response, not
 grip. Making clearance a push penalty too would be a CR balance change with no physics behind it.
 
+
+**A standard robot that cannot clear a beam is put out THE SHORTEST WAY** (`beamPushOut`, `SIM_PATCH`
+30), off the beam's end included. Before, it was moved only across the beam, so touching an end threw
+it up to 10.6" sideways and past.
 
 **Beam crossing is modeled PER WHEEL**, not by chassis overlap: a beam drags only while one of
 the four `wheelContacts` is perched on the ridge (within `CHAIN_BEAM_WHEEL_R` 2.5" of the beam
