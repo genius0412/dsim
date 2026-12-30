@@ -28640,6 +28640,15 @@ const dumperSetup = (): RobotSetup => {
   toast.push(foulEventText('major', 'blue', 20, 'G421 PINNING an opponent for more than 3 s'), 'red', 0);
   check('foul list: BIOBUZZ too, a warning is no foul, and the reason is the toast’s own',
     bb.length === 1 && bb[0].count === 2 && bb[0].points === 40 && toast.shown(0)[0].text.includes(bb[0].act.toUpperCase()), JSON.stringify(bb));
+  calls.length = 0;
+  const g402 = ['G402 crossing into the opponent’s half in AUTO', 'G402 taking a SCORING ELEMENT from the opponent’s half in AUTO'];
+  for (const r of g402) bbAwardFoul(w, 'red', 'major', r);
+  take(70);
+  const acts = foulTally(calls);
+  const two = new ToastFeed();
+  for (const r of g402) two.push(foulEventText('major', 'blue', 20, r), 'red', 0);
+  check('foul list: two acts under one rule are two lines, and neither counts as the other in the toast',
+    acts.map((t) => `${t.act} ${t.count}`).join('|') === 'G402 crossing in AUTO 1|G402 taking from the other half 1' && !two.shown(0)[0].text.includes('×'), `${JSON.stringify(acts)} ${two.shown(0)[0].text}`);
 }
 
 /* ---- a page that did not load says so and can be asked again (`ui/LoadFailed.tsx`) ---- */
@@ -28649,6 +28658,10 @@ const dumperSetup = (): RobotSetup => {
   const { LoadFailed } = await import('../src/ui/LoadFailed');
   const html = renderToStaticMarkup(createElement(LoadFailed, { what: 'the changes', onRetry: () => {} }));
   check('load failed: it names what, what to do, and has the button', /role="alert"/.test(html) && html.includes('Couldn’t load the changes') && html.includes('Check your connection and try again.') && />\s*Try again\s*</.test(html));
+  const { showFailed } = await import('../src/ui/LoadFailed');
+  check('load failed: rows already on screen stay when a later load fails, and an empty list never stands for a failure',
+    !showFailed(true, [1]) && showFailed(true, []) && showFailed(true, null) && !showFailed(false, []) &&
+      ['RoomBrowser', 'WatchLive', 'CompList'].every((f) => readFileSync(`src/ui/${f}.tsx`, 'utf8').includes('showFailed(')));
   // the replay viewer's own block goes with the replay rework
   const own = readdirSync('src/ui').filter((f) => f.endsWith('.tsx') && f !== 'ReplayView.tsx' && f !== 'LoadFailed.tsx' && /className="big">\s*Couldn’t (load|reach)/.test(readFileSync(`src/ui/${f}`, 'utf8')));
   check('load failed: no page writes its own', own.length === 0, own.join(', '));

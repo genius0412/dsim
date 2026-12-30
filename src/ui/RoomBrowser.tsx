@@ -6,7 +6,7 @@ import { isValidRoomCode, normalizeRoomCode, ROOM_CODE_LENGTH } from '../net/roo
 import { seasonFor } from '../seasons';
 import { onUserActive, userIdle } from './userActivity';
 import { WatchLive } from './WatchLive';
-import { LoadFailed } from './LoadFailed';
+import { LoadFailed, showFailed } from './LoadFailed';
 
 /**
  * "Browse rooms" — the Public rooms hosted right now, in every region. A row joins that room the
@@ -116,7 +116,7 @@ export function RoomBrowser({
             <div className="big">Rooms are unavailable</div>
             This build has no game server, and rooms run on it.
           </div>
-        ) : error ? (
+        ) : showFailed(error, rooms) ? (
           <LoadFailed what="the rooms" onRetry={() => setRetry((n) => n + 1)}>
             Trying again every few seconds.
           </LoadFailed>

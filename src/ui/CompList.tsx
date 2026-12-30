@@ -6,7 +6,7 @@ import { formatLabel, phaseLine } from '../competition/copy';
 import { seasonFor } from '../seasons';
 import { fmtDay } from './fmtDate';
 import { StatusBadge } from './CompParts';
-import { LoadFailed } from './LoadFailed';
+import { LoadFailed, showFailed } from './LoadFailed';
 
 const SCOPES: { id: ListScope; label: string }[] = [
   { id: 'live', label: 'Live' },
@@ -99,6 +99,7 @@ export function CompList({
   const loadMore = (): void => {
     if (!rows) return;
     setLoadingMore(true);
+    setErr(false);
     fetchCompetitions(scope, null, rows.length)
       .then((r) => {
         setRows([...rows, ...r.competitions]);
@@ -135,7 +136,7 @@ export function CompList({
       </nav>
 
       <div ref={listRef} className="ds-panel">
-        {err ? (
+        {showFailed(err, rows) ? (
           <LoadFailed what="competitions" onRetry={() => setRetry((n) => n + 1)} />
         ) : rows === null ? (
           <div className="ds-loading">Loading competitions…</div>
@@ -178,6 +179,11 @@ export function CompList({
                 <button className="ds-btn ghost" disabled={loadingMore} aria-busy={loadingMore} onClick={loadMore}>
                   Show more
                 </button>
+                {err && (
+                  <p className="ds-hint" role="alert">
+                    Couldn’t load more. Try again.
+                  </p>
+                )}
               </div>
             )}
           </>

@@ -1819,7 +1819,7 @@ phone: `docs/mobile-ui-guidelines.md`.
     (`net/practiceRuns.ts`) saves the same number: the screen, Practice replays and the best agree. Against bots it is
     the total in all three. A practice dummy is nobody.
   - **PENALTIES is a line like any other, 0 included, for every alliance**, under the game's own rows. A run with no
-    opponent shows what its own fouls took off its net. Under it is a line per side and rule (`foulTally`, `toastFeed.ts`,
+    opponent shows what its own fouls took off its net. Under it is a line per side and act (`foulTally`, `toastFeed.ts`,
     in the toasts' words) with the count and the points; a press opens the replay two seconds before the first call.
     Where the calls seen do not add up to the points (a driver who rejoined), the game's own rows stand. A red card adds a RED CARD line that
     takes the points away, so the lines still reach the 0.

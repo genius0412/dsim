@@ -365,7 +365,7 @@ function Sheet({ groups, columns, onCall }: { groups: readonly SheetGroup[]; col
   const name = (label: string): ReactNode => {
     const watch = onCall(label);
     return watch ? (
-      <button type="button" className="rv-call" title="Watch it in the replay" onClick={watch}>
+      <button type="button" className="rv-call" title="Watch it in the replay" aria-label={`${label}, watch it in the replay`} onClick={watch}>
         {label}
       </button>
     ) : (
@@ -701,7 +701,7 @@ export function Results({
   /** one next step, after the first match and never again */
   const next = !first
     ? ''
-    : !tutorialSeen(hud.game)
+    : moduleFor(hud.game).tutorial && !tutorialSeen(hud.game)
       ? 'New here? Try the tutorial on the Play page.'
       : itemised && penaltyPts > 20
         ? `Fouls cost you ${penaltyPts} points. Press one in the list to watch it.`

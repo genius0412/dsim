@@ -5,7 +5,7 @@ import { gameServerConfigured } from '../net/env';
 import { seasonFor } from '../seasons';
 import { fmtTime } from './timerPanel';
 import { onUserActive, userIdle } from './userActivity';
-import { LoadFailed } from './LoadFailed';
+import { LoadFailed, showFailed } from './LoadFailed';
 
 /**
  * "Live now" — rendered under the public rooms on Browse rooms (the two screens were merged,
@@ -87,7 +87,7 @@ export function WatchLive({
             <div className="big">Spectating is unavailable</div>
             This build has no game server, and live matches run on it.
           </div>
-        ) : error ? (
+        ) : showFailed(error, rooms) ? (
           <LoadFailed what="live matches" onRetry={() => setRetry((n) => n + 1)}>
             Trying again every few seconds.
           </LoadFailed>
