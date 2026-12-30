@@ -383,6 +383,31 @@ console.log('      words: ' + wordsReport.map(([u, w]) => `${u} ${w}`).join(' | 
   !/rel="canonical"/.test(nf) && !/og:url/.test(nf) ? pass('the 404 page has no canonical and no og:url') : fail('the 404 page has no canonical and no og:url', 'found one');
 }
 
+// the online-play guide quotes penalty numbers: hold them to the source they describe
+{
+  const src = read('src/standing.ts') + read('src/rankedDecay.ts');
+  const num = (re) => {
+    const m = re.exec(src);
+    if (!m) fail('guide numbers: the constant can be read from the source', `no match for ${re}`);
+    return m?.[1];
+  };
+  const dodge = num(/STANDING_COST\b[^{]*\{\s*dodge:\s*(\d+)/);
+  const leave = num(/STANDING_COST\b[^}]*?\bleave:\s*(\d+)/);
+  const dodgeLock = num(/COOLDOWN_LADDER\b[^{]*\{[^}]*?\bdodge:\s*\[\s*(\d+)/);
+  const leaveLock = num(/COOLDOWN_LADDER\b[^{]*\{[^}]*?\bleave:\s*\[\s*(\d+)/);
+  const leaveRating = num(/RATING_LADDER\b[^{]*\{[^}]*?\bleave:\s*\[\s*(\d+)/);
+  const floor = num(/DECAY_FLOOR = (\d+)/);
+  const guide = read('site/pages/guides/online-play.html');
+  const stale = [
+    `A first pre-match dodge costs ${dodge} points and restricts nothing.`,
+    `Leaving a live 2v2 match costs ${leave} points and locks the ranked queue for ${leaveLock} minutes the first time`,
+    `It also costs ${leaveRating} rating, more each time.`,
+    `a leaderboard rating above ${floor} also drops slowly`,
+  ].filter((s) => !guide.includes(s));
+  if (dodgeLock !== '0') stale.push(`a first dodge now locks for ${dodgeLock} minutes`);
+  stale.length ? fail('the online-play guide matches src/standing.ts and src/rankedDecay.ts', `expected: ${stale.join(' | ')}`) : pass('the online-play guide matches src/standing.ts and src/rankedDecay.ts');
+}
+
 // =============================================================== PART 3: app links =
 console.log('--- links into the pages');
 {

@@ -4,7 +4,7 @@ description: How DSIM rooms, the authoritative server, the ranked rating, leader
 nav: Online play and ranked
 order: 90
 schema: article
-updated: 2026-12-25
+updated: 2026-12-30
 -->
 <h1>Online play, ranked and replays in DSIM</h1>
 <p class="lede">How rooms, the server, the ranked rating, leaderboards and replays work, and what an account adds.</p>
@@ -36,11 +36,11 @@ updated: 2026-12-25
 <p>When a match is found you have 20 seconds to load in and 20 seconds to ready up. Missing either cancels the match for everyone and counts against you, and so does reloading the page.</p>
 
 <h3 id="rating">How the rating works</h3>
-<p>DSIM uses Glicko-2, the system many chess sites use. Your rating starts at 1000. Alongside it the system keeps an uncertainty, a measure of how sure it is about that number. A new account is very uncertain, so its first games move the rating a lot, and swings shrink as you play. After 14 days without a match the uncertainty grows again.</p>
+<p>DSIM uses Glicko-2, the system many chess sites use. Your rating starts at 1000. Alongside it the system keeps an uncertainty, a measure of how sure it is about that number. A new account is very uncertain, so its first games move the rating a lot, and swings shrink as you play. After 14 days without a match the uncertainty grows again. In BIOBUZZ 1v1, a leaderboard rating above 1200 also drops slowly while you are away, and playing ranked matches wins it back (rematches against the same opponent within two weeks don’t count).</p>
 <p>Beating a stronger opponent pays more than beating a weaker one. Margin counts: a close result moves your rating about 0.8 times as much as a standard one, and a decisive margin up to 1.5 times, less when the winner was a heavy favourite. In 2v2 the result is judged against your alliance’s rating, and a partner who leaves reduces or voids your loss. Ratings never display below 400.</p>
 
 <h3 id="standing">Account standing</h3>
-<p>Behaviour has its own score, separate from the rating. Every account starts at 100, with tiers from Good standing (80 and up) down to Warning, Restricted, Probation and Suspended. A first pre-match dodge costs 5 points and restricts nothing. Leaving a live 2v2 match costs 8 points and locks the ranked queue for 30 minutes, longer on repeats. In 1v1 a leaver pays in rating instead. Standing recovers with clean completed matches and with time.</p>
+<p>Behaviour has its own score, separate from the rating. Every account starts at 100, with tiers from Good standing (80 and up) down to Warning, Restricted, Probation and Suspended. A first pre-match dodge costs 3 points and restricts nothing. Leaving a live 2v2 match costs 5 points and locks the ranked queue for 2 minutes the first time, longer on repeats. It also costs 5 rating, more each time. In 1v1 a leaver pays in rating only. Standing recovers with clean completed matches and with time.</p>
 
 <h2 id="periods">Acts, seasons and what resets</h2>
 <p>Competitive history is divided into acts, and each act into seasons, separately for each game. A new act gives everyone a fresh ranked rating and fresh ranked boards. A new season resets only the record boards, and ratings carry over. The boards’ pickers open any past period, marked <strong>Final</strong>. The terms say a rating or record may not survive a season reset or a balance change.</p>
