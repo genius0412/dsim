@@ -465,7 +465,8 @@ export interface Placement {
 export type SelectionAction =
   | { kind: 'pick'; entry: number }
   | { kind: 'decline'; entry: number }
-  /** written by the server, never sent: an entry left the competition mid-selection, or came back */
+  /** written by the server, never sent: an entry left the competition mid-selection, or came back.
+   *  `entry` is MINUS its id, so a server from before these lines skips them */
   | { kind: 'leave' | 'return'; entry: number };
 
 export interface SelectionState {

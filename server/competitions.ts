@@ -294,11 +294,11 @@ function selectionLog(comp: db.CompRow, entries: db.EntryRow[]): SelectionAction
   const here = new Set(entries.filter(canPlay).map((e) => e.id));
   const gone = new Set<number>();
   for (const a of comp.selection) {
-    if (a.kind === 'leave') gone.add(a.entry);
-    if (a.kind === 'return') gone.delete(a.entry);
+    if (a.kind === 'leave') gone.add(Math.abs(a.entry));
+    if (a.kind === 'return') gone.delete(Math.abs(a.entry));
   }
   const moved = (comp.seedOrder ?? []).filter((e) => here.has(e) === gone.has(e));
-  return [...comp.selection, ...moved.map((entry) => ({ kind: here.has(entry) ? ('return' as const) : ('leave' as const), entry }))];
+  return [...comp.selection, ...moved.map((entry) => ({ kind: here.has(entry) ? ('return' as const) : ('leave' as const), entry: -entry }))];
 }
 
 function derive(comp: db.CompRow, entries: db.EntryRow[], matches: db.MatchRow[], specs: SeriesSpec[]): CompState {
@@ -499,6 +499,12 @@ function eligibleEntries(st: CompState): db.EntryRow[] {
   return st.entries.filter((e) => e.status === 'registered' && (!st.settings.checkIn || e.checkedInAt !== null));
 }
 
+/** everyone who was in the draw: in a match, sat out a Swiss round, or seeded for the playoffs */
+async function drawnEntries(st: CompState): Promise<Set<number>> {
+  const byes = st.settings.quals.kind === 'swiss' ? await db.byeEntries(st.comp.id) : [];
+  return new Set([...st.matches.flatMap((m) => [...m.red, ...m.blue].map((s) => s.entry)), ...(st.comp.seedOrder ?? []), ...byes]);
+}
+
 // =====================================================================================
 // THE DETAIL READ
 // =====================================================================================
@@ -534,6 +540,7 @@ async function detailOf(comp: db.CompRow, user: AuthedUser | null): Promise<Comp
   const st = await loadState(comp);
   const [staffRows, log, live] = await Promise.all([db.listStaff(comp.id), db.listLog(comp.id, staff), liveByCode()]);
   const labels = labelsOf(st);
+  const drawn = staff && RUNNING.includes(comp.status) ? await drawnEntries(st) : null;
   const graceMs = st.settings.run.joinGraceSec * 1000;
   // the card escalation is derived over every qualification match at once, so each match's view
   // agrees with the rankings about who takes nothing from it
@@ -560,6 +567,7 @@ async function detailOf(comp: db.CompRow, user: AuthedUser | null): Promise<Comp
       replayId: m.replayId,
       note: m.note,
       ...(staff ? { callNote: m.callNote } : {}),
+      ...(isHeld(st, m) ? { held: true } : {}),
       live: room
         ? { phase: room.phase, timeLeft: room.timeLeft, score: room.score, spectators: room.spectators, region: room.region }
         : null,
@@ -592,7 +600,7 @@ async function detailOf(comp: db.CompRow, user: AuthedUser | null): Promise<Comp
     competition: fullOf(comp, st.settings),
     entries: st.entries
       .filter((e) => staff || e.status !== 'pending' || e.userId === user?.userId || e.partnerId === user?.userId)
-      .map((e) => entryView(e, staff)),
+      .map((e) => ({ ...entryView(e, staff), ...(drawn && !drawn.has(e.id) ? { neverDrawn: true } : {}) })),
     matches,
     rankings: st.rankings,
     ranking: st.ranking,
@@ -765,7 +773,8 @@ function rosterOf(st: CompState, m: db.MatchRow): { red: db.EntryRow[]; blue: db
 /**
  * DECIDE A MATCH NEITHER ALLIANCE CAN PLAY, so the event moves on instead of drawing or calling it
  * again for ever: a qualification match is void, and a playoff match goes to the side that still
- * has somebody, else to the better seed. Conditional on the attempt, so a result entered meanwhile stands.
+ * has somebody, else to the better seed. Conditional on the attempt, so a result entered meanwhile
+ * stands, and on nobody having joined since the read.
  */
 async function settleEmpty(st: CompState, m: db.MatchRow, attempt: number, why: string): Promise<void> {
   const label = labelsOf(st).get(m.id) ?? `#${m.id}`;
@@ -773,14 +782,14 @@ async function settleEmpty(st: CompState, m: db.MatchRow, attempt: number, why: 
   const seedOf = (slots: CompSlot[]): number => st.comp.alliances?.find((a) => a.entries.includes(slots[0]?.entry))?.seed ?? Infinity;
   let res: CompResult | null = null;
   if (m.stage === 'qual') {
-    if (!(await db.voidMatch(m.id, why, attempt))) return;
+    if (!(await db.voidMatch(m.id, why, attempt, m.claimedAt === null))) return;
     await db.addLog(st.comp.id, 'system', 'match.void', { match: m.id, label, why });
   } else {
     const alike = !roster.red.length === !roster.blue.length;
     const winner: Alliance = alike ? (seedOf(m.blue) < seedOf(m.red) ? 'blue' : 'red') : roster.red.length ? 'red' : 'blue';
     why += alike ? ' The better seed takes it.' : ' The alliance still in takes it.';
     res = { red: null, blue: null, redFoul: 0, blueFoul: 0, winner, source: 'forfeit' };
-    if (!(await db.writeResult(m.id, { ...res, note: why }, { attempt, fromStatus: ['scheduled', 'called'] }))) return;
+    if (!(await db.writeResult(m.id, { ...res, note: why }, { attempt, fromStatus: ['scheduled', 'called'], unclaimed: m.claimedAt === null }))) return;
     await db.addLog(st.comp.id, 'system', 'match.forfeit', { match: m.id, label, winner, why });
   }
   touch(st.comp.id);
@@ -1030,9 +1039,10 @@ async function noticePlayedCards(before: CompState, matchId: number, cards: Reco
 /**
  * A CALLED MATCH DID NOT BECOME A MATCH — the room's join grace or strategy window ran out, or a
  * driver left before the start (the room's dodge report). Nobody's standing is charged: a
- * competition decides its own consequences. With `noShow: 'forfeit'` and the fault on one
- * alliance only, that alliance forfeits, and on both `settleEmpty` decides it; otherwise the match
- * goes back on the schedule with a note for the referee.
+ * competition decides its own consequences. ONLY AN ABSENT DRIVER IS AT FAULT: one who is there and
+ * has not pressed Ready could not have started the match. With `noShow: 'forfeit'` the alliance with
+ * somebody absent forfeits; with somebody absent on both, the one with nobody there does, and
+ * `settleEmpty` decides it when that is both. Otherwise the match goes back on the schedule.
  */
 export async function competitionCallFailed(
   tag: CompetitionTag,
@@ -1046,13 +1056,21 @@ export async function competitionCallFailed(
     const m = st.matches.find((x) => x.id === tag.matchId);
     if (!m || m.status !== 'called' || m.attempt !== tag.attempt) return;
     const roster = rosterOf(st, m);
-    const guilty = new Set(culprits.map((c) => c.userId));
+    const absent = culprits.filter((c) => c.kind !== 'unready');
+    const guilty = new Set(absent.map((c) => c.userId));
     // an alliance everyone has left since the call is at fault as much as one that did not come
     const sideAtFault = (entries: db.EntryRow[]): boolean => !entries.length || entries.some((e) => usersOf(e).some((u) => guilty.has(u)));
-    const redFault = sideAtFault(roster.red);
-    const blueFault = sideAtFault(roster.blue);
+    const anyHere = (entries: db.EntryRow[]): boolean => entries.some((e) => usersOf(e).some((u) => !guilty.has(u)));
+    let redFault = sideAtFault(roster.red);
+    let blueFault = sideAtFault(roster.blue);
+    const nobody = !anyHere(roster.red) && !anyHere(roster.blue);
+    if (redFault && blueFault && !nobody) {
+      // both with somebody there: neither loses, and it is called again
+      redFault = !anyHere(roster.red);
+      blueFault = !anyHere(roster.blue);
+    }
     const at = st.entries.filter((e) => usersOf(e).some((u) => guilty.has(u)));
-    const code: CallFailure = culprits.some((c) => c.kind === 'unready') ? 'unready' : culprits.some((c) => c.kind === 'bail') ? 'bail' : 'noshow';
+    const code: CallFailure = absent.some((c) => c.kind === 'bail') ? 'bail' : absent.length || !culprits.length ? 'noshow' : 'unready';
     /* THE LOG CARRIES A CODE AND THE NAMES BY POSITION against their ids (`logLine` writes the
        sentence), so `deleteAccount` can drop a name. The public match note names the alliance only:
        nothing rewrites it. The call note is staff-only and replaced by the next call. */
@@ -1061,14 +1079,13 @@ export async function competitionCallFailed(
     if (st.settings.run.noShow === 'forfeit' && redFault !== blueFault) {
       const winner: Alliance = redFault ? 'blue' : 'red';
       /* R7: a driver who never connected or left before the start is disqualified from the match
-         (G208, G203), which costs more than the loss (0 in every average under the manual). One
-         who connected and did not ready up only loses it. Plus any entry no longer in the
-         competition. Qualification matches only: nothing else reads a match's DQs. */
-      const noShows = new Set(culprits.filter((c) => c.kind !== 'unready').map((c) => c.userId));
+         (G208, G203), which costs more than the loss (0 in every average under the manual). Plus
+         any entry no longer in the competition. Qualification matches only: nothing else reads a
+         match's DQs. */
       const dqAdd =
         m.stage === 'qual'
           ? [...new Set([
-              ...[...roster.red, ...roster.blue].filter((e) => usersOf(e).some((u) => noShows.has(u))).map((e) => e.id),
+              ...[...roster.red, ...roster.blue].filter((e) => usersOf(e).some((u) => guilty.has(u))).map((e) => e.id),
               ...leftEntries(st, m),
             ])]
           : [];
@@ -1087,17 +1104,43 @@ export async function competitionCallFailed(
       }
       return;
     }
-    if (st.settings.run.noShow === 'forfeit' && redFault && blueFault) {
+    if (st.settings.run.noShow === 'forfeit' && nobody) {
       await settleEmpty(st, m, tag.attempt, NEITHER_READY);
       return;
     }
-    if (await db.uncallMatch(m.id, tag.attempt, callNote)) {
-      await db.addLog(comp.id, 'system', 'match.uncalled', { match: m.id, label: tag.label, ...failed }, false);
-      touch(comp.id);
-    }
+    await putBack(st, m, absent.length ? callNote : ROOM_CLOSED, { label: tag.label, ...failed });
   } catch (e) {
     console.error('[comp] recording a failed call failed:', e);
   }
+}
+
+const NEITHER_READY = 'Neither alliance was ready.';
+/** failed calls before the match is settled, or left to the referee */
+const CALL_TRIES = 3;
+/** the two failures no driver caused: called again, under "The referee decides" too */
+const ROOM_CLOSED = 'The room closed without a result.';
+const SERVER_DOWN = 'The server was down during this call.';
+
+/**
+ * A FAILED CALL GOES BACK ON THE SCHEDULE. Its log line names the no-show rule it counts under
+ * (`failedCalls`), so one from before staff changed the rule is not counted; one the server was down for
+ * names none. Under "The referee decides" only a closed room counts, and the last one is left to the referee.
+ */
+async function putBack(st: CompState, m: db.MatchRow, note: string, data: Record<string, unknown>): Promise<boolean> {
+  const rule = st.settings.run.noShow;
+  const counts = note !== SERVER_DOWN && (rule === 'forfeit' || note === ROOM_CLOSED);
+  if (counts && rule === 'hold' && (await db.failedCalls(st.comp.id, m.id, rule)) >= CALL_TRIES - 1) note = `The room closed ${CALL_TRIES} times without a result.`;
+  if (!(await db.uncallMatch(m.id, m.attempt, note, m.claimedAt === null))) return false;
+  await db.addLog(st.comp.id, 'system', 'match.uncalled', { match: m.id, ...data, ...(counts ? { rule } : {}) }, false);
+  touch(st.comp.id);
+  return true;
+}
+
+/** a failed call that waits for the referee: a driver caused it, "The referee decides", and both alliances are still in */
+function isHeld(st: CompState, m: db.MatchRow): boolean {
+  if (st.settings.run.noShow !== 'hold' || m.status !== 'scheduled' || m.callNote === null || m.callNote === SERVER_DOWN || m.callNote === ROOM_CLOSED) return false;
+  const r = rosterOf(st, m);
+  return r.red.length > 0 && r.blue.length > 0;
 }
 
 // =====================================================================================
@@ -1138,7 +1181,7 @@ export async function afterResult(compId: string): Promise<void> {
         matches = await db.listMatches(comp.id, query);
         state = bracketState(specs, comp.alliances, matches.filter((m) => m.stage === 'playoff'));
       }
-      let next = Math.max(0, ...matches.filter((m) => m.stage === 'playoff').map((m) => m.number)) + 1;
+      let next = state.next.length ? (await db.lastMatchNumber(comp.id, 'playoff', query)) + 1 : 1;
       const byseed = new Map(comp.alliances.map((a) => [a.seed, a]));
       const drawn = state.next.map((n) => ({
         round: 0,
@@ -1765,7 +1808,11 @@ async function postAction(
       if (b.action === 'undo') {
         // undo what this organizer was looking at, never a pick that landed since
         const last = comp.selection.map((a) => a.kind === 'pick' || a.kind === 'decline').lastIndexOf(true);
-        if (!(await writeSelection(comp, comp.selection.filter((_, i) => i !== last)))) refuse(409, 'Selection moved on. Refresh and try again.');
+        // the lines about who left that came with it go too: read off the entries again, one who
+        // comes back before the next pick has their old place
+        let keep = Math.max(0, last);
+        while (keep && !['pick', 'decline'].includes(comp.selection[keep - 1].kind)) keep--;
+        if (!(await writeSelection(comp, comp.selection.slice(0, keep)))) refuse(409, 'Selection moved on. Refresh and try again.');
         await db.addLog(comp.id, user.userId, 'selection.undo', {}, false);
         return {};
       }
@@ -2150,6 +2197,7 @@ async function statusRoute(
     }
     case 'playoffs': {
       if (comp.status !== 'selection') refuse(409, 'The bracket is built from alliance selection.');
+      if (!st.settings.playoffs.enabled) refuse(409, 'The playoffs are turned off in the settings. Turn them on there, then start them.');
       const n = st.settings.playoffs.alliances;
       // `stuck`: nobody is left to pick, so it starts with the alliances there are, and byes
       if (st.selection && !st.selection.complete && !st.selection.stuck) refuse(409, 'Alliance selection isn’t finished.');
@@ -2265,9 +2313,10 @@ async function entriesRoute(
       await db.updateEntry(entry.id, { status: 'disqualified' });
       await db.addLog(comp.id, user.userId, 'entry.disqualify', { entry: entry.id, name, users: usersOf(entry), why: str(b.note, 200) || null });
       await audit('entry.disqualify', { entry: entry.id, userId: entry.userId }, str(b.note, 200) || null);
-      await notify(usersOf(entry).map((userId) => ({ userId, kind: 'competition.removed', game: comp.game, data: noticeData(comp, { how: 'disqualified' }), message: cleanMessage(b.note) })));
+      await notify(usersOf(entry).map((userId) => ({ userId, kind: 'competition.removed', game: comp.game, data: noticeData(comp, { how: 'disqualified', ...(comp.format === '2v2' && comp.teamMode === 'solo' ? { partner: true } : {}) }), message: cleanMessage(b.note) })));
       return { note: `${name} is disqualified.` };
-    case 'reinstate':
+    case 'reinstate': {
+      const drawn = before ? null : await drawnEntries(await loadState(comp));
       await db.tx(async (query) => {
         const locked = await db.lockCompetition(query, comp.id);
         const others = (await db.listEntries(comp.id, query)).filter((x) => x.id !== entry.id);
@@ -2279,11 +2328,13 @@ async function entriesRoute(
           refuse(409, comp.teamMode === 'duo' ? 'Already entered: one of its players is in another entry.' : 'Already entered.');
         }
         if (before && others.filter((x) => x.status === 'registered').length >= locked!.capacity) refuse(409, 'The competition is full. Raise the capacity first.');
+        if (!before && !drawn!.has(entry.id)) refuse(409, `${name} was not in the draw when the competition started, so there is no place to put them back in.`);
         await db.updateEntry(entry.id, { status: 'registered' }, query);
       });
       await db.addLog(comp.id, user.userId, 'entry.reinstate', { entry: entry.id, name, users: usersOf(entry) });
       await audit('entry.reinstate', { entry: entry.id });
       return { note: `${name} is back in.` };
+    }
     case 'checkin':
     case 'uncheckin':
       await db.updateEntry(entry.id, { checkedIn: act === 'checkin' });
@@ -2711,13 +2762,15 @@ export interface RunnerPass {
   busy: boolean;
 }
 
-const NEITHER_READY = 'Neither alliance was ready.';
-/** calls that failed with no alliance at fault (a room that closed) before the match is settled */
-const CALL_TRIES = 3;
 /** a called match with no room after this long is one nobody joined */
 const UNCLAIMED_SLACK_MS = 45_000;
 /** a claimed match's room should have finished by then: grace, strategy, a match, the settle */
 const CLAIMED_MAX_MS = 9 * 60_000;
+
+/** no pass for this long means the server, or its database, was down (or nothing was running) */
+const RUNNER_GAP_MS = 60_000;
+/** when the last pass ran, and since when they have run without a gap */
+const runnerUp = { last: 0, since: 0 };
 
 /**
  * ONE PASS over every running competition: return calls that will never become matches to the
@@ -2728,6 +2781,8 @@ export async function runnerPass(): Promise<RunnerPass> {
   const out: RunnerPass = { stale: 0, called: 0, busy: false };
   if (!dbEnabled) return out;
   const comps = await db.runningCompetitions();
+  if (Date.now() - runnerUp.last > RUNNER_GAP_MS) runnerUp.since = Date.now();
+  runnerUp.last = Date.now();
   const live = comps.length ? await liveByCode() : new Map<string, LiveRoom>();
   for (const comp of comps) {
     out.busy = true;
@@ -2742,17 +2797,16 @@ export async function runnerPass(): Promise<RunnerPass> {
         const unclaimedDead = !m.claimedAt && now > m.calledAt + graceMs + UNCLAIMED_SLACK_MS;
         const claimedDead = !!m.claimedAt && !inRoom && now > m.claimedAt + graceMs + CLAIMED_MAX_MS;
         if (!unclaimedDead && !claimedDead) continue;
-        const why = unclaimedDead ? 'Nobody joined before the call ran out.' : 'The room closed without a result.';
-        if (unclaimedDead && st.settings.run.noShow === 'forfeit') {
+        // a call its drivers could not have joined, because the server was down for some of it, is
+        // made again and held against nobody
+        const up = runnerUp.since <= m.calledAt + UNCLAIMED_SLACK_MS;
+        const why = !up ? SERVER_DOWN : unclaimedDead ? 'Nobody joined before the call ran out.' : ROOM_CLOSED;
+        if (up && unclaimedDead && st.settings.run.noShow === 'forfeit') {
           out.stale++;
           await settleEmpty(st, m, m.attempt, NEITHER_READY);
           continue;
         }
-        if (await db.uncallMatch(m.id, m.attempt, why)) {
-          out.stale++;
-          await db.addLog(comp.id, 'system', 'match.uncalled', { match: m.id, why }, false);
-          touch(comp.id);
-        }
+        if (await putBack(st, m, why, { why })) out.stale++;
       }
       // ---- playoffs: make sure every ready series has its next match
       if (comp.status === 'playoffs') await afterResult(comp.id);
@@ -2791,14 +2845,9 @@ async function autoCall(comp: db.CompRow): Promise<number> {
     if (m.status !== 'done' || !m.finishedAt) continue;
     for (const x of [...m.red, ...m.blue]) lastFinished.set(x.entry, Math.max(lastFinished.get(x.entry) ?? 0, m.finishedAt));
   }
-  // A CALL THAT FAILED NEVER BLOCKS THE QUEUE. It carries a note: with "The referee decides" it waits
-  // for one (unless an alliance has since left, which `callMatch` decides); else it goes behind the rest
-  const waits = (m: db.MatchRow): boolean => {
-    const r = rosterOf(st, m);
-    return s.noShow === 'hold' && m.callNote !== null && r.red.length > 0 && r.blue.length > 0;
-  };
+  // A CALL THAT FAILED NEVER BLOCKS THE QUEUE: it waits for the referee (`isHeld`), or goes behind the rest
   const queue = st.matches
-    .filter((m) => m.stage === stage && m.status === 'scheduled' && !waits(m))
+    .filter((m) => m.stage === stage && m.status === 'scheduled' && !isHeld(st, m))
     .sort((a, b) => Number(a.callNote !== null) - Number(b.callNote !== null) || a.number - b.number);
   const window = queue.slice(0, Math.max(2, s.maxConcurrent * 2));
   let made = 0;
@@ -2808,7 +2857,9 @@ async function autoCall(comp: db.CompRow): Promise<number> {
     if (entries.some((e) => busy.has(e))) continue;
     if (entries.some((e) => Date.now() - (lastFinished.get(e) ?? 0) < s.restSec * 1000)) continue;
     try {
-      if (m.callNote !== null && m.attempt >= CALL_TRIES && s.noShow === 'forfeit' && (await db.failedCalls(comp.id, m.id)) >= CALL_TRIES) {
+      // with an alliance gone since, `callMatch` gives it to the one still in
+      const { red, blue } = rosterOf(st, m);
+      if (m.callNote !== null && m.attempt >= CALL_TRIES && s.noShow === 'forfeit' && red.length && blue.length && (await db.failedCalls(comp.id, m.id, s.noShow)) >= CALL_TRIES) {
         await settleEmpty(st, m, m.attempt, `Called ${CALL_TRIES} times and never played.`);
         continue;
       }
@@ -2854,7 +2905,7 @@ export async function competitionOfArchived(matchId: string): Promise<{ slug: st
   return { slug: comp.slug, name: comp.name, label, refusal: `${label} of ${comp.name} is corrected by its referees, from the match desk.` };
 }
 
-export const _test = { regionOf, registrationOpen, derive, labelsOf, COMP_CODE };
+export const _test = { runnerUp, regionOf, registrationOpen, derive, labelsOf, COMP_CODE };
 
 /**
  * TEST SEAM for `scripts/dbtest.ts`: the routes with an already-verified user, so the suite can

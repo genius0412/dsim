@@ -3,9 +3,11 @@
  *
  * Each event is a random shape (1v1, 2v2, duos; every qualification kind; both brackets) run through
  * the real routes and the real runner on PGlite, while players withdraw, are disqualified, removed or
- * reinstated, delete their accounts, never come, or lose their room at every stage. Every one has to
- * complete, or be refused at the start with a sentence. `npm run dbtest` plays a few; run 300 after
- * changing how a match is called or settled.
+ * reinstated, delete their accounts, never come, come and do not press Ready, or lose their room at
+ * every stage, and the server goes down or a driver joins while the runner decides. Every one has to
+ * complete, or be refused at the start with a sentence, and nobody who came may lose to somebody who
+ * did not. `npm run dbtest` plays a few; `npm run compfuzz` plays 300, after changing how a match is
+ * called or settled.
  */
 import { pathToFileURL } from 'node:url';
 import { mulberry32 } from '../src/competition/rng';
@@ -31,7 +33,19 @@ export interface FuzzResult {
 
 const PASSES = 150;
 
+/** leaves the pool on its own wrapper of `query`: a caller that goes on sets its own again */
 export async function fuzzCompetitions(query: Query, events: number, seed: number): Promise<FuzzResult> {
+  /** a called match somebody joins just before the runner writes to it */
+  let landing: number | null = null;
+  const pooled: Query = async (text, params) => {
+    if (landing !== null && /update competition_matches\s+set status = '(?:void|done|scheduled)'/.test(text)) {
+      await query('update competition_matches set claimed_at = now() where id = $1', [landing]);
+      landing = null;
+    }
+    return query(text, params);
+  };
+  const { setPoolForTests } = await import('../server/db/pool');
+  setPoolForTests({ query: pooled, connect: async () => ({ query: pooled, release: () => {} }) } as unknown as Parameters<typeof setPoolForTests>[0]);
   const C = await import('../server/competitions');
   const cdb = await import('../server/db/competitions');
   const repo = await import('../server/db/repo');
@@ -133,6 +147,7 @@ export async function fuzzCompetitions(query: Query, events: number, seed: numbe
         if (!p.ok && ++refused > 8) end = `stuck: selection can’t end: ${p.error}`;
         continue;
       }
+      Object.assign(C._test.runnerUp, { last: Date.now(), since: 0 });
       await C.runnerPass();
       // ---- the called matches: played, failed or lost
       const called = (await matches()).filter((m) => m.status === 'called');
@@ -145,12 +160,36 @@ export async function fuzzCompetitions(query: Query, events: number, seed: numbe
         const users = usersIn(m);
         const missing = users.filter((u) => ghost.has(u));
         const x = missing.length ? 0 : r();
-        if (x < absent) {
-          if (missing.length === users.length || r() < 0.3) await query("update competition_matches set called_at = now() - interval '10 minutes' where id = $1", [m.id]);
+        const odd = r();
+        if (odd < 0.06) {
+          // the call ran out: while the server was down, or as a driver joins
+          const joins = odd < 0.03;
+          await query("update competition_matches set called_at = now() - interval '10 minutes' where id = $1", [m.id]);
+          Object.assign(C._test.runnerUp, { last: Date.now(), since: joins ? 0 : Date.now() });
+          if (joins) landing = m.id;
+          await C.runnerPass();
+          landing = null;
+          const now = await cdb.getMatch(m.id);
+          if (joins ? now?.status !== 'called' || now.attempt !== m.attempt : m.attempt < 3 && ((now?.status === 'void') || now?.status === 'done') && [m.red, m.blue].every((s) => s.some((e) => playable([...byId.values()]).has(e.entry)))) {
+            out.bad.push(`${tagOf}: a match ${joins ? 'a driver joined' : 'the server was down for'} was decided (${now?.status})`);
+          }
+        } else if (x < absent) {
+          // a room somebody joined reports who did not come; without one the runner finds the call out of time
+          if (!m.claimedAt && (missing.length === users.length || r() < 0.3)) await query("update competition_matches set called_at = now() - interval '10 minutes' where id = $1", [m.id]);
           else {
             const late = missing.length ? missing : users.filter(() => r() < 0.6);
             const tag = { id, slug, name: c.name, game: c.game, matchId: m.id, label: 'M', attempt: m.attempt } as Parameters<typeof C.competitionCallFailed>[0];
-            await C.competitionCallFailed(tag, late.map((userId) => ({ userId, kind: pick(['noshow', 'bail', 'unready']) })));
+            const idle = users.filter((u) => !late.includes(u) && r() < 0.5);
+            await C.competitionCallFailed(tag, [...idle.map((userId) => ({ userId, kind: 'unready' })), ...late.map((userId) => ({ userId, kind: pick(['noshow', 'bail']) }))]);
+            const w = (await cdb.getMatch(m.id))?.result?.winner;
+            const came = (side: typeof m.red): string[] => usersIn({ ...m, red: side, blue: [] }).filter((u) => !late.includes(u));
+            const here = playable([...byId.values()]);
+            const still = (side: typeof m.red) => side.filter((s) => here.has(s.entry));
+            if (w === 'red' || w === 'blue') {
+              const lost = still(w === 'red' ? m.blue : m.red);
+              if (came(lost).length && !came(still(m[w])).length) out.bad.push(`${tagOf}: drivers who came lost to an alliance that did not`);
+              if (lost.length && came(lost).length === usersIn({ ...m, red: lost, blue: [] }).length) out.bad.push(`${tagOf}: an alliance that was all there lost by forfeit`);
+            }
           }
         } else if (x < absent + crash) {
           await query("update competition_matches set called_at = now() - interval '30 minutes', claimed_at = now() - interval '30 minutes' where id = $1", [m.id]);
