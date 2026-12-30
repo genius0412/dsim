@@ -51,6 +51,7 @@ import {
   BB_AI_AUTO_MARGIN,
   BB_AI_CLUSTER_R,
   BB_AI_CONTACT,
+  BB_AI_DUMP_D1_2D,
   BB_AI_DUMP_FLOOR,
   BB_AI_ESCAPE_LEN,
   BB_AI_LAST_CALL_S,
@@ -398,7 +399,7 @@ function perceive(world: World, r: RobotState, t: BbAiTierSpec, bb: BiobuzzState
     ? [mem.w.turretD0, mem.w.turretD1]
     : band
       ? [band[0] + 1, Math.max(band[0] + 1, band[1] - 1)]
-      : [mem.w.dumpD0, mem.w.dumpD1];
+      : [mem.w.dumpD0, bb.physics === '3d' ? mem.w.dumpD1 : Math.min(mem.w.dumpD1, BB_AI_DUMP_D1_2D)];
   const carriesNectar = bbCarriesNectar(r.spec);
   const lift = bbLiftOf(r.spec) !== null;
   const ctx: Ctx = {
@@ -432,7 +433,7 @@ function perceive(world: World, r: RobotState, t: BbAiTierSpec, bb: BiobuzzState
     partners,
     opponents,
     // a DUMPER's far edge is its throw, not a habit: past ~44 in there is no dump solution at all, and
-    // the tuned band already reaches 45.5, so a sloppy tier widens it inward only — and not past
+    // the tuned band already reaches 45.5 (41 in 2D, `BB_AI_DUMP_D1_2D`), so a sloppy tier widens it inward only — and not past
     // `BB_AI_DUMP_FLOOR`: from 25 in a dump lands 25–75 % (medium forager −15 a solo match at 25.5)
     dRange: turreted
       ? [dBase[0] - t.envPad * 0.5, dBase[1] + t.envPad]

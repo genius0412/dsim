@@ -2962,7 +2962,9 @@ one) and EASY stood idle for 113 s of 150. Head to head now, 12 seeded 2v2s each
   ballistic model; under the 3D solve a shot from inside 24 in or from the side clips the cell and
   the frame. Measured over 247 match shots of the old policy: 56 % in, 5 of 79 from inside 24 in.
   Off a grid of stands the turret is 100 % at 30–48 in within 30° of the mouth normal, the dumper
-  at 30–42 in within 45° (`BB_AI_TURRET_D` / `BB_AI_DUMP_D`, `ai/tuning.ts`). A turret also shoots
+  at 30–42 in within 45° (`BB_AI_TURRET_D` / `BB_AI_DUMP_D`, `ai/tuning.ts`). In 2D the dumper's
+  band stops at 41 in (`BB_AI_DUMP_D1_2D`): the tuned 45.5 is 3D's, and in 2D a bot parked past 42
+  and held its fire. A turret also shoots
   on the move, but never CLOSING on the cell: tangential and receding shots are 24/24 at every
   speed, closing ones 0/6 at 40 in/s (`BB_AI_MAX_CLOSING`).
 - **Count to the TIP** (`tipSense`): fire what the cell needs and keep the rest, never fire into a
