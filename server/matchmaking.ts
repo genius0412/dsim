@@ -533,6 +533,7 @@ export class Matchmaker {
     if (!sent?.userId || !this.unstage) return;
     const now = this.now();
     if (now - (this.tookBack.get(sent.userId) ?? -Infinity) < TAKE_BACK_EVERY_MS) return;
+    for (const [who, at] of this.tookBack) if (now - at >= TAKE_BACK_EVERY_MS) this.tookBack.delete(who);
     this.tookBack.set(sent.userId, now);
     void this.unstage(sent.code).catch((e) => console.error('[mm] could not take back a cancelled match:', e));
   }
