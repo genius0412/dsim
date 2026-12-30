@@ -101,6 +101,8 @@ export interface RoomHandle {
     caps?: string[],
     /** the returning client is on the lobby screen (`rejoin.lobby`) */
     lobby?: boolean,
+    /** the network it is on, for a guest's seat (`Client.budgetKey`) */
+    guestKey?: number,
   ): number | null | Promise<number | null>;
   /** `conn`: the socket this arrived on; a socket a reconnect has replaced no longer speaks for the seat */
   onMessage(id: string, msg: ClientMsg, conn?: number): void;
@@ -488,13 +490,14 @@ export class RemoteRoom implements RoomHandle {
     trusted = false,
     caps?: string[],
     lobby?: boolean,
+    guestKey?: number,
   ): Promise<number | null> {
     // the worker rebuilds all three senders around the socket key, so only `send` is needed
     // here, to find that key
     const sock = sockFor(send);
     // a returning build without the import capability counts as one until the worker has it
     const seq = this.populate('reattach', undefined, undefined, caps ? { nocap: !hasImportCap(caps), nosbx: !hasSandboxCap(caps) } : undefined);
-    return this.request<boolean>((call) => ({ k: 'reattach', rid: this.rid, seq, call, id, sock, token, trusted, caps, lobby })).then(
+    return this.request<boolean>((call) => ({ k: 'reattach', rid: this.rid, seq, call, id, sock, token, trusted, caps, lobby, guestKey })).then(
       (ok) => {
         if (!ok) return null;
         this.attached.add(sock);

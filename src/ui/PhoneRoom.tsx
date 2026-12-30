@@ -101,7 +101,7 @@ export function PhoneRoom(props: RoomScreenProps) {
           add(`tier-${t}`, `Make it a ${t} bot`, () => {
             bots.onRemove(p.clientId);
             bots.onAdd(p.alliance, t);
-          });
+          }, bots.waiting);
       add('remove', 'Remove the bot', () => bots.onRemove(p.clientId));
     }
     if (props.outline && !p.bot && p.clientId !== myId && isImportedSpec(p.spec))
@@ -164,7 +164,7 @@ export function PhoneRoom(props: RoomScreenProps) {
     );
     const go = take && bots ? () => setSheet({ open: a }) : take ? () => props.onTake(a) : bots ? () => bots.onAdd(a) : null;
     return go ? (
-      <button key={`open-${i}`} type="button" className={`ph-seat open ${a}`} onClick={go}>
+      <button key={`open-${i}`} type="button" className={`ph-seat open ${a}`} disabled={!take && bots?.waiting} onClick={go}>
         {inner}
       </button>
     ) : (
@@ -289,7 +289,7 @@ export function PhoneRoom(props: RoomScreenProps) {
               Take this seat
             </button>
             {bots?.tiers.map((t) => (
-              <button key={t} type="button" className="ds-btn ph-btn" onClick={act(() => bots.onAdd(sheet.open, t))}>
+              <button key={t} type="button" className="ds-btn ph-btn" disabled={bots.waiting} onClick={act(() => bots.onAdd(sheet.open, t))}>
                 Add {t === 'easy' ? 'an' : 'a'} {t} bot
               </button>
             ))}

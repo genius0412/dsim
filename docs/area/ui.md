@@ -1457,7 +1457,7 @@ next step **REBUILDS** the world and stages that one, exactly as `startMatch`/`r
   top of a stack). A scrim takes no `onClick` of its own: a bare one also fires on a drag out of the
   card. `useDialog(onClose, false)` keeps the scrim inert (`AuthPanel` once something is typed, and the
   report forms).
-- **A ROOM THAT LOST ITS CONNECTION SAYS SO** (`RECONNECTING`, `Lobby.tsx`): the bar's line, with READY and START off, from the socket closing or the browser's `offline`. Your own setup stays editable and is sent on the way back. A dropped player's chip reads RECONNECTING to everyone else. **Kick** acts at once; **Ban** asks first (`BanDialog`), because a guest's covers their network. On a phone both are in the player's sheet.
+- **A ROOM THAT LOST ITS CONNECTION SAYS SO** (`RECONNECTING`, `Lobby.tsx`): the bar's line, with READY and START off, from the socket closing or the browser's `offline`. Your own setup stays editable and is sent on the way back; "+ Bot" waits. A dropped player's chip reads RECONNECTING to everyone else. **Kick** acts at once; **Ban** asks first (`BanDialog`), because a guest's covers their network; in a Discord activity a guest has no Ban. On a phone both are in the player's sheet.
 - ⚠️ **ONE ESCAPE, ONE SURFACE** (`src/ui/useEscape.ts`, 2026-11-18). Every enabled `useEscape` is on
   one stack and a press runs the LAST one alone. Each call used to add its own `window` listener and
   all of them ran, so the Escape that closed the friends sheet also left the room, the ranked screen,

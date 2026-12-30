@@ -1,3 +1,4 @@
+import type { SeatClaim } from '../net/lobbyClient';
 import type { LobbyPlayer, RoomSettings } from '../net/protocol';
 import { isValidRoomCode } from '../net/roomCode';
 
@@ -22,6 +23,8 @@ export interface RoomMark {
   name: string;
   settings?: RoomSettings;
   watch?: boolean;
+  /** this tab's seat, where the room holds one for a lost connection: a reload asks for it before joining */
+  seat?: SeatClaim | null;
 }
 
 /** how long after being in a room its address brings this tab straight back. ⚠️ Browsers restore

@@ -122,6 +122,12 @@ type Handlers = {
   closed: () => void;
 };
 
+/** what proves a held seat is ours (`rejoin`) */
+export interface SeatClaim {
+  clientId: string;
+  seatToken: string;
+}
+
 export class LobbyClient {
   clientId = '';
   /** THE SEAT'S SECRET — sent only to us in `welcome`, never in a roster. It, not
@@ -156,10 +162,13 @@ export class LobbyClient {
    * transport strips it from every frame bound for a server the cloud has not vouched for —
    * see `src/net/credentials.ts` for why that check lives at the send boundary rather than at
    * this call site and the two others like it. Do NOT re-derive the rule here.
+   *
+   * `seat`: one this tab already has in that room (a reload). It is asked for first, and joined for only if it is gone.
    */
-  join(room: string, player: Omit<LobbyPlayer, 'clientId'>, config?: RoomConfig, group?: string, anySide?: boolean, mustExist?: boolean): void {
+  join(room: string, player: Omit<LobbyPlayer, 'clientId'>, config?: RoomConfig, group?: string, anySide?: boolean, mustExist?: boolean, seat?: SeatClaim | null): void {
     this.back = { room, player, config, group, anySide, mustExist };
-    this.transport.onOpen(() => void this.sendJoin());
+    this.claim = seat ?? null;
+    this.transport.onOpen(() => this.comeBack());
     this.transport.onReopen(() => this.comeBack());
   }
 
@@ -192,12 +201,18 @@ export class LobbyClient {
 
   /** the connection came back. A room that holds the seat hands it over; any other is joined again. */
   private comeBack(): void {
-    if (this.holdsSeat && this.back) {
-      this.transport.send(
-        encodeMsg({ t: 'rejoin', room: this.back.room, clientId: this.clientId, seatToken: this.seatToken, caps: CLIENT_CAPS, lobby: true }),
-      );
-    } else void this.sendJoin();
+    const seat = this.heldSeat;
+    if (seat && this.back) this.transport.send(encodeMsg({ t: 'rejoin', room: this.back.room, ...seat, caps: CLIENT_CAPS, lobby: true }));
+    else void this.sendJoin();
   }
+
+  /** the seat to ask for by its secret, in a room that holds one. ⚠️ The token is for the room mark and nowhere else */
+  get heldSeat(): SeatClaim | null {
+    return this.holdsSeat ? { clientId: this.clientId, seatToken: this.seatToken } : this.claim;
+  }
+
+  /** the seat `join` was given, until the room answers for it */
+  private claim: SeatClaim | null = null;
 
   /** the last roster said this room holds a dropped seat (`roster.kick`) */
   private holdsSeat = false;
@@ -258,9 +273,8 @@ export class LobbyClient {
    *
    * ⚠️ `join`'s `transport.onOpen` fires IMMEDIATELY on an already-open socket
    * (`WebSocketTransport.onOpen`), which is exactly the duplicate join this avoids. A
-   * REOPEN is different: the seat is gone with the old socket — a lobby departure deletes
-   * the client outright rather than holding it like a mid-match one — so coming back from
-   * a drop is an ordinary fresh `join`, the same frame `join()` would have sent.
+   * REOPEN is different: the old socket is gone, so `comeBack` asks for the seat the room holds
+   * for a lost connection, or joins again where it holds none (an older server, a record room).
    */
   resume(
     room: string,
@@ -460,6 +474,7 @@ export class LobbyClient {
    * unknown message rather than refusing it, so an ungated button would silently do nothing.
    */
   addBot(tier?: string, alliance?: 'red' | 'blue'): void {
+    if (this.transport.isOpen === false) return; // never kept for later: each press would seat one more
     this.sendHost(encodeMsg({ t: 'addBot', tier, ...(alliance ? { alliance } : {}) }));
   }
 
@@ -569,6 +584,7 @@ export class LobbyClient {
     if (m.t === 'welcome') {
       this.clientId = m.clientId;
       if (m.seatToken) this.seatToken = m.seatToken;
+      this.claim = null;
       /* ⚠️ **THE SEAT EXISTS NOW, AND NOT ONE FRAME EARLIER.** `physicsReady` is routed
          through the socket's ROOM (`server/index.ts`), and a `join` is handled ASYNCHRONOUSLY
          — token verification, a suspension read, sometimes a staged-match lookup — so a frame
@@ -595,8 +611,10 @@ export class LobbyClient {
       this.handlers.roster?.(m.players, m.hostId, m.settings, m.watchers, m.kick === true);
     } else if (m.t === 'rejoined') {
       // the lobby asks for its held seat (`comeBack`); one that is gone is joined for like any other
-      if (!m.ok) void this.sendJoin();
-      else if (Object.keys(this.unheard).length > 0) this.update(this.unheard);
+      if (!m.ok) {
+        this.claim = null;
+        void this.sendJoin();
+      } else if (Object.keys(this.unheard).length > 0) this.update(this.unheard);
     } else if (m.t === 'react') {
       this.handlers.react?.(m.from, m.k);
     } else if (m.t === 'matchStart') {
@@ -611,7 +629,7 @@ export class LobbyClient {
       this.handlers.strategyStart?.(m.deadline, m.yourRobotId, m.mode, m.intros, m.ranked !== false, m.competition);
     } else if (m.t === 'error') {
       this.stopStagedWatch();
-      if (m.code === 'kicked' || m.code === 'banned') this.back = null; // a reconnect must not walk back in
+      if (m.code === 'kicked' || m.code === 'banned' || m.code === 'other_tab') this.back = null; // a reconnect must not walk back in
       this.handlers.error?.(m.message, m.code);
     } else if (m.t === 'dodgeVerdict') {
       this.handlers.dodgeVerdict?.(m.yours, m.others);

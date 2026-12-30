@@ -1014,8 +1014,8 @@ export function coreChecks(check: Check): void {
     const indexSrc = readRepo('server/index.ts');
     check(
       "the room join sanitizes the player with the ROOM's game",
-      indexSrc.includes('sanitizePlayer(msg.player, r.gameId)') &&
-        !indexSrc.includes('sanitizePlayer(msg.player, cfg.game)'),
+      indexSrc.includes('admitPlayer(msg.player, r.gameId)') &&
+        !/(sanitize|admit)Player\(msg\.player, cfg\.game\)/.test(indexSrc),
     );
   }
 
