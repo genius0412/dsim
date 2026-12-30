@@ -1806,10 +1806,15 @@ phone: `docs/mobile-ui-guidelines.md`.
     (owner: "the scores in the middle are very close to the slanted lines"). A new row gets it by being in the lean;
     `resultsaudit`'s `gap` check measures every one. Upright the edge is 3 degrees across and the type stands.
   - **The panels carry who and what**: the word, the total (`--n-own` digits wide, so it never shifts as it counts),
-    each driver with team number and rating. The player's own rating change is the large one, counts from the old
+    each driver by name (`matchStart.drivers`) with their robot, team number and rating (with no room, the robot). The player's own rating change is the large one, counts from the old
     value once, and stays. The winner's panel is lit and wide, the other in shade; a tie is two halves alike.
+  - **A run with nobody opposing leads with its NET score**, practice like a record, and `practiceScore`
+    (`net/practiceRuns.ts`) saves the same number: the screen, Practice replays and the best agree. Against bots it is
+    the total in all three. A practice dummy is nobody.
   - **PENALTIES is a line like any other, 0 included, for every alliance**, under the game's own rows. A run with no
-    opponent shows what its own fouls gave away (taken off a record's net). A red card adds a RED CARD line that
+    opponent shows what its own fouls took off its net. Under it is a line per side and rule (`foulTally`, `toastFeed.ts`,
+    in the toasts' words) with the count and the points; a press opens the replay two seconds before the first call.
+    Where the calls seen do not add up to the points (a driver who rejoined), the game's own rows stand. A red card adds a RED CARD line that
     takes the points away, so the lines still reach the 0.
   - One row of numbers comes from the game's `resultsRows` per SECTION with its rows under it; a section of one row
     names it without repeating the figure. Nothing here knows a game.
@@ -1834,8 +1839,8 @@ phone: `docs/mobile-ui-guidelines.md`.
     practice against bots 2.7 s, a run alone 2.6 s, a best 3.2 s. The first number of a match and the total of a run
     land on the strike in `match_result.wav` (1.35 s).
   - ⚠️ **It says only what is true.** The bright chord is the viewer's own win (or a watcher's). PERSONAL BEST in
-    practice is `practiceBestBefore` (`net/practiceRuns.ts`): net points, same game, physics, run length and sim. The
-    first run of a kind beats nothing and says nothing. A 0 says MATCH OVER, with no hit, light or sound.
+    practice is `practiceBestBefore` (`net/practiceRuns.ts`): net points, same game, physics, run length and sim,
+    and only runs whose clock ran out. The first run of a kind beats nothing and says nothing. A 0 says MATCH OVER, with no hit, light or sound.
   - ⚠️ **It never hides anything on a clock.** The room's countdown and a rematch vote show in its corner, and
     with the room under 12 s from closing (`REVEAL_ROOM_MS`) the screen opens at rest.
   - ⚠️ **The press that skips it is only a skip** (`revealSkip.ts`). Keys are taken in the capture phase with their

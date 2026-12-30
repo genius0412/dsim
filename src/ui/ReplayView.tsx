@@ -154,6 +154,7 @@ const DRIFT_TEXT: Record<'behaviour' | 'unstamped' | 'newer', (r: Replay) => str
 export function ReplayView({
   replayId,
   preloadReplay,
+  startTick = 0,
   viewerRobotId,
   adminMatchId,
   onClose,
@@ -166,6 +167,8 @@ export function ReplayView({
   replayId?: string;
   /** a replay already in hand (just-played run) — skips the fetch */
   preloadReplay?: Replay;
+  /** open at this tick instead of the start (a foul pressed on the results screen) */
+  startTick?: number;
   /** the robot the WATCHER drove, so the camera sits behind their own driver
    * station rather than whichever alliance happens to be first on the roster.
    * See `replayViewpoint` — getting this wrong mirrors the whole field. */
@@ -376,12 +379,19 @@ export function ReplayView({
       }
       setDrift(why === 'behaviour' || why === 'unstamped' || why === 'newer' ? why : null);
       ensurePhysics(r).then(
-        () => {
+        async () => {
           if (dead) return;
-          replacePlayer(new ReplayPlayer(r, true));
+          const p = new ReplayPlayer(r, true);
+          // a second of the match at a time, so a long way in does not freeze the page
+          while (p.world.tick < startTick && !p.done) {
+            p.seekTo(Math.min(startTick, p.world.tick + 60));
+            await new Promise((next) => setTimeout(next));
+            if (dead) return disposePhysics3dFor(p.world);
+          }
+          replacePlayer(p);
           renderer.current = new Renderer();
           setTotal(Math.max(1, r.ticks));
-          setTick(0);
+          seek(p.world.tick);
           setStatus('ready');
         },
         (e: unknown) => {

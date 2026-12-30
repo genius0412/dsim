@@ -286,7 +286,7 @@ interface Props {
   /** null in solo; a live lockstep session in multiplayer */
   session?: NetSession | null;
   /** watch the just-played run's replay (a server match, or a solo practice run) */
-  onWatchReplay?: (replay: Replay) => void;
+  onWatchReplay?: (replay: Replay, tick?: number) => void;
   /** open the account screen. The results screen offers it to a signed-out RECORD run, whose
    *  score cannot reach the leaderboard until there is an account to hang it on. */
   onSignIn?: () => void;
@@ -1376,7 +1376,7 @@ export function GameView({
             session && signedIn
               ? session.setups
                   .filter((su) => su.id !== session.localRobotId)
-                  .map((su) => ({ robotId: su.id, name: su.spec.name || `Driver ${su.id}` }))
+                  .map((su) => ({ robotId: su.id, name: session.drivers?.find((d) => d.robotId === su.id)?.name || su.spec.name || `Driver ${su.id}` }))
               : []
           }
           onReport={
@@ -1401,6 +1401,7 @@ export function GameView({
              against a server older than the fields, where a row simply renders bare. */
           drivers={session?.drivers}
           setups={controllerRef.current?.getSetups() ?? null}
+          fouls={controllerRef.current?.getFouls()}
           recordRun={!!recordMode}
           revealBus={() => controllerRef.current?.revealBus() ?? null}
           onCover={(cover) => {

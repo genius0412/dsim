@@ -1,5 +1,6 @@
 import type { GameId } from '../types';
-import { withLocalPatch, type Replay, type ReplayResult } from '../sim/replay';
+import { recordScore, withLocalPatch, type Replay, type ReplayResult } from '../sim/replay';
+import * as C from '../config';
 import { getViewPref } from '../games/biobuzz/graphics/store';
 import { replayStaysLocal } from './unranked';
 
@@ -40,7 +41,7 @@ export interface PracticeRunMeta {
   /** epoch ms the run finished */
   at: number;
   game: GameId;
-  /** the run's own alliance total, as the local sim computed it */
+  /** the number its results screen led with (`practiceScore`). A run against bots kept before that was net too */
   score: number;
   ticks: number;
   balanceVersion: number;
@@ -136,15 +137,33 @@ export function deletePracticeRun(id: string): void {
  */
 const bestBefore = new WeakMap<Replay, number>();
 
-/** raise the mark to this run, remembering what it stood at; a run with other robots in it is no solo score */
+/**
+ * WHAT A PRACTICE RUN SCORED, on its results and in the list. With nobody opposing it is net of the run's own
+ * fouls, because that is what a solo run means everywhere else (`recordScore`); against bots it is the total.
+ */
+export function practiceScore(setups: Replay['setups'], result: ReplayResult): number {
+  const own = setups[0]?.alliance ?? 'blue';
+  return setups.some((s) => s.alliance !== own && !s.passive) ? result.score[own] : recordScore(result, own);
+}
+
+/** the clock ran out: a recording opens with the countdown, and one given up on is shorter than its match */
+const played = (m: PracticeRunMeta): boolean =>
+  (m.ticks + 1) * C.SIM_DT >=
+  C.PRE_COUNTDOWN + C.AUTO_DURATION + (m.runLength === 'auto' ? 0 : C.TRANSITION_DURATION + C.TELEOP_DURATION);
+
+/** the run just kept is the first match played out on this device */
+export const firstPracticeRun = (): boolean => readIndex().filter(played).length === 1;
+
+/** raise the mark to this run, remembering what it stood at; a run with other robots in it is no solo score,
+ *  and one that was given up on is no best, nor something to beat */
 function markBest(replay: Replay, m: PracticeRunMeta): void {
-  if (m.others || m.imported) return;
+  if (m.others || m.imported || !played(m)) return;
   const kind = (x: PracticeRunMeta): string => [x.game, x.physics, x.runLength, x.sim, x.balanceVersion].join();
   const key = kind(m);
   try {
     const marks = (JSON.parse(localStorage.getItem(PRACTICE_BEST_KEY) ?? 'null') ?? {}) as Record<string, number>;
     // the list seeds the mark, for the runs from before there was one
-    const seen = readIndex().filter((x) => kind(x) === key && !x.others && !x.imported).map((x) => x.score);
+    const seen = readIndex().filter((x) => kind(x) === key && !x.others && !x.imported && played(x)).map((x) => x.score);
     const before = Math.max(marks[key] ?? -1, ...seen);
     if (before >= 0) bestBefore.set(replay, before);
     marks[key] = Math.max(before, m.score);
@@ -171,12 +190,11 @@ export const practiceBestBefore = (replay: Replay): number | null => bestBefore.
  */
 export function savePracticeRun(replay: Replay, result: ReplayResult): PracticeRunMeta | null {
   const id = `p${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
-  const alliance = replay.setups[0]?.alliance ?? 'blue';
   const meta: PracticeRunMeta = {
     id,
     at: Date.now(),
     game: replay.game ?? 'decode',
-    score: result.score[alliance] ?? 0,
+    score: practiceScore(replay.setups, result),
     ticks: replay.ticks,
     balanceVersion: replay.balanceVersion,
     sim: replay.sim ?? 0,

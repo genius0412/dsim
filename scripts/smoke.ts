@@ -248,6 +248,7 @@ import {
   storageKeysIn,
   THEME_KEY,
   WINTER_KEY,
+  PRACTICE_BEST_KEY,
 } from '../src/storageKeys';
 import { winterSeason } from '../src/winter';
 import { analyticsAllowed, setAnalyticsAllowed } from '../src/analyticsPref';
@@ -420,6 +421,7 @@ import {
   cardSubject,
   foulEventText,
   parsePenaltyEvent,
+  type PenaltyLine,
   warningEventText,
 } from '../src/sim/penaltyLog';
 import {
@@ -443,7 +445,7 @@ import {
   strongestCue,
   type PenaltyCue,
 } from '../src/penaltyFeed';
-import { FOUL_TOAST_MS, selfIn, TOAST_MS, ToastFeed } from '../src/toastFeed';
+import { FOUL_TOAST_MS, foulTally, selfIn, TOAST_MS, ToastFeed } from '../src/toastFeed';
 import { bbAwardFoul } from '../src/games/biobuzz/penalties';
 import { EMPTY_ACTIVITY, averageMatch, playtimeLong, playtimeText } from '../src/playtime';
 import { routeTarget } from '../server/routing';
@@ -477,7 +479,8 @@ import { rememberStandardRobot, sameBuild, standardRobotChoices, standardRobotFo
 import * as IMPGATE from '../src/net/imported';
 import { keepImportActive as gateKeepImportActive, withoutImport as gateWithoutImport } from '../src/settings';
 import { SETTINGS_KEEPS_IMPORTS, keepImportsFromOlderClient, keepNewerFieldsFromOlderClient, keepsImports, sameButDropped } from '../src/net/settingsKeep';
-import { pendingPracticeUploads, savePracticeRun } from '../src/net/practiceRuns';
+import { firstPracticeRun, listPracticeRuns, pendingPracticeUploads, practiceBestBefore, savePracticeRun } from '../src/net/practiceRuns';
+import { fmtDay, fmtDayTime, fmtRecent } from '../src/ui/fmtDate';
 import { pendingLanUploads, saveLanRunLocal } from '../src/net/lanRuns';
 import { sanitizeReplay } from '../src/net/sanitize';
 import { maintenanceBiting, lockdownPasses } from '../server/db/repo';
@@ -28554,6 +28557,89 @@ const dumperSetup = (): RobotSetup => {
     gameSrc.indexOf('this.handlePenaltyAudio();') > 0 &&
       gameSrc.indexOf('this.handlePenaltyAudio();') < gameSrc.indexOf('const drain = this.session ? this.netEvents : this.world.events;'),
   );
+}
+
+/* ---- the results screen and the list of practice runs agree (`net/practiceRuns.ts`, `Results.tsx`) ---- */
+{
+  const store = new Map<string, string>();
+  const g = globalThis as { localStorage?: unknown };
+  const had = 'localStorage' in g;
+  const prev = g.localStorage;
+  g.localStorage = {
+    getItem: (k: string): string | null => store.get(k) ?? null,
+    setItem: (k: string, v: string): void => void store.set(k, v),
+    removeItem: (k: string): void => void store.delete(k),
+  };
+  try {
+    const FULL = 170 * 60; // the countdown, the match and a little of the field settling
+    const seat = (id: number, alliance: 'red' | 'blue', passive = false) => ({ id, alliance, passive, spec: DEFAULT_SPEC, assists: DEFAULT_ASSISTS, startIndex: 0 });
+    const run = (ticks: number, seats = [seat(0, 'red')], over = {}): Replay => ({ format: 2, balanceVersion: 1, sim: 1, game: 'decode', mode: 'match', seed: 1, setups: seats, ticks, tracks: {}, ...over }) as unknown as Replay;
+    const scored = (red: number, fouled: number, blue = 0): ReplayResult => ({ score: { red, blue: blue + fouled }, foulPoints: { red: 0, blue: fouled }, hash: 0, ticks: 0 }) as unknown as ReplayResult;
+
+    const gaveUp = run(6 * 60);
+    savePracticeRun(gaveUp, scored(9, 0));
+    check('practice best: an abandoned run is no best and has nothing to beat', practiceBestBefore(gaveUp) === null && !store.has(PRACTICE_BEST_KEY) && !firstPracticeRun());
+    const one = run(FULL);
+    const kept = savePracticeRun(one, scored(54, 100));
+    check('practice score: 54 earned and 100 fouled is 0 in the list', kept?.score === 0 && listPracticeRuns().some((m) => m.id === kept.id && m.score === 0));
+    check('practice best: the first completed run after an abandoned one beats nothing, and is the first', practiceBestBefore(one) === null && firstPracticeRun());
+    check('practice best: ...and its mark is the same net number', Object.values(JSON.parse(store.get(PRACTICE_BEST_KEY)!) as Record<string, number>).join() === '0');
+    const two = run(FULL);
+    savePracticeRun(two, scored(144, 20));
+    check('practice best: the next completed run is measured against it', practiceBestBefore(two) === 0 && !firstPracticeRun());
+    const auto = run(37 * 60, [seat(0, 'red')], { runLength: 'auto' });
+    savePracticeRun(auto, scored(12, 0));
+    const auto2 = run(37 * 60, [seat(0, 'red')], { runLength: 'auto' });
+    savePracticeRun(auto2, scored(15, 0));
+    check('practice best: an auto-only run played out is a completed one', practiceBestBefore(auto2) === 12);
+    check('practice score: against bots the list keeps the total the screen shows', savePracticeRun(run(FULL, [seat(0, 'red'), seat(1, 'blue')]), scored(54, 100, 30))?.score === 54);
+    check('practice score: ...and a practice dummy is nobody', savePracticeRun(run(FULL, [seat(0, 'red'), seat(1, 'blue', true)]), scored(54, 20))?.score === 34);
+  } finally {
+    if (had) g.localStorage = prev;
+    else delete g.localStorage;
+  }
+  const res = readFileSync('src/ui/Results.tsx', 'utf8');
+  check('results: with nobody opposing the headline, the best and the announcement are the net score',
+    res.includes('const finals = single ? [netScore]') && res.includes('const beaten = final && before !== null && netScore > before;') &&
+    res.includes("sections.push(['PENALTIES', [[committed || 'Penalties', [0 - penaltyPts]]]]);"));
+  check('results: ...of the run that was kept, so the screen and the list cannot differ', res.includes('const saved = (matchResult ?? practiceRun)?.result ?? null;'));
+  check('results: a driver is named, the robot beside them', res.includes("name: d?.name || s.spec.name || `Driver ${s.id}`") && res.includes("[p.robot, p.teamNumber].filter(Boolean).join(' · ')") && res.includes('{(p.robot || !!p.teamNumber) && <span'));
+  const list = readFileSync('src/ui/PracticeReplays.tsx', 'utf8');
+  check('practice list: Physics, View and the 3D note are only for a game with a 3D field',
+    list.includes("{has3d && 'Only 3D-physics runs are comparable with ranked play.'}") && list.includes('{has3d && <th>Physics</th>}') && list.includes('{has3d && <th>View</th>}') &&
+    !!moduleFor('biobuzz').scene && !moduleFor('decode').scene && !moduleFor('chain').scene);
+  const now = Date.UTC(2026, 11, 29, 20);
+  check('practice list: a run of the last 7 days says its time, an older one its day', fmtRecent(now - 86_400_000, now) === fmtDayTime(now - 86_400_000) && fmtRecent(now - 8 * 86_400_000, now) === fmtDay(now - 8 * 86_400_000));
+
+  // WHAT EACH FOUL WAS: one line per side and rule, from the sims' own lines, in the toasts' words
+  const w = createWorld('match', 0x9005, [{ id: 0, alliance: 'red', spec: DEFAULT_SPEC, assists: { ...DEFAULT_ASSISTS }, startIndex: 0 }]);
+  const calls: { tick: number; line: PenaltyLine }[] = [];
+  const take = (tick: number): void => {
+    for (const t of w.events.splice(0)) {
+      const line = parsePenaltyEvent(t);
+      if (line) calls.push({ tick, line });
+    }
+  };
+  awardFoul(w, 'red', 'minor', 'G408 over-possession');
+  take(300);
+  awardFoul(w, 'red', 'minor', 'G408 over-possession (continuing)');
+  awardFoul(w, 'red', 'major', 'G417 touching an opponent gate');
+  awardFoul(w, 'blue', 'minor', 'G408 over-possession');
+  awardCard(w, w.robots[0], 'G408 excessive control');
+  take(480);
+  const said = foulTally(calls).map((t) => `${t.offender} ${t.act} ${t.count} ${t.points} ${t.tick}`);
+  check('foul list: DECODE groups by side and rule, counts, adds the points and keeps the first tick',
+    said.join('|') === 'red G408 over-possession 2 10 300|red G417 touching an opponent gate 1 15 480|blue G408 over-possession 1 5 480', said.join('|'));
+  calls.length = 0;
+  bbAwardFoul(w, 'red', 'warning', 'G407 CONTROL of 5+ elements');
+  bbAwardFoul(w, 'red', 'major', 'G421 PINNING an opponent for more than 3 s');
+  bbAwardFoul(w, 'red', 'major', 'G421 PINNING an opponent for more than 3 s');
+  take(60);
+  const bb = foulTally(calls);
+  const toast = new ToastFeed();
+  toast.push(foulEventText('major', 'blue', 20, 'G421 PINNING an opponent for more than 3 s'), 'red', 0);
+  check('foul list: BIOBUZZ too, a warning is no foul, and the reason is the toast’s own',
+    bb.length === 1 && bb[0].count === 2 && bb[0].points === 40 && toast.shown(0)[0].text.includes(bb[0].act.toUpperCase()), JSON.stringify(bb));
 }
 
 /* ---- the event log under a foul storm (`src/toastFeed.ts`) ------------------ */

@@ -91,8 +91,8 @@ import { actionMode, effectiveBindings, type ControlBindings } from './input/bin
 import { Renderer } from './render/renderer';
 import { MatchAudio } from './audio';
 import { CardLedger, PenaltyCuePlayer, heldLine, overLine, pinViews, type FedEvent, type PinView } from './penaltyFeed';
-import { selfIn, ToastFeed, type Toast } from './toastFeed';
-import { cardSubject } from './sim/penaltyLog';
+import { foulTally, selfIn, ToastFeed, type FoulTally, type Toast } from './toastFeed';
+import { cardSubject, parsePenaltyEvent, type PenaltyLine } from './sim/penaltyLog';
 import type { MatchResultInfo, NetSession, NetStatus, Snapshot } from './net/session';
 import { fromSeat, localizeCommand } from './net/protocol';
 import { roomServerHas } from './net/api';
@@ -624,6 +624,8 @@ export class GameController {
   /** ONLINE: this frame's authoritative lines, with their absolute log index as the id
    *  (`collectNetEvents` fills it beside `netEvents`, so a predicted line never reaches it) */
   private penaltyFeed: FedEvent[] = [];
+  /** every call of this match, for the results screen's list (`foulTally`) */
+  private calls: { tick: number; line: PenaltyLine }[] = [];
   /** SOLO: the running id of a drained line. The log is emptied every frame, so it is a count. */
   private soloEventSeq = 0;
   /** ONLINE: the pins as the last snapshot had them, read before a replay re-steps the world */
@@ -1924,7 +1926,11 @@ export class GameController {
       events = this.world.events.map((text) => ({ id: this.soloEventSeq++, text }));
       pins = this.pinViewsOf(this.world);
     }
-    for (const e of events) this.cardLedger.noteText(e.text);
+    for (const e of events) {
+      this.cardLedger.noteText(e.text);
+      const line = parsePenaltyEvent(e.text);
+      if (line) this.calls.push({ tick: this.world.tick, line });
+    }
     this.penaltyCues.viewer = this.penaltyViewer();
     this.penaltyCues.frame(events, pins, performance.now());
   }
@@ -1943,6 +1949,7 @@ export class GameController {
     this.penaltyCues.reset();
     this.cardLedger.clear();
     this.penaltyFeed = [];
+    this.calls = [];
     this.authPins = null;
   }
 
@@ -3829,6 +3836,11 @@ export class GameController {
    */
   getPracticeRun(): { replay: Replay; result: ReplayResult } | null {
     return this.practice;
+  }
+
+  /** the calls made so far in this match, by rule. A driver who joined late has only those since */
+  getFouls(): FoulTally[] {
+    return foulTally(this.calls);
   }
 
   /** a record run's leaderboard standing (PB / WR / rank), or null until the

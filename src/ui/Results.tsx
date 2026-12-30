@@ -1,8 +1,8 @@
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
 import './results.css';
 import type { HudSnapshot, EloResultRow } from '../game';
 import { appChannel, lanActive } from '../net/env';
-import { PTS_FOUL_MINOR, PTS_FOUL_MAJOR } from '../config';
+import { PTS_FOUL_MINOR, PTS_FOUL_MAJOR, SIM_DT } from '../config';
 import { SAME_OPPONENT_DAYS } from '../rankedDecay';
 import { ResultsAd, useResultsAd } from './AdSlot';
 import { isImportedSpec } from '../net/imported';
@@ -12,7 +12,9 @@ import type { Replay, ReplayResult } from '../sim/replay';
 import type { RobotSetup } from '../sim/spawn';
 import { moduleFor } from '../games';
 import { recordBanner } from './recordBanner';
-import { practiceBestBefore } from '../net/practiceRuns';
+import { firstPracticeRun, practiceBestBefore } from '../net/practiceRuns';
+import type { FoulTally } from '../toastFeed';
+import { tutorialSeen } from '../tutorial/flag';
 import type { MatchAudio } from '../audio';
 import { DRIVETRAIN_LABELS } from './labelData';
 import { seasonFor } from '../seasons';
@@ -60,7 +62,10 @@ const REVEAL_ROOM_MS = 12_000;
  * reproducible, so it is the one source both this screen and a later replay viewer agree on. */
 interface RosterEntry {
   robotId: number;
+  /** the driver, where the room said who sat here, else the robot */
   name: string;
+  /** the robot, when `name` is the driver's */
+  robot: string;
   /**
    * The badge fields for this seat, from `matchStart.drivers` (`MatchDriver`).
    *
@@ -92,7 +97,8 @@ function rosterFor(
       const d = drivers.find((x) => x.robotId === s.id);
       return {
         robotId: s.id,
-        name: s.spec.name || `Driver ${s.id}`,
+        name: d?.name || s.spec.name || `Driver ${s.id}`,
+        robot: (d?.name && s.spec.name) || '',
         teamNumber: s.spec.teamNumber,
         isLocal: s.id === localRobotId,
         elo: eloResults?.find((r) => r.robotId === s.id) ?? null,
@@ -210,7 +216,8 @@ export interface ResultsProps {
   /** on a LAN match, is THIS client the one hosting it? — decides which of the two LAN
    *  lines the results screen shows, since only the host keeps the match */
   lanHost?: boolean;
-  onWatchReplay?: (replay: Replay) => void;
+  /** `tick`: open it there, a call pressed in the score lines */
+  onWatchReplay?: (replay: Replay, tick?: number) => void;
   /** the OTHER drivers in this match, reportable by robot id (empty in solo). `imported` says whether
    *  that driver's robot was an import; absent, it is read off the match's own recorded setups */
   reportable?: { robotId: number; name: string; imported?: boolean }[];
@@ -231,6 +238,8 @@ export interface ResultsProps {
   /** the seats of the match being finished, known before its result is: they lay the sheet out while
    *  the field settles. The finished replay's own setups win once they are here. */
   setups?: readonly RobotSetup[] | null;
+  /** what was called in this match, by rule (`foulTally`) */
+  fouls?: readonly FoulTally[];
   /** a RECORD run, said before the result can say it, so the wait is already the right sheet */
   recordRun?: boolean;
   /** the sound the reveal plays through; absent or null is silence */
@@ -327,7 +336,7 @@ function Seats({ roster, ranked, show, still, note }: { roster: readonly RosterE
   return (
     <ul className="rv-who">
       {roster.map((p) => (
-        <li key={p.robotId} className={`rv-seat${p.isLocal ? ' you' : ''}`} data-f>
+        <li key={p.robotId} className={`rv-seat${p.isLocal ? ' you' : ''}${p.robot ? ' named' : ''}`} data-f>
           <span className="rv-name">
             <Marquee text={p.name} />
             {/* a SIBLING of the clip: `Marquee` measures its text against it. The status disc only, no earned
@@ -335,7 +344,7 @@ function Seats({ roster, ranked, show, still, note }: { roster: readonly RosterE
             <SupporterBadge supporter={p.supporter} role={p.role} />
             {p.isLocal && <span className="rv-you">YOU</span>}
           </span>
-          {p.teamNumber ? <span className="rv-team">{p.teamNumber}</span> : null}
+          {(p.robot || !!p.teamNumber) && <span className="rv-team">{[p.robot, p.teamNumber].filter(Boolean).join(' · ')}</span>}
           {ranked && <Rating elo={p.elo} you={p.isLocal} show={show} still={still} note={note} />}
         </li>
       ))}
@@ -352,7 +361,17 @@ const Total = ({ value }: { value: string }): JSX.Element => (
 const digits = (v: string): number => (v.length < 2 ? 3 : v.length);
 
 /** WHERE THE POINTS CAME FROM, between the panels: a line per section with its sum, and under it every row of it */
-function Sheet({ groups, columns }: { groups: readonly SheetGroup[]; columns: readonly Alliance[] }) {
+function Sheet({ groups, columns, onCall }: { groups: readonly SheetGroup[]; columns: readonly Alliance[]; /** what pressing a line does, for a foul's */ onCall: (label: string) => (() => void) | undefined }) {
+  const name = (label: string): ReactNode => {
+    const watch = onCall(label);
+    return watch ? (
+      <button type="button" className="rv-call" title="Watch it in the replay" onClick={watch}>
+        {label}
+      </button>
+    ) : (
+      label
+    );
+  };
   const two = columns.length > 1;
   const line = (label: string, values: readonly number[], cls: string): JSX.Element => {
     const cell = (i: number): JSX.Element => {
@@ -368,7 +387,7 @@ function Sheet({ groups, columns }: { groups: readonly SheetGroup[]; columns: re
       <div role="row" className={`rv-line ${cls}`} key={label}>
         {two && cell(0)}
         <span role="rowheader" className="rv-l">
-          {label}
+          {name(label)}
         </span>
         {cell(two ? 1 : 0)}
       </div>
@@ -384,7 +403,7 @@ function Sheet({ groups, columns }: { groups: readonly SheetGroup[]; columns: re
       {groups.map((g) => (
         <div role="rowgroup" className="rv-group" key={g.label}>
           {line(g.label, g.values, 'sum')}
-          {g.note && <div className="rv-line note">{g.note}</div>}
+          {g.note && <div className="rv-line note">{name(g.note)}</div>}
           {g.lines.map((l) => line(l.label, l.values, 'part'))}
         </div>
       ))}
@@ -419,6 +438,7 @@ export function Results({
   localRobotId,
   drivers,
   setups: liveSetups,
+  fouls = [],
   recordRun = false,
   revealBus,
   onCover,
@@ -446,22 +466,20 @@ export function Results({
    * record; the HUD beside it is this client's PREDICTED world, which can run a few ticks past
    * the last snapshot. The breakdown rows still come from the HUD — the field has settled by the
    * time this reveals, so they agree — but the numbers a driver reads as "the score" are exactly
-   * the numbers that were saved. Solo practice has no server, and its own world IS the result.
+   * the numbers that were saved. Solo practice has no server, and its own settled world IS the result.
    */
-  const saved = matchResult?.result ?? null;
+  const saved = (matchResult ?? practiceRun)?.result ?? null;
   const redFinal = saved ? saved.score.red : red.total;
   const blueFinal = saved ? saved.score.blue : blue.total;
   const winner: Alliance | 'tie' = redFinal > blueFinal ? 'red' : blueFinal > redFinal ? 'blue' : 'tie';
 
-  // RECORD runs are opponent-free score attacks: no winner, and the player's own fouls (which are
+  // A run with nobody opposing, record or practice, has no winner, and the player's own fouls (which are
   // "awarded" to the empty opposing alliance) SUBTRACT from the net score shown + saved.
   const isRecord = recordRun || matchResult?.kind === 'record';
   const own = hud.alliance;
   const other: Alliance = own === 'red' ? 'blue' : 'red';
-  const penaltyPts = hud.oppScore.foulPoints; // points the player's fouls handed the other alliance
-  const netScore = saved
-    ? Math.max(0, saved.score[own] - saved.foulPoints[other])
-    : Math.max(0, hud.score.total - penaltyPts);
+  const penaltyPts = saved ? saved.foulPoints[other] : hud.oppScore.foulPoints; // points the player's fouls handed the other alliance
+  const netScore = Math.max(0, (saved ? saved.score[own] : hud.score.total) - penaltyPts);
 
   // THE ROSTER: who actually played, pulled from the match's own recorded setups rather than a second
   // roster the server would have to send separately.
@@ -480,7 +498,7 @@ export function Results({
   // setups, so a practice dummy is absent from the roster and a bot is not.
   const single = isRecord || (canRematch && (rosters.red.length === 0 || rosters.blue.length === 0));
   const columns: readonly Alliance[] = single ? [own] : ['red', 'blue'];
-  const finals = isRecord ? [netScore] : columns.map((a) => (a === 'red' ? redFinal : blueFinal));
+  const finals = single ? [netScore] : columns.map((a) => (a === 'red' ? redFinal : blueFinal));
   const shown = finals.map((v) => (final ? String(v) : '–'));
 
   // ---- THE BREAKDOWN: the game's own through the module slot (its rows are `[label, mine, opp]`), Chain
@@ -543,12 +561,31 @@ export function Results({
         ];
   if (single) {
     // NOBODY FOULS A RUN WITH NO OPPONENT, so the game's own line is always 0 here. What there is to say is
-    // the run's own fouls: taken off a record's net score, and the other alliance's points in practice.
+    // the run's own fouls, taken off the net score.
     const committed = f[own].minor + f[own].major ? `${f[own].minor} minor, ${f[own].major} major` : '';
-    const note = isRecord ? committed : `Points to ${ALLIANCE_NAME[other]}${committed && `: ${committed}`}`;
     sections = sections.filter(([t]) => t !== 'PENALTIES');
-    sections.push(['PENALTIES', [[note || 'Penalties', [isRecord ? 0 - penaltyPts : penaltyPts]]]]);
+    sections.push(['PENALTIES', [[committed || 'Penalties', [0 - penaltyPts]]]]);
   }
+  // WHAT EACH FOUL WAS, a line per rule in place of the game's own, where the calls this screen saw add up to
+  // the points (a driver who rejoined has not seen them all)
+  const calls = fouls
+    .filter((x) => !single || x.offender === own)
+    .map((x) => ({
+      tick: x.tick,
+      label: `${single ? '' : `${ALLIANCE_NAME[x.offender]} `}${x.act}${x.count > 1 ? ` ×${x.count}` : ''}`,
+      values: single ? [-x.points] : columns.map((a) => (a === x.offender ? 0 : x.points)),
+    }));
+  const pen = sections.findIndex(([t]) => t === 'PENALTIES');
+  const itemised =
+    calls.length > 0 &&
+    pen >= 0 &&
+    columns.every((_, i) => sections[pen][1].reduce((n, [, v]) => n + v[i], 0) === calls.reduce((n, x) => n + x.values[i], 0));
+  if (itemised) sections[pen] = ['PENALTIES', calls.map((x) => [x.label, x.values] as const)];
+  const onCall = (label: string): (() => void) | undefined => {
+    const call = itemised ? calls.find((x) => x.label === label) : undefined;
+    // two seconds before the call, so it is seen happening
+    return call && run && onWatchReplay ? () => onWatchReplay(run.replay, Math.max(0, call.tick - 2 / SIM_DT)) : undefined;
+  };
   const carded = columns.map((a) => !isRecord && !!(a === 'red' ? red : blue).voided);
   if (carded.some(Boolean)) {
     // A VOIDED total is 0 with a full breakdown beside it, which reads as a bug unless the line that
@@ -572,7 +609,6 @@ export function Results({
   const lead: Alliance | 'tie' = single ? own : final ? winner : 'tie';
   const wins = !single && lead !== 'tie';
   const before = single && !isRecord && practiceRun ? practiceBestBefore(practiceRun.replay) : null;
-  /** the practice mark is kept in NET points, like a record; the total shown is not net */
   const beaten = final && before !== null && netScore > before;
   const banner = isRecord ? recordBanner(recordResult) : { text: beaten ? 'PERSONAL BEST' : '' };
   /** the words a run earned, over FINAL SCORE. A plain placing is not one: it is on the line under the names */
@@ -661,6 +697,16 @@ export function Results({
   });
   const returnNote = returnAt !== null && !isRecord ? `Back to the room in ${Math.max(0, Math.ceil((returnAt - Date.now()) / 1000))} s` : '';
 
+  const first = useMemo(() => !!practiceRun && firstPracticeRun(), [practiceRun]);
+  /** one next step, after the first match and never again */
+  const next = !first
+    ? ''
+    : !tutorialSeen(hud.game)
+      ? 'New here? Try the tutorial on the Play page.'
+      : itemised && penaltyPts > 20
+        ? `Fouls cost you ${penaltyPts} points. Press one in the list to watch it.`
+        : '';
+
   /** what happened to the run, and the two quiet links */
   const notes = (
     <div className="rv-notes">
@@ -685,6 +731,7 @@ export function Results({
       {practiceRun && !matchResult && (
         <p>{signedIn ? 'Saved to your practice replays.' : 'Saved on this device. Sign in to keep it on your account.'}</p>
       )}
+      {next && <p>{next}</p>}
       {/* THE REPORTS are quiet links, not buttons in the row: rare, deliberate, and never under
           a thumb aiming for the exit. They stay mounted while their form is open. */}
       {!isRecord && (onReport || onReportScore) && (
@@ -724,7 +771,7 @@ export function Results({
       {cards[i] && <p className="rv-card">{cards[i]}</p>}
       <Seats roster={rosters[a]} ranked={ranked} show={open} still={!play} note={eloNote} />
       {isRecord && <RecordStanding info={recordResult} signedIn={signedIn} onSignIn={onSignIn} />}
-      {beaten && penaltyPts === 0 && (
+      {beaten && (
         <p className="rv-standing">
           {signed(netScore - (before ?? 0))} over your best
         </p>
@@ -774,7 +821,7 @@ export function Results({
               <span>TIE</span>
             </h2>
           )}
-          {final ? <Sheet groups={groups} columns={columns} /> : !single && <h2 className="rv-none">No final score</h2>}
+          {final ? <Sheet groups={groups} columns={columns} onCall={onCall} /> : !single && <h2 className="rv-none">No final score</h2>}
           {narrow && notes}
           {/* AFTER the notes in the tab order, and its box is held from the first frame */}
           {adRoom && <div className="rv-ad">{live && <ResultsAd />}</div>}

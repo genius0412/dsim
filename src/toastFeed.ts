@@ -41,6 +41,31 @@ const SHORT: Record<string, string> = {
   'G408 over-possession (continuing)': 'G408 over-possession',
 };
 
+/** a rule as the player reads it: the toast's words, and the results screen's */
+const actOf = (rule: string): string => SHORT[rule] ?? rule;
+
+/** one side's fouls under one rule */
+export interface FoulTally {
+  offender: Alliance;
+  act: string;
+  count: number;
+  points: number;
+  /** when the first of them was called */
+  tick: number;
+}
+
+/** A MATCH'S FOULS, a line per side and rule, in the order they were first called */
+export function foulTally(calls: readonly { tick: number; line: PenaltyLine }[]): FoulTally[] {
+  const out = new Map<string, FoulTally>();
+  for (const { tick, line } of calls) {
+    if (line.kind !== 'foul') continue;
+    const key = `${line.offender} ${ruleCode(line.rule)}`;
+    const t = out.get(key) ?? { offender: line.offender, act: actOf(line.rule), count: 0, points: 0, tick };
+    out.set(key, { ...t, count: t.count + 1, points: t.points + line.points });
+  }
+  return [...out.values()];
+}
+
 /**
  * `viewer` null is a spectator: no "you", both sides named. `self` is the viewer's own robot as a line names it
  * (`cardSubject`): it reads YOU, and a partner reads its name.
@@ -52,7 +77,7 @@ function describe(line: PenaltyLine, viewer: Alliance | null, self: string | und
   const side = [offender, line.who].filter(Boolean).join(' ');
   const by = partner ? line.who! : mine ? 'your' : side;
   const who = partner ? by : mine ? 'YOUR' : [offender.toUpperCase(), line.who].filter(Boolean).join(' ');
-  const rule = SHORT[line.rule] ?? line.rule;
+  const rule = actOf(line.rule);
   const act = rule.toUpperCase();
   const times = count > 1 ? ` ×${count}` : '';
   if (line.kind === 'card') {

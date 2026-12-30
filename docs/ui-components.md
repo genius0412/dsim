@@ -331,9 +331,9 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-panel` | src/ui/competitions.css:31 | 548 |
+| `.ds-panel` | src/ui/competitions.css:31 | 549 |
 | `.ds-panel-acts` | src/ui/shell.css:3032 | 1 |
-| `.ds-panel-body` | src/ui/phone-lobby.css:793 | 133 |
+| `.ds-panel-body` | src/ui/phone-lobby.css:793 | 134 |
 | `.ds-panel-foot` | src/ui/shell.css:2836 | 3 |
 | `.ds-panel-h` | src/ui/phone-records.css:148 | 116 |
 | `.ds-panel-open` | src/ui/shell.css:3019 | 2 |
@@ -673,8 +673,8 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-head` | src/ui/phone-lobby.css:478 | 19 |
-| `.ds-head-spacer` | src/ui/importer.css:783 | 15 |
+| `.ds-head` | src/ui/phone-lobby.css:478 | 20 |
+| `.ds-head-spacer` | src/ui/importer.css:783 | 16 |
 
 ## `ds-hint` — 2
 
@@ -846,7 +846,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-btn` | src/ui/importer.css:468 | 539 |
+| `.ds-btn` | src/ui/importer.css:468 | 540 |
 
 ## `ds-checkline` — 1
 
@@ -918,13 +918,13 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-dt` | src/ui/shell.css:3332 | 3 |
+| `.ds-dt` | src/ui/shell.css:3332 | 2 |
 
 ## `ds-empty` — 1
 
 | class | declared | used |
 |---|---|---|
-| `.ds-empty` | src/ui/phone-records.css:410 | 66 |
+| `.ds-empty` | src/ui/phone-records.css:410 | 67 |
 
 ## `ds-facts` — 1
 
@@ -978,7 +978,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-linkbtn` | src/ui/results.css:332 | 6 |
+| `.ds-linkbtn` | src/ui/results.css:334 | 6 |
 
 ## `ds-loading` — 1
 
@@ -1008,7 +1008,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-muted` | src/ui/shell.css:8217 | 93 |
+| `.ds-muted` | src/ui/shell.css:8217 | 92 |
 
 ## `ds-note` — 1
 

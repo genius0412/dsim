@@ -147,7 +147,7 @@ import { CLIENT_CAPS, encodeMsg } from '../net/protocol';
 import { loadActiveGame, saveActiveGame, clearActiveGame, type ActiveGameRef } from '../net/activeGame';
 import { loadStagedMatch } from '../net/stagedMatch';
 import type { ResumedRoom } from './roomReturn';
-import { recordScore, type Replay, type ReplayResult } from '../sim/replay';
+import { type Replay, type ReplayResult } from '../sim/replay';
 import type { PaceCurve } from './pace/curve';
 import {
   savePracticeRun,
@@ -704,6 +704,8 @@ export function App() {
   // their own driver station instead of whichever alliance is first on the roster
   // (the camera flips a full 180° between alliances — see `replayViewpoint`).
   const [replayRobot, setReplayRobot] = useState<number | null>(null);
+  /** where that replay opens: the call pressed on the results screen, else its start */
+  const [replayTick, setReplayTick] = useState(0);
   /**
    * The MATCH a replay opened from a moderation surface belongs to, so the viewer can offer
    * the score editor beside it.
@@ -1777,15 +1779,11 @@ export function App() {
    * would make the offline mode depend on being online. The local copy is what the player
    * watches; the upload is what follows them to another device.
    *
-   * The score stored is the NET one — earned minus the fouls this robot itself committed —
-   * because that is what a solo run means everywhere else in the app (`recordScore`), and a
-   * practice figure that flattered you relative to a record run would be worse than useless
-   * for the one thing practice is for.
+   * The score stored is the one its results screen leads with (`practiceScore`): with nobody
+   * opposing, the NET one, earned minus the fouls this robot itself committed.
    */
   const keepPracticeRun = (replay: Replay, result: ReplayResult, pace?: PaceCurve): void => {
-    const alliance = replay.setups[0]?.alliance ?? 'blue';
-    const score = recordScore(result, alliance);
-    const kept = savePracticeRun(replay, { ...result, score: { ...result.score, [alliance]: score } });
+    const kept = savePracticeRun(replay, result);
     // the run's pace curve, made while it was played, under the key the pace looks it up by: a
     // new best is raced from the very next match instead of after a re-simulation. A dynamic
     // import because the store reaches the replay simulator (`replayFidelity`), which is not in
@@ -2593,8 +2591,9 @@ export function App() {
         onRestartRun={sessionKind === 'record' && !sessionCoop ? restartRun : undefined}
         recordMode={session && sessionKind === 'record' ? (sessionCoop ? 'duo' : 'solo') : undefined}
         userId={accountUserId}
-        onWatchReplay={(r) => {
+        onWatchReplay={(r, tick) => {
           setReplayObj(r);
+          setReplayTick(tick ?? 0);
           // capture the seat NOW: `session` is torn down on the way out of the game
           setReplayRobot(session?.localRobotId ?? null);
           navigate('replay');
@@ -2669,6 +2668,7 @@ export function App() {
         replayId={route.replayId ?? undefined}
         preloadReplay={replayObj ?? undefined}
         viewerRobotId={replayObj ? replayRobot : null}
+        startTick={replayObj ? replayTick : 0}
         volume={settings.audio.volume}
         adminMatchId={isAdmin ? replayMatch : null}
         onClose={() => navigate(replayObj || phonePages ? 'home' : 'records')}
@@ -3281,6 +3281,7 @@ export function App() {
             // a local practice log has no server id — hand the container straight to the
             // viewer, the same path the just-played run takes off the results screen
             setReplayObj(r);
+            setReplayTick(0);
             setReplayRobot(r.setups[0]?.id ?? null);
             navigate('replay');
           }}
