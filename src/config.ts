@@ -791,6 +791,19 @@ export const POSSESSION_SHOVED_STICK = 0.25;
 /** ...unless its own driver is pushing at the extra with this much */
 export const POSSESSION_OWN_STICK = 0.5;
 /**
+ * WHEN A ROBOT WAS SHOVED OVER THE AUTO LINE OR ONTO A GATE (`putThere`, `SIM_PATCH` 30; a shove is the one above).
+ * None of these is in a manual.
+ */
+/** a robot being shoved is still going there itself with more stick than this. Not being shoved, any stick is */
+export const SHOVED_OWN_STICK = 0.1;
+/** a robot that let go of the stick this recently (s), and has not stopped (in/s), is rolling there on its own drive */
+export const SHOVED_COAST_S = 0.5;
+export const SHOVED_STILL = 3;
+/** how far from the line or the gate a robot's centre may be and still be watched (in) */
+export const SHOVED_NEAR = 36;
+/** a robot shoved over the line may drive into an opponent on its way home: one within 45 degrees of straight back */
+export const SHOVED_HOME_COS = 0.7;
+/**
  * How often a CONTINUING over-possession is billed again.
  *
  * *** THIS IS A HOUSE RULE. G408 HAS NO CONTINUING CLAUSE. ***

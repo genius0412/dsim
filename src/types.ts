@@ -1063,6 +1063,10 @@ export interface PenaltyState {
    * much of `POSSESSION_CREEP_DIST` each one in its intake has come with it (`c`, 1 is all of it).
    * Absent unless a robot is over, or has more at its intake than it may take. */
   over?: Record<number, { t: number; n: number; c?: Record<number, number> }>;
+  /** WHO LAST MOVED A ROBOT TOWARD THE AUTO LINE OR THE OPPONENT'S GATE (`putThere`, `SIM_PATCH` 30), by rule and
+   * robot: -1 is an opponent's shove, anything else the `world.time` the robot last drove there itself. Only kept for
+   * a robot near one of them. */
+  put?: Record<string, number>;
   /** how many clause-B stretches have run longer than MOMENTARY this match */
   controlInstances: Record<number, number>;
   carded: Record<number, CardColor>;

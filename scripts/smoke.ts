@@ -753,10 +753,10 @@ const GOLDEN: Record<number, Record<string, string[]>> = {
   7: {
     // `SIM_PATCH` 30 (2026-12-30), all three: G408 gives a driver time to let one go, an artifact the robot has left stops
     // counting, and a pin starts over in TELEOP. Only penalty state and the points it gives move. Stamped 29, each scene
-    // still lands on the row it had.
+    // still lands on the row it had. The 2v2 also keeps who shoved whom at the line and the gates (`putThere`).
     'decode solo': ['2d126b8eff58a52e', '69880a216f5edbfc', '43fec73b03b36692', 'be59a3d52ce6c79c', 'c70c1ba6c1062f1f', '523dd1a09e25d9a6'],
     'decode solo @ patch 29': ['2d126b8eff58a52e', '69880a216f5edbfc', '43fec73b03b36692', 'be59a3d52ce6c79c', 'a366239b68377195', '523dd1a09e25d9a6'],
-    'decode 2v2': ['d3022bac45c08d85', '27a27dbacf93a19e', '30957503e8bb1ace', '0a9156d4ac7e7195', '16dd166f13dfa0f4', 'd62a16eb2bafa8b8'],
+    'decode 2v2': ['4dd22a434e8d7a43', 'f051428adffd5fbf', '16b7ae90179c6d71', '25002fd12a74fb83', '5e1d600544c6ff02', 'c2e9af684822e4ea'],
     'decode 2v2 @ patch 29': ['d3022bac45c08d85', '27a27dbacf93a19e', '30957503e8bb1ace', '0a9156d4ac7e7195', 'f239c0530136017d', 'deab4f9a69fa97a2'],
     'decode endgame': ['de0863e8fe2c5598', 'f48283325370278f', '99ba8335a8135ad4', '402e405d559507cd'],
     'decode endgame @ patch 29': ['3b9d810c02bd3914', '1c20b9abda179361', '36656dec80993361', '0e6f99892e5fa0bb'],
@@ -12840,6 +12840,136 @@ const acquireTicks = (speed: number): number => Math.round(acquireSecs(speed) / 
   check('BREAK: ...its episode key is kept, which the ranking-point facts read', Object.keys(now.penalties.episodes).some((k) => k.startsWith('G417:red:')), JSON.stringify(now.penalties.episodes));
   check('BREAK: ...and a pin still being counted at the buzzer starts over', now.penalties.pins['0-1'] === undefined, JSON.stringify(now.penalties.pins));
   check('BREAK replay: a world stamped SIM_PATCH 29 bills the gate twice and carries the pin across', old.match.fouls.blue.major === 2 && old.penalties.pins['0-1'] !== undefined, `${old.match.fouls.blue.major} ${JSON.stringify(old.penalties.pins)}`);
+}
+
+// ---- SHOVED THERE (`putThere`), and a gate its owner is draining (`SIM_PATCH` 30) ----
+{
+  /** blue 0 and red 1 (red's gate and home are at +x), then partners 2 and 3 out of the way; nine on red's ramp */
+  const scene = (phase: 'auto' | 'teleop', blue: [number, number], red: [number, number], patch?: number): World => {
+    const w = createWorld('match', 7, [0, 1, 2, 3].map((id) => setup(id, id % 2 ? 'red' : 'blue', {}, id >> 1)));
+    if (patch !== undefined) stampReplayRules(w, [], patch);
+    w.match.phase = phase;
+    w.match.phaseTimeLeft = phase === 'auto' ? 28 : 110;
+    w.balls = [];
+    for (const a of ['red', 'blue'] as const) w.humanPlayers[a].box = [];
+    const at = [blue, red, [-50, -55], [50, -55]];
+    for (const r of w.robots) {
+      r.pos = { x: at[r.id][0], y: at[r.id][1] };
+      r.heading = 0;
+      r.vel = { x: 0, y: 0 };
+      r.fieldCentric = r.autoIntake = r.autoFire = false;
+      r.hopper = [];
+    }
+    for (let i = 0; phase === 'teleop' && i < 9; i++) {
+      const s = GATE_STOP_S + i * RAIL_PITCH;
+      w.balls.push({ id: 500 + i, color: 'purple', state: { kind: 'rail', goal: 'red', s, v: 0, overflow: false }, pos: railPos('red', s), vel: { x: 0, y: 0 }, z: RAMP_SURFACE_Z, vz: 0 });
+    }
+    return w;
+  };
+  /** `s` seconds with these sticks, in the FIELD frame, by robot */
+  const drive = (w: World, s: number, sticks: Record<number, [number, number]>): void => {
+    for (let t = 0; t < s - 1e-9; t += SIM_DT) {
+      step(w, SIM_DT, new Map(w.robots.map((r) => {
+        const v = rot({ x: sticks[r.id]?.[0] ?? 0, y: sticks[r.id]?.[1] ?? 0 }, -r.heading);
+        return [r.id, cmd({ driveY: v.x, driveX: -v.y, leftDrive: v.x, rightDrive: v.x })];
+      })));
+    }
+  };
+  /** the points each alliance has PAID */
+  const paid = (w: World): { blue: number; red: number } => ({ blue: w.match.scores.red.foulPoints, red: w.match.scores.blue.foulPoints });
+  const g417 = (w: World): boolean => Object.keys(w.penalties.episodes).some((k) => k.startsWith('G417:red:'));
+
+  const brush = (patch?: number): World => {
+    const w = scene('teleop', [54, -12], [54, 8], patch);
+    drive(w, 0.25, { 1: [1, 0] });
+    drive(w, 0.4, { 0: [0.6, 0.5], 1: [1, 0] });
+    drive(w, 5, { 0: [-1, -1], 1: [1, 0] });
+    return w;
+  };
+  check('G418: brushing a gate its owner is holding open costs the touch, not the drain', paid(brush()).blue === 15, `${paid(brush()).blue}`);
+  check('G418 replay: ...where a world stamped SIM_PATCH 29 bills the whole ramp', paid(brush(29)).blue > 100, `${paid(brush(29)).blue}`);
+  {
+    const w = scene('teleop', [54, -14], [54, 8]);
+    drive(w, 0.1, { 1: [1, 0] });
+    const open = w.goals.red.gatePos > 0;
+    w.robots[1].pos = { x: 20, y: 40 };
+    w.robots[0].pos = { x: 54, y: 0.5 };
+    drive(w, 4, { 0: [1, 0] });
+    check('G418: ...and an owner that taps its gate and leaves gives nobody a free drain: the opponent holding it open pays', open && paid(w).blue >= 100, `${paid(w).blue}`);
+  }
+
+  for (const [how, own] of [['idle', 0], ['driving away', -1]] as const) {
+    const w = scene('teleop', [50, 0.5], [26, 0.5]);
+    w.robots[1].spec = { ...w.robots[1].spec, massLb: 42, drivetrain: 'tank', driveRpm: 300 };
+    w.robots[0].heading = Math.PI / 2;
+    w.robots[1].vel.x = 50;
+    drive(w, 2, { 0: [own, 0], 1: [1, 0] });
+    check(`G417: a robot ${how} that is shoved onto the opponent's gate pays G424 alone, and awards no ranking point`, paid(w).blue === 5 && !g417(w), `${paid(w).blue} ${JSON.stringify(w.penalties.episodes)}`);
+  }
+  {
+    const w = scene('teleop', [50, 0.5], [28, 0.5]);
+    w.robots[0].heading = Math.PI / 2;
+    drive(w, 1.5, { 1: [1, 0] });
+    const free = paid(w).blue;
+    drive(w, 6, { 0: [0.09, 0], 1: [-1, 0] });
+    check('G417: ...once it is let go, a stick resting toward the gate is its own act: the touch and the drain', free === 5 && paid(w).blue > 100, `${free} then ${paid(w).blue}`);
+  }
+  {
+    const w = scene('teleop', [50, 0.5], [28, 0.5]);
+    w.robots[0].heading = Math.PI / 2;
+    drive(w, 1.5, { 1: [1, 0] });
+    drive(w, 0.8, { 1: [-1, 1] });
+    w.robots[2].pos = { x: 20, y: w.robots[0].pos.y };
+    drive(w, 2, { 2: [1, 0] });
+    check('G417: ...and so is being pushed at it by its own partner', g417(w) && paid(w).blue >= 20, `${paid(w).blue}`);
+  }
+  {
+    const w = scene('teleop', [46, 0.5], [26, 0.5]);
+    for (const r of [0, 1]) w.robots[r].vel.x = 50;
+    drive(w, 0.05, { 0: [1, 0], 1: [1, 0] });
+    drive(w, 2, { 1: [1, 0] });
+    check('G417: a robot that drives at the gate and lets go just short of it pays, opponent behind it or not', g417(w) && paid(w).blue >= 20, `${paid(w).blue}`);
+  }
+
+  const over = (patch?: number): World => {
+    const w = scene('auto', [22, 20], [2, 20], patch);
+    drive(w, 1, { 0: [-1, 0] });
+    return w;
+  };
+  {
+    const w = over();
+    const x = w.robots[1].pos.x;
+    drive(w, 0.5, {}); // lets go of it
+    drive(w, 1.5, { 0: [1, 0] });
+    drive(w, 1.5, { 0: [-1, 0] }); // and rams it again
+    check('G402: a robot shoved over the AUTO line pays nothing, though its attacker lets go, backs off and rams it again', x < -9 && paid(w).red === 0 && paid(w).blue === 15, `x ${x.toFixed(0)}, red ${paid(w).red}, blue ${paid(w).blue}`);
+    check('G402 replay: ...where a world stamped SIM_PATCH 29 bills it', paid(over(29)).red === 15, `${paid(over(29)).red}`);
+    w.match.phaseTimeLeft = SIM_DT;
+    drive(w, 0.2, {});
+    check('G402: ...and what was kept about the line goes when AUTO ends', w.match.phase === 'transition' && !Object.keys(w.penalties.put ?? {}).some((k) => k.startsWith('G402')), JSON.stringify(w.penalties.put));
+  }
+  for (const [how, lean, letGo] of [['leaning a little toward home', 0.12, false], ['letting go of the stick just before the hit', 0.12, true]] as const) {
+    const w = over();
+    const r = w.robots[1];
+    w.robots[2].pos = { x: r.pos.x + 4, y: -22 };
+    const free = paid(w).red;
+    for (let t = 0; t < 2; t += SIM_DT) drive(w, SIM_DT, { 0: [1, 0], 1: letGo && r.pos.y - w.robots[2].pos.y < 22 ? [0, 0] : [lean, -1] });
+    check(`G402: a robot shoved over that then rams a second opponent pays for it, ${how}`, free === 0 && paid(w).red === 15, `${free} then ${paid(w).red}`);
+  }
+  {
+    const w = scene('auto', [42, 20], [20, 20]);
+    drive(w, 0.3, { 0: [-1, 0] });
+    const tapped = w.robots[1].pos.x;
+    drive(w, 0.8, { 0: [1, 0] });
+    w.robots[0].pos = { x: -24, y: 20 };
+    drive(w, 14, { 1: [-0.09, 0] });
+    check('G402: a robot tapped on its own side that then creeps over the line pays', tapped < 19.5 && paid(w).red === 15, `tapped to ${tapped.toFixed(1)}, paid ${paid(w).red}`);
+  }
+  {
+    const w = scene('auto', [-24, 20], [30, 20]);
+    drive(w, 2, { 1: [-1, 0] });
+    check('G402: a robot that drives over and rams pays', paid(w).red === 15 && paid(w).blue === 0, `${paid(w).red}`);
+  }
 }
 
 // ---- G424 GATE ZONE off limits (MINOR): robot-robot contact at the gate -----
@@ -38847,7 +38977,7 @@ function impPlayCheck(g: GameId): void {
 const L2_MECH_PINS: Record<string, string> = {
   // `decode` and `biobuzz` re-recorded 2026-12-30 for `SIM_PATCH` 30 (when an over-possession is one): the physics is
   // unchanged. `biobuzz`'s worldHash halves show it; `decode`'s moved too, because they include the score. The patch-29 runs must still be `L2_MECH_PINS_PATCH29`.
-  decode: 'held=3611 2430428444:3464440516 4058774007:1473459109 2817596130:3896282361',
+  decode: 'held=3611 2430428444:2381959920 4058774007:3547418863 2817596130:3053769190',
   chain: 'held=2913 280568408:432347152 3067491810:3978456955 2730570165:2501872899',
   // both re-recorded 2026-12-28 for `SIM_PATCH` 23, no gate: 2D starts folded, and the 3D scene's ramp tap in its first
   // four ticks is kept (with that tap taken out, the 3D run is bit-identical to the code before)
@@ -43355,7 +43485,7 @@ const IMP_REVIEW_HULLS: Record<string, ImportedRobot> = {
 const FX_PINS: Record<'teleop' | 'teleop @ patch 29' | 'auto' | 'auto @ patch 29', string> = {
   teleop: 'fired=10 1000575407:2432879158 973562454:1216983768 381087064:981874031',
   'teleop @ patch 29': 'fired=10 1820613857:1576364050 1451436679:823477921 1378729317:1398275420',
-  auto: 'fired=8 3464808430:3394851999 651313304:3426095603 2252794951:4061176389',
+  auto: 'fired=8 3464808430:1755892071 651313304:2398210139 2252794951:2983025264',
   'auto @ patch 29': 'fired=8 431843382:2910236645 1945519580:504647061 861924408:79712380',
 };
 function fxPinCmd(w: World, i: number, tick: number): RobotCommand {

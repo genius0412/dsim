@@ -415,6 +415,9 @@ total. An older note here claimed the manual said 10/30; that was a PREVIOUS sea
   contact with the gate ARM (`robotIntersectsRect(r, gateArmRect(a))`), **even if it never
   opens**. Deliberately DIFFERENT from `updateGates`' physical `pushingGate` (which also needs
   an active shove). Touching your OWN gate is legal.
+  **Shoved onto it by an opponent** (`putThere`, `SIM_PATCH` 30) it pays **G424 alone**: no G417, no G418 and no
+  episode key. ⚠️ The recommended answer, awaiting the owner's OK: it changes "merely touching is a foul". One line in
+  `updateGateFouls` takes it out.
   ⚠️ **The episode key is also G417.A's PATTERN RP award.** `decodeRankFacts`
   (`src/games/decode/rankFacts.ts`, a competition's measures) reports `patternAward` for the
   gate owner from any `penalties.episodes` key `G417:<owner>:<robot>`. Nothing prunes that map
@@ -427,7 +430,9 @@ total. An older note here claimed the manual said 10/30; that was a PREVIOUS sea
   the pass fraction costs **G417 alone** (billing the standing column on contact was a bug,
   fixed Aug 2026). `penalties.gateCulprit` is pinned to an opponent who actually `pushingGate`s
   the arm, not to one merely brushing it, so an owner draining their own ramp is never billed to
-  a leaning opponent. Both are reset whenever the phase isn't auto/teleop, so a drain across the
+  a leaning opponent. From `SIM_PATCH` 30 that holds for one that pushes too: the culprit is cleared on every tick the
+  owner's own STICK is pushing its arm (135 points for one brush before). Its stick and not its speed, or an opponent
+  could shove the owner into its gate; and only for as long as it pushes, so a tap is not a free drain. Both are reset whenever the phase isn't auto/teleop, so a drain across the
   frozen transition is nobody's foul. Matches manual Example 3.
 - **Protected zones use one uniform model** — each zone is OWNED by an alliance and a
   cross-alliance CONTACT while either robot is in it fouls the NON-owner ("regardless of who
@@ -440,6 +445,15 @@ total. An older note here claimed the manual said 10/30; that was a PREVIOUS sea
 - **G402 auto interference** (MAJOR): an alliance BELONGS on its **goalSide** (blue −x, red +x
   — NOT driverSide, which was inverted and fouled the alliance sitting on its own side); fires
   when fully on the opponent's side + contact during AUTO, on the CROSSER.
+  - **A robot an opponent shoved over does not pay** (`putThere`, `SIM_PATCH` 30, BIOBUZZ's G402 too). It asks who last
+    moved the robot that way. `penalties.put[rule:robot]` is -1 after an opponent's shove (`shoves`, the test
+    `overGrace` uses), else when the robot last drove there itself, and is kept only within `SHOVED_NEAR` of the line or
+    the gate. The excuse outlives the shove, so letting go of a victim does not make it pay.
+  - **It ends** with more than `SHOVED_OWN_STICK` toward the place, with ANY stick toward it once nobody is shoving, or
+    with a push from the robot's own partner. At first a 0.09 stick after a shove opened a gate for nothing.
+  - **It is not a licence to ram** (`ramsAcross`): only an opponent within 45 degrees of straight home is excused, whether
+    the robot drives at the other one or coasts into it. Judging that by the robot's stick let a slight homeward lean through.
+  - **Known limit:** a robot driving up to the line that is shoved while still rolling (`SHOVED_COAST_S`) pays.
 - **G408 over-possession** (MINOR **per ARTIFACT over the limit**, topped up as a pile GROWS
   inside one held violation, + a **YELLOW CARD** when excessive). DECODE defines exactly ONE
   term here — **CONTROL** — and the engine is written against it. It used to be written against
