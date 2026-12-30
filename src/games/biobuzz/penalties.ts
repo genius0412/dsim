@@ -5,7 +5,7 @@ import { closestPointOnRobot, driveIntent, robotCorners, robotExtents, robotHull
 import { polyFeature, polyGap, polySatGap } from '../../sim/imported';
 import { foulEventText, warningEventText } from '../../sim/penaltyLog';
 import { awardCard } from '../../sim/scoring';
-import { type ControlGeometry, controlKeyLive, controlledArtifacts, isPinning } from '../../sim/penalties';
+import { type ControlGeometry, controlKeyLive, controlledArtifacts, holdEpisodes, isPinning, type OverRule, overGrace } from '../../sim/penalties';
 import { bbPinSolid } from './colliders';
 import {
   BB_FLOWER_UNLOCK_S,
@@ -18,8 +18,10 @@ import {
 } from './config';
 import { bbInGarden, bbKindOf } from './score';
 import { bbImportSolids } from './importMech';
+import { BB_STAGE_DOWN } from './intakeStage';
 import { bbIntakeAccepts } from './mechs';
 import { bbSorterTakes } from './nectarReject';
+import { bbMouths } from './robot';
 import { biobuzzPhysics } from './state';
 
 /**
@@ -350,6 +352,19 @@ export const BB_CONTROL_REARM_S = 1; // APPROX, s
  * manual prints.
  */
 export const BB_G407_REPEAT_N = 3;
+
+/**
+ * AN UNBROKEN G407 HOLD IS A NEW INSTANCE AFTER THIS LONG, AND AGAIN EVERY TIME (s, `SIM_PATCH` 30). Baron's ruling,
+ * 2026-12-30: one instance draws one MAJOR at most, so without this the first was the price of keeping five all match.
+ */
+export const BB_CONTROL_AGAIN_S = 10;
+
+/** G407 as `overGrace` reads it: four, the mouths that are not lifted or folded, and this field's solids */
+const BB_OVER: OverRule = {
+  limit: BB_CONTROL_LIMIT,
+  mouths: (r) => bbMouths(r.spec).filter((_, i) => (r.bbStage?.[2 * i] ?? BB_STAGE_DOWN) === BB_STAGE_DOWN),
+  solid: bbPinSolid,
+};
 
 /**
  * HOW FAST AN ELEMENT MAY SLIP AGAINST A FRAME AND STILL BE RIDING IT (in/s), for `bbAboard`.
@@ -841,26 +856,39 @@ export function updateBiobuzzPenalties(
     // No fouls outside the PLAYED periods (pre / transition / post), and the memory
     // is CLEARED rather than kept: a condition that was true at the buzzer must not count as
     // "already fired" when play resumes, or the first real instance of it goes unbilled.
-    bb.foulEdge = {};
+    //
+    // ⚠️ NOT ACROSS THE AUTO-TO-TELEOP BREAK (`SIM_PATCH` 30): robots are frozen for it, so what was already
+    // billed at the buzzer is the same instance when play resumes. Forgetting it billed a NECTAR in a FLOWER, a
+    // pile and a held opponent NECTAR all over again on the first tick of TELEOP.
+    const v30 = simPatchAtLeast(world, 30);
+    if (v30 && phase === 'transition') {
+      holdEpisodes(world);
+      // a held opponent NECTAR keeps its WARNING, and its `BB_MOMENTARY_S` to eject runs from TELEOP
+      for (const i of Object.values(bb.g408i ?? {})) if (world.time - i.last <= BB_CONTROL_REARM_S) i.at = i.last = world.time;
+    } else {
+      bb.foulEdge = {};
+      // ...and the RE-ARM CLOCKS (G402, G407) with it, for the same reason
+      world.penalties.episodes = {};
+      delete bb.g408i;
+    }
+    if (v30) {
+      // what was still being counted is forgotten: G407's two streaks, its grace and the herd test's clocks
+      const pen = world.penalties;
+      pen.controlHeld = {};
+      pen.possession = {};
+      pen.ballHold = {};
+      pen.ballAnchor = {};
+      pen.ballCarry = {};
+      delete pen.over;
+    }
     /**
-     * ...and G402's RE-ARM CLOCKS with it. `pen.episodes` has one user on a BIOBUZZ world (the
-     * G402 window below), so the whole map goes: a crossing that was live at the AUTO buzzer
-     * must not still be counted as "the same instance" if AUTO ever resumes.
-     */
-    world.penalties.episodes = {};
-    /**
-     * ...and the PIN CLOCKS go with it, which is a DELIBERATE DIVERGENCE from DECODE: its
-     * `updatePenalties` returns from this same guard without touching `pen.pins`, so a pin
-     * live at the AUTO buzzer resumes at the TELEOP one with 2.9 s already on it and bills a
-     * MAJOR on the first tick of TELEOP for a hold that happened across the freeze. Robots are
-     * DISABLED through the transition — nothing that happens in it is anybody's foul — and
-     * this file's own rule is that the memory is forgotten outside the played periods. The
-     * same reasoning DECODE applies to G408's clocks four lines further down, applied here.
+     * ...and the PIN CLOCKS go with it (DECODE's too, from `SIM_PATCH` 30), or a pin live at the
+     * AUTO buzzer resumes at the TELEOP one with 2.9 s already on it and bills a MAJOR on the
+     * first tick of TELEOP for a hold that happened across the freeze. Robots are DISABLED
+     * through the transition: nothing that happens in it is anybody's foul.
      */
     world.penalties.pins = {};
-    // ...and the G408 instances and the ride-along clocks, for the same reason (`SIM_PATCH` 13;
-    // both are absent on every older world, so this is a no-op there).
-    delete bb.g408i;
+    // ...and the push and ride-along clocks, for the same reason (absent on older worlds)
     delete bb.g408p;
     delete bb.aboard;
     return;
@@ -918,6 +946,13 @@ export function updateBiobuzzPenalties(
    * G204 excuse, the 1-s re-arm, G407's YELLOW CARD and its escalation on the third instance.
    */
   const v13 = simPatchAtLeast(world, 13);
+  /** `SIM_PATCH` 30: G407 gives a driver time to let one go, and one instance is one clock and one bill */
+  const v30 = simPatchAtLeast(world, 30);
+  /** is this robot's G407 instance still running? */
+  const g407open = (r: RobotState): boolean => {
+    const last = world.penalties.episodes[`g407-${r.id}`];
+    return last !== undefined && world.time - last <= BB_CONTROL_REARM_S;
+  };
 
   // ── CONTROL, ONCE PER ROBOT — what G408 and G407 both read ────────────────
   /**
@@ -951,6 +986,10 @@ export function updateBiobuzzPenalties(
       if (ids?.has(id)) continue;
       ids?.add(id);
       controlled++;
+    }
+    if (v30 && ids && !r.passive) {
+      const open = r.hopper.length > BB_CONTROL_LIMIT || g407open(r);
+      controlled = overGrace(world, r, dt, commands.get(r.id), ids, open, BB_OVER, geom, aboard?.get(r.id));
     }
     counts.set(r.id, controlled);
     if (ids) loose.set(r.id, ids);
@@ -1054,8 +1093,8 @@ export function updateBiobuzzPenalties(
    * `controlHeld` (DECODE's own clause-B 5+/MOMENTARY clock) for the 5+ streak, and
    * `possession` (DECODE's G408 leaky clock) repurposed for the 6+ streak. Same argument as the
    * pin clocks: a second copy on the state bag would be a `state.ts` edit to store what the
-   * world already stores. None of the three is cleared at a phase boundary — a clock is live
-   * state and a tally is history, and the HUD chip counts the match.
+   * world already stores. The tally is history and lasts the match; the two clocks are live state, and
+   * from `SIM_PATCH` 30 they start over at the AUTO-to-TELEOP break.
    *
    * ── EVERY STRATEGIC INSTANCE BILLS (owner ruling 2026-09-22) ─────────────
    * The MAJOR used to sit behind a per-robot LATCH, `bb.held[robot].g407billed`, read off "MAJOR
@@ -1068,9 +1107,21 @@ export function updateBiobuzzPenalties(
    * tick a streak CROSSES `BB_MOMENTARY_S`, so a held pile qualifies once and then has to drop
    * below the count and climb back to qualify again. The flag is still SET, as a HUD marker —
    * `hud.ts`'s `controlMajor` chip reads it to show the escalation — but nothing reads it here.
+   *
+   * ── TIME TO LET ONE GO, AND ONE BILL AN INSTANCE (`SIM_PATCH` 30, Baron's ruling 2026-12-30) ──
+   * The count this loop reads is `overGrace`'s, so a loose fifth counts here only once the driver has had
+   * the time to drop it. And a dip did have to be debounced: one tick at four restarted both clocks, so one
+   * hold qualified twice and drew the MAJOR, or never reached MOMENTARY at all. A dip inside the re-arm window
+   * now stops the clocks instead of zeroing them, an instance draws one MAJOR at most (`g407rep`), and an
+   * unbroken one is a new instance every `BB_CONTROL_AGAIN_S`.
    */
   for (const r of world.robots) {
     const controlled = counts.get(r.id) ?? 0;
+    // From `SIM_PATCH` 30 a dip that does not end the instance stops its clocks rather than zeroing them, and one
+    // still going after `BB_CONTROL_AGAIN_S` opens again from zero.
+    const open = v30 && g407open(r);
+    const again = open && controlled > BB_CONTROL_LIMIT && (pen.controlHeld[r.id] ?? 0) >= BB_CONTROL_AGAIN_S;
+    const streak = (over: boolean, prev: number): number => (over ? prev + dt : open ? prev : 0);
 
     // THE 5+ STREAK — rule (B)'s underlying instance count. One continuous stretch of
     // controlling 5+; the INSTANCE is counted the tick the stretch crosses MOMENTARY, exactly
@@ -1078,17 +1129,20 @@ export function updateBiobuzzPenalties(
     // — "reversed quickly" — resets to 0 without ever incrementing the count, which is what
     // keeps it from ever billing.
     const five = controlled >= BB_CONTROL_LIMIT + 1;
-    const prev5 = pen.controlHeld[r.id] ?? 0;
-    const now5 = five ? prev5 + dt : 0;
+    const fresh = again || (v30 && !open); // a new instance starts its clocks from zero
+    const prev5 = fresh ? 0 : pen.controlHeld[r.id] ?? 0;
+    const now5 = streak(five, prev5);
     pen.controlHeld[r.id] = now5;
-    const qualified5 = five && prev5 < BB_MOMENTARY_S && now5 >= BB_MOMENTARY_S;
+    // (`g407long`, `SIM_PATCH` 30: this instance was already a long one, before the break to TELEOP)
+    const qualified5 = five && prev5 < BB_MOMENTARY_S && now5 >= BB_MOMENTARY_S && !bb.held[r.id]?.g407long;
+    if (qualified5 && v30) (bb.held[r.id] ??= {}).g407long = true;
     if (qualified5) pen.possessionBilled[r.id] = (pen.possessionBilled[r.id] ?? 0) + 1;
 
     // THE 6+ STREAK — rule (A). A second, independent clock: 6+ can open and close inside a
     // longer 5+ episode, and rule (A) asks about 6+ ALONE, sustained on its own past MOMENTARY.
     const six = controlled >= BB_CONTROL_LIMIT + 2;
-    const prev6 = pen.possession[r.id] ?? 0;
-    const now6 = six ? prev6 + dt : 0;
+    const prev6 = fresh ? 0 : pen.possession[r.id] ?? 0;
+    const now6 = streak(six, prev6);
     pen.possession[r.id] = now6;
     const qualified6 = six && prev6 < BB_MOMENTARY_S && now6 >= BB_MOMENTARY_S;
 
@@ -1098,6 +1152,7 @@ export function updateBiobuzzPenalties(
     const strategic = !billedAtOpen && (qualified6 || (qualified5 && (pen.possessionBilled[r.id] ?? 0) >= 2));
     if (!r.passive && strategic) {
       bbG407Strategic(world, r, v13, `G407 STRATEGIC CONTROL of ${BB_CONTROL_LIMIT + 1}+ elements`);
+      if (v30) bb.held[r.id].g407rep = true; // that is this instance's one MAJOR
     }
 
     if (r.passive) continue;
@@ -1116,7 +1171,8 @@ export function updateBiobuzzPenalties(
     const ek = `g407-${r.id}`;
     const last = pen.episodes[ek];
     pen.episodes[ek] = world.time;
-    if (last !== undefined && world.time - last <= BB_CONTROL_REARM_S) continue;
+    if (last !== undefined && world.time - last <= BB_CONTROL_REARM_S && !again) continue;
+    if (bb.held[r.id]) delete bb.held[r.id].g407long;
     const n = (pen.controlInstances[r.id] = (pen.controlInstances[r.id] ?? 0) + 1);
     bbAwardFoul(world, r.alliance, 'warning', `G407 CONTROL of ${BB_CONTROL_LIMIT + 1}+ elements`);
     if (n >= BB_G407_REPEAT_N) {

@@ -1,17 +1,19 @@
 import { stampReplayRules } from '../../src/sim/replay';
 import type { Alliance, Artifact, ArtifactColor, RobotCommand, RobotSpec, World } from '../../src/types';
-import { POSSESSION_CONFIRM, SIM_DT } from '../../src/config';
+import { POSSESSION_CONFIRM, POSSESSION_SHOVE_DIST, POSSESSION_SHOVE_S, POSSESSION_TAKE_S, POSSESSION_WALL_S, SIM_DT } from '../../src/config';
 import { createBiobuzzWorld } from '../../src/games/biobuzz/spawn';
 import { biobuzzStep } from '../../src/games/biobuzz/step';
 import { BB_NECTAR_R, BB_POLLEN_R } from '../../src/games/biobuzz/config';
 import { type BbIntakeSpec } from '../../src/games/biobuzz/mechs';
 import { bbMouths } from '../../src/games/biobuzz/robot';
-import { BB_CONTROL_REARM_S, BB_MOMENTARY_S, BB_PLOW_S, BB_PLOW_SPEED, updateBiobuzzPenalties } from '../../src/games/biobuzz/penalties';
+import { BB_CONTROL_AGAIN_S, BB_CONTROL_REARM_S, BB_MOMENTARY_S, BB_PLOW_S, BB_PLOW_SPEED, updateBiobuzzPenalties } from '../../src/games/biobuzz/penalties';
 import { footprintExtents } from '../../src/sim/field';
 import { intakeDown, type Check, cmd, setup } from './harness';
 
 /** the patch that made a brief push of an opponent's NECTAR bulldozing (`bbPlow`) */
 const BB_PLOW_PATCH = 25;
+/** the patch that gave a driver time to let an extra element go (`overGrace`), and that carries fouls over the break */
+const OVER_PATCH = 30;
 
 /**
  * G407 AND G408 AS MANUAL TU07 AND THE Q&A HAVE THEM (`SIM_PATCH` 13, 2026-11-01).
@@ -320,17 +322,18 @@ export function controlChecks(check: Check): void {
      * nothing, and the same push with them off drew the warning.
      */
     const POLLEN_ONLY = mech('turret', { kind: 'sweeper', feed: 'pollen' });
-    const push = (patch: number | undefined, colors: ArtifactColor[]): World => {
+    const push = (patch: number | undefined, colors: ArtifactColor[], s = 1.4): World => {
       const w = field('2d', [{ id: 0, alliance: 'blue', spec: POLLEN_ONLY }], patch);
       pose(w, 0, -40, 40, 0);
       const e = footprintExtents(w.robots[0].spec);
       colors.forEach((c, i) => put(w, '2d', c, -40 + e.front + BB_NECTAR_R + 4, 40 + (i - (colors.length - 1) / 2) * (2 * BB_NECTAR_R + 0.2)));
-      drive(w, { 0: cmd({ intake: true, driveY: 1 }) }, 1.4);
+      drive(w, { 0: cmd({ intake: true, driveY: 1 }) }, s);
       return w;
     };
     const one = push(BB_PLOW_PATCH - 1, ['red']);
     check('G408 replay: a POLLEN-only intake with its rollers RUNNING that herds the opponent’s NECTAR warns', g408n(one) === 1 && warns(one, 'G408') === 1, lines(one, 'G408').join(' | '));
-    const five = push(undefined, ['blue', 'blue', 'blue', 'blue', 'blue']);
+    // (long enough for the time a driver has to let one go, `SIM_PATCH` 30)
+    const five = push(undefined, ['blue', 'blue', 'blue', 'blue', 'blue'], 1.4 + POSSESSION_TAKE_S);
     check('G407: five NECTAR herded into a POLLEN-only intake’s running rollers are five CONTROLLED, not four', warns(five, 'G407') >= 1, lines(five, 'G407').join(' | '));
     const old = push(12, ['blue', 'blue', 'blue', 'blue', 'blue']);
     check('G407 replay: a world stamped SIM_PATCH 12 keeps the old carve-out (one excused at the mouth, no warning)', warns(old, 'G407') === 0, lines(old, 'G407').join(' | '));
@@ -707,4 +710,204 @@ export function controlChecks(check: Check): void {
       check('G407 (2d): an element dropped on a parked robot is not counted (it is not on it)', warns(w, 'G407') === 0, lines(w, 'G407').join(' | '));
     }
   }
+
+  overGraceChecks(check);
+  breakChecks(check);
+}
+
+/** G407 from `SIM_PATCH` 30: a bump is free, taking a fifth with you is not (`overGrace`) */
+function overGraceChecks(check: Check): void {
+  type Side = 'front' | 'rear';
+  /** robot 0 at `x` facing `side` up the field, `hopper` aboard and `n` POLLEN in a row on that face */
+  const scene = (physics: Physics, o: { hopper?: number; n?: number; side?: Side; x?: number; gap?: number; patch?: number } = {}): { w: World; bs: Artifact[]; fwd: number } => {
+    const { hopper = 4, n = 1, side = 'front', x = -58, gap = 1 } = o;
+    const w = field(physics, [{ id: 0, alliance: 'blue' }], o.patch);
+    pose(w, 0, x, 40, side === 'front' ? 0 : 180);
+    w.robots[0].hopper = Array.from({ length: hopper }, () => 'yellow' as const);
+    const e = footprintExtents(w.robots[0].spec);
+    const d = (side === 'front' ? e.front : e.rear) + BB_POLLEN_R + gap;
+    const bs = Array.from({ length: n }, (_, i) => put(w, physics, 'yellow', x + d, 40 + (i - (n - 1) / 2) * 3.2));
+    return { w, bs, fwd: side === 'front' ? 1 : -1 };
+  };
+  const cue = (w: World): number => w.penalties.over?.[0]?.n ?? 0;
+  const said = (w: World): string => `${w.time.toFixed(2)} s ${lines(w, 'G407').join(' | ') || 'nothing'}`;
+  /** drive until `done`, or `max` seconds; how long it took */
+  const until = (w: World, c: RobotCommand, max: number, done: () => boolean): number => {
+    let t = 0;
+    for (; t < max && !done(); t += SIM_DT) drive(w, { 0: c }, SIM_DT);
+    return t;
+  };
+
+  for (const physics of ['2d', '3d'] as const) {
+    {
+      const { w } = scene(physics);
+      until(w, cmd({ driveY: 0.4 }), 3, () => cue(w) === 5);
+      const shown = cue(w) === 5 && warns(w, 'G407') === 0;
+      const t = until(w, cmd({ driveY: 0.4 }), 3, () => warns(w, 'G407') > 0);
+      check(`G407 grace (${physics}): a fifth taken along in the intake is shown at once and called POSSESSION_TAKE_S later`, shown && Math.abs(t - POSSESSION_TAKE_S) < 0.1, `shown=${shown} called after ${t.toFixed(2)} ${said(w)}`);
+    }
+    for (const [how, c] of [['stops', cmd({})], ['backs off', cmd({ driveY: -0.6 })]] as const) {
+      const { w } = scene(physics);
+      until(w, cmd({ driveY: 0.4 }), 3, () => cue(w) === 5);
+      const shown = cue(w) === 5;
+      drive(w, { 0: cmd({ driveY: 0.4 }) }, 1.2);
+      drive(w, { 0: c }, 0.7);
+      const quick = cue(w) < 5;
+      drive(w, { 0: cmd({}) }, 6);
+      check(`G407 grace (${physics}): a driver who ${how} 1.2 s after it is shown is not called, then or later`, shown && quick && warns(w, 'G407') === 0, `shown=${shown} cleared=${quick} ${said(w)}`);
+      check(`G407 grace (${physics}): ...and the state is gone from the world once it has drained`, (drive(w, { 0: cmd({}) }, 8), w.penalties.over === undefined), JSON.stringify(w.penalties.over));
+    }
+    {
+      // six ploughed for 1.2 s and driven away from: the hold used to outlive the contact by seconds
+      const run = (patch?: number): World => {
+        const { w } = scene(physics, { hopper: 0, n: 6, patch });
+        drive(w, { 0: cmd({ driveY: 1 }) }, 1.2);
+        drive(w, { 0: cmd({ driveY: -1 }) }, 0.6);
+        drive(w, { 0: cmd({}) }, 6);
+        return w;
+      };
+      const now = run();
+      const old = run(OVER_PATCH - 1);
+      check(`G407 left behind (${physics}): a pile brushed for 1.2 s and left draws nothing`, warns(now, 'G407') === 0, said(now));
+      check(`G407 replay (${physics}): ...where a world stamped one patch earlier draws the MAJOR with nothing touching it`, majors(old, 'G407') === 1, said(old));
+    }
+    {
+      // slower than the herd test looks for, and stopping and starting
+      const creep = (patch: number | undefined, on: number, off: number, stick: number): World => {
+        const { w } = scene(physics, { n: 3, patch });
+        while (w.robots[0].pos.x < 40 && w.time < 14) {
+          drive(w, { 0: cmd({ driveY: stick }) }, on);
+          drive(w, { 0: cmd({}) }, off);
+        }
+        return w;
+      };
+      const slow = creep(undefined, 0.5, 0, 0.15);
+      // (0.3 s is long enough for the row to roll out of the mouth in 3D)
+      const pulsed = [creep(undefined, 0.45, 0.2, 0.2), creep(undefined, 0.8, 0.3, 0.2)];
+      const old = creep(OVER_PATCH - 1, 0.5, 0, 0.15);
+      check(`G407 creeping (${physics}): three taken up the field at 12 in/s beside a full hopper are called`, warns(slow, 'G407') >= 1, said(slow));
+      check(`G407 creeping (${physics}): ...and so are three taken in short pulses of the stick`, pulsed.every((w) => warns(w, 'G407') >= 1), pulsed.map(said).join(' / '));
+      check(`G407 replay (${physics}): ...which a world stamped one patch earlier never calls`, warns(old, 'G407') === 0, said(old));
+    }
+    {
+      // on the wall: in the intake with the stick in, and each way of not doing that
+      const wall = (side: Side): { w: World; fwd: number } => {
+        const { w, fwd } = scene(physics, { n: 4, side, x: 44 });
+        drive(w, { 0: cmd({ driveY: 0.5 * fwd }) }, 0.6);
+        return { w, fwd };
+      };
+      const held = wall('front');
+      const t = until(held.w, cmd({ driveY: 0.5 }), 5, () => warns(held.w, 'G407') > 0);
+      check(`G407 wall (${physics}): held on it in the intake with the stick in is called about POSSESSION_WALL_S after it gets there`, Math.abs(t + 0.15 - POSSESSION_WALL_S) < 0.35, `${t.toFixed(2)} ${said(held.w)}`);
+      const flat = wall('rear');
+      drive(flat.w, { 0: cmd({ driveY: -0.5 }) }, 8);
+      const off = wall('front');
+      drive(off.w, { 0: cmd({}) }, 8);
+      const back = wall('front');
+      drive(back.w, { 0: cmd({ driveY: -0.5 }) }, 0.8);
+      drive(back.w, { 0: cmd({}) }, 6);
+      check(`G407 wall (${physics}): ...but not on a flat side, with hands off, or backing out`, [flat, off, back].every((x) => warns(x.w, 'G407') === 0), [flat, off, back].map((x) => said(x.w)).join(' / '));
+    }
+    {
+      const { w } = scene(physics, { hopper: 0, n: 6, side: 'rear' });
+      until(w, cmd({ driveY: -0.28 }), 3, () => cue(w) >= 5);
+      const t = until(w, cmd({ driveY: -0.28 }), 4, () => warns(w, 'G407') > 0);
+      check(`G407 flat side (${physics}): a pile pushed on a flat side is called after POSSESSION_SHOVE_S, not sooner`, Math.abs(t - POSSESSION_SHOVE_S) < 0.35, `${t.toFixed(2)} ${said(w)}`);
+    }
+  }
+
+  {
+    // POSSESSION_SHOVE_DIST, by hand: no field is long enough to drive it in one straight line
+    const { w, bs } = scene('2d', { n: 2, side: 'rear', x: -60, gap: 0 });
+    const r = w.robots[0];
+    const v = 80;
+    r.vel = { x: v, y: 0 };
+    let from = 0;
+    for (let i = 0; i < 180 && warns(w, 'G407') === 0; i++) {
+      for (const b of bs) b.vel = { x: v, y: 0 };
+      r.pos.x += v * SIM_DT;
+      for (const b of bs) b.pos.x += v * SIM_DT;
+      updateBiobuzzPenalties(w, SIM_DT, new Map());
+      w.time += SIM_DT;
+      if (!from && cue(w) >= 5) from = r.pos.x;
+    }
+    check('G407 flat side: a fast shove is called on distance', warns(w, 'G407') === 1 && Math.abs(r.pos.x - from - POSSESSION_SHOVE_DIST) < 4, `${(r.pos.x - from).toFixed(0)} in ${said(w)}`);
+  }
+
+  /** the ladder alone: `n` aboard for `s` seconds, step by step */
+  const ladder = (steps: [number, number][], patch?: number): World => {
+    const w = field('2d', [{ id: 0, alliance: 'blue' }], patch);
+    for (const [n, s] of steps) {
+      w.robots[0].hopper = Array.from({ length: n }, () => 'yellow' as const);
+      for (let i = 0; i < Math.max(1, Math.round(s / SIM_DT)); i++) {
+        w.time += SIM_DT;
+        updateBiobuzzPenalties(w, SIM_DT, new Map());
+      }
+    }
+    return w;
+  };
+  const dip: [number, number][] = [[5, BB_MOMENTARY_S + 0.5], [4, SIM_DT], [5, BB_MOMENTARY_S + 0.5]];
+  const dipped = ladder(dip);
+  const dippedOld = ladder(dip, OVER_PATCH - 1);
+  check('G407: one long hold whose count dips for a tick is one offence, a WARNING', warns(dipped, 'G407') === 1 && majors(dipped, 'G407') === 0, said(dipped));
+  check('G407 replay: ...where a world stamped one patch earlier drew the MAJOR for the dip', majors(dippedOld, 'G407') === 1, said(dippedOld));
+  const flick = ladder([[6, 2.9], [5, SIM_DT], [6, 2.9], [5, SIM_DT], [6, 2.9]]);
+  check('G407: six held through a dip every 2.9 s still draws its MAJOR', majors(flick, 'G407') === 1, said(flick));
+  const grown = ladder([[5, 3.5], [4, 3], [5, 3.5], [6, 3.5]]);
+  check('G407: a second long hold that grows to six draws one MAJOR, not two', warns(grown, 'G407') === 2 && majors(grown, 'G407') === 1, said(grown));
+  const all = ladder([[5, 2.5 * BB_CONTROL_AGAIN_S]]);
+  check('G407: an unbroken hold is a new instance every BB_CONTROL_AGAIN_S, so keeping five is not free', warns(all, 'G407') === 3 && majors(all, 'G407') === 2, said(all));
+}
+
+/** THE AUTO-TO-TELEOP BREAK (`SIM_PATCH` 30): what was billed is remembered, what was being counted is not */
+function breakChecks(check: Check): void {
+  /** robot 0 in the last second of AUTO, stepped through the break to `s` seconds of TELEOP with no stick */
+  const across = (set: (w: World) => void, s: number, patch?: number): World => {
+    const w = field('2d', [{ id: 0, alliance: 'blue', spec: MIXED }], patch);
+    pose(w, 0, -40, 40, 0);
+    w.match.phase = 'auto';
+    w.match.phaseTimeLeft = 1;
+    set(w);
+    for (let i = 0; i < 1200 && (w.match.phase as string) !== 'teleop'; i++) drive(w, { 0: cmd({}) }, SIM_DT);
+    drive(w, { 0: cmd({}) }, s);
+    return w;
+  };
+  const inFlower = (w: World): void => {
+    const b = put(w, '2d', 'red', 0, 0);
+    b.state = { kind: 'element', el: 'flower:F1' };
+    w.biobuzz!.flowers[0].stack = [b.id];
+  };
+  const five = (w: World): void => void (w.robots[0].hopper = ['yellow', 'yellow', 'yellow', 'yellow', 'yellow']);
+  const theirs = (w: World): void => {
+    const b = put(w, '2d', 'red', -40, 40);
+    b.state = { kind: 'held', robot: 0, slot: 0 };
+    w.robots[0].hopper = ['red'];
+  };
+  const billed = (rule: string, n: number) => (w: World): boolean => w.match.phase === 'teleop' && lines(w, rule).length === n;
+  const old = OVER_PATCH - 1;
+  for (const [what, rule, set] of [['a NECTAR in a FLOWER', 'G410', inFlower], ['a pile', 'G407', five], ['an opponent NECTAR', 'G408', theirs]] as const) {
+    const now = across(set, 1);
+    const was = across(set, 1, old);
+    check(`BREAK ${rule}: ${what} billed in AUTO is not billed again when TELEOP starts`, billed(rule, 1)(now), lines(now, rule).join(' | '));
+    check(`BREAK ${rule} replay: ...and a world stamped one patch earlier still bills it twice`, lines(was, rule).length >= 2, lines(was, rule).join(' | '));
+  }
+  const longer = across((w) => (five(w), void (w.match.phaseTimeLeft = BB_MOMENTARY_S + 1)), BB_MOMENTARY_S + 1);
+  check('BREAK G407: one long hold on both sides of the break is not two long holds', warns(longer, 'G407') === 1 && majors(longer, 'G407') === 0, lines(longer, 'G407').join(' | '));
+  const kept = across(theirs, BB_MOMENTARY_S - 0.2);
+  check('BREAK G408: the driver has all of BB_MOMENTARY_S of TELEOP to eject it', cards(kept, 'G408') === 0, lines(kept, 'G408').join(' | '));
+  drive(kept, { 0: cmd({}) }, 0.5);
+  check('BREAK G408: ...and the YELLOW CARD after that', cards(kept, 'G408') === 1 && warns(kept, 'G408') === 1, lines(kept, 'G408').join(' | '));
+
+  // a pile herded up to the buzzer: every clock that was running starts over
+  const w = field('2d', [{ id: 0, alliance: 'blue' }]);
+  pose(w, 0, -58, 40, 0);
+  const e = footprintExtents(w.robots[0].spec);
+  for (let i = 0; i < 6; i++) put(w, '2d', 'yellow', -58 + e.front + BB_POLLEN_R + 1, 32 + i * 3.2);
+  w.match.phase = 'auto';
+  w.match.phaseTimeLeft = 3;
+  drive(w, { 0: cmd({ driveY: 0.3 }) }, 2.9);
+  const p = w.penalties;
+  const ran = Object.keys(p.ballHold).length > 0 && p.over !== undefined && (p.controlHeld[0] ?? 0) > 0;
+  drive(w, { 0: cmd({}) }, 0.5);
+  check('BREAK: the herd, grace and G407 clocks still running at the buzzer are cleared', ran && w.match.phase === 'transition' && !Object.keys(p.ballHold).length && !Object.keys(p.ballAnchor).length && p.over === undefined && !p.controlHeld[0] && !p.possession[0], JSON.stringify([ran, w.match.phase, p.ballHold, p.over, p.controlHeld, p.possession]));
 }

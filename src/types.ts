@@ -1043,8 +1043,9 @@ export interface PenaltyState {
    * `"<robotId>:<ballId>"` -> {x,y}. Being in the robot frame is the point — a rigid rotation
    * does not move it, so turning with an artifact held in front of you keeps its station,
    * while one you slide past sweeps the chassis and re-anchors. Re-seeded when an artifact
-   * moves to a new station, deleted with the hold. */
-  ballAnchor: Record<string, Vec2>;
+   * moves to a new station, deleted with the hold. `left` is the `world.time` contact was lost, present
+   * only while an ESTABLISHED hold is out of contact (`POSSESSION_BRIDGE_S`). */
+  ballAnchor: Record<string, Vec2 & { left?: number }>;
   /** ...and how far it has actually been CARRIED, in inches, in the direction the robot has
    * been taking it: `"<robotId>:<ballId>"` -> distance. This is how "the ROBOT is MOVING the
    * SCORING ELEMENT in a preferred direction" is measured, and it has to be a projected
@@ -1055,6 +1056,11 @@ export interface PenaltyState {
    * read through `??=`: `world.penalties` has no `unslimWorld` backfill, so a snapshot from an
    * older server would otherwise arrive without it and the first index would throw. */
   ballCarry?: Record<string, number>;
+  /** A ROBOT THAT MAY STILL LET ONE GO, by id (`overGrace`, `SIM_PATCH` 30): how many it controls now
+   * (`n`), how much of its grace is spent (`t`, 0 to 1, draining; 1 is called) and, by artifact id, how
+   * much of `POSSESSION_CREEP_DIST` each one in its intake has come with it (`c`, 1 is all of it).
+   * Absent unless a robot is over, or has more at its intake than it may take. */
+  over?: Record<number, { t: number; n: number; c?: Record<number, number> }>;
   /** how many clause-B stretches have run longer than MOMENTARY this match */
   controlInstances: Record<number, number>;
   carded: Record<number, CardColor>;

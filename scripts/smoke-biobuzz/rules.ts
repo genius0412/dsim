@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Alliance, Artifact, ArtifactColor, RobotCommand, RobotSpec, World } from '../../src/types';
-import { BALL_REST_SPEED, PIN_WALL_SLOP, SIM_DT, START_TOUCH_TOL } from '../../src/config';
+import { BALL_REST_SPEED, PIN_WALL_SLOP, POSSESSION_TAKE_S, SIM_DT, START_TOUCH_TOL } from '../../src/config';
 import { MATCH_SETTLE_MAX_S, newSettleClock, settleStep } from '../../src/sim/settle';
 import { bbPinSolid } from '../../src/games/biobuzz/colliders';
 import { createBiobuzzWorld } from '../../src/games/biobuzz/spawn';
@@ -1643,7 +1643,7 @@ function g407DrivenChecks(check: Check): void {
       const pile: Artifact[] = [];
       for (let i = 0; i < 5; i++) {
         const b = el('yellow', kind === 'ground' ? { kind: 'ground' } : { kind: 'flight', target: 'blue' },
-          r.pos.x + e.front + BB_POLLEN_R, r.pos.y - 6 + i * 3);
+          r.pos.x + e.front - 0.5, r.pos.y - 6 + i * 3); // under the roller, where a driven pile rides
         b.z = z;
         w.balls.push(b);
         pile.push(b);
@@ -1653,7 +1653,7 @@ function g407DrivenChecks(check: Check): void {
       const v = 30;
       r.vel = { x: v, y: 0 };
       for (const b of pile) b.vel = { x: v, y: 0 };
-      for (let i = 0; i < ticks(1.2); i++) {
+      for (let i = 0; i < ticks(1.2 + POSSESSION_TAKE_S); i++) {
         r.pos = { x: r.pos.x + v * SIM_DT, y: r.pos.y };
         for (const b of pile) b.pos = { x: b.pos.x + v * SIM_DT, y: b.pos.y };
         updateBiobuzzPenalties(w, SIM_DT, new Map());
@@ -2173,7 +2173,7 @@ function penaltyChecks(check: Check): void {
       const bb = w.biobuzz;
       if (bb) bb.foulEdge = {};
       const e = footprintExtents(r.spec);
-      // touching the front face by its own radius, and inside the flanks so the nearest feature
+      // under the roller, where a driven pile rides, and inside the flanks so the nearest feature
       // is the FACE rather than a convex corner — `contactPush` refuses a corner outright.
       const span = (n - 1) * 3;
       const pile: Artifact[] = [];
@@ -2181,7 +2181,7 @@ function penaltyChecks(check: Check): void {
         const b = el(
           'yellow',
           { kind: 'ground' },
-          r.pos.x + e.front + BB_POLLEN_R,
+          r.pos.x + e.front - 0.5,
           r.pos.y - span / 2 + i * 3,
         );
         w.balls.push(b);
@@ -2204,9 +2204,14 @@ function penaltyChecks(check: Check): void {
     };
 
     // FIVE, herded. The confirm window (0.45 s) only opens once the carry distance (5 in) has
-    // been covered, so a second of shoving is comfortably past both gates.
+    // been covered, so a second of shoving is comfortably past both gates; from `SIM_PATCH` 30 the
+    // driver then has `POSSESSION_TAKE_S` to let one go.
+    const SHOVE_S = 1 + POSSESSION_TAKE_S;
     const five = stagePile(5);
     herd(five, 1, 30);
+    check('G407: a HERDED pile of five is not called while the driver may still let one go',
+      warnings() === 0 && w.penalties.over?.[0]?.n === 5, `${warnings()} ${JSON.stringify(w.penalties.over)}`);
+    herd(five, POSSESSION_TAKE_S, 30);
     check('G407: a HERDED pile of five warns — and the hopper is EMPTY', warnings() === 1, String(warnings()));
     check('G407: ...and the line names the COUNT, which is now hopper + herded',
       w.events.some((e) => e === 'WARNING - BLUE (G407 CONTROL of 5+ elements)'),
@@ -2218,20 +2223,20 @@ function penaltyChecks(check: Check): void {
     // FOUR, herded exactly the same way: the legal number, and silence.
     const four4 = warnings();
     const four = stagePile(4);
-    herd(four, 1, 30);
+    herd(four, SHOVE_S, 30);
     check('G407: FOUR herded is the legal number and warns nothing', warnings() === four4, String(warnings() - four4));
 
     // FIVE, but STANDING STILL. The detector is HERDING, not proximity — a robot parked against
     // a pile controls none of it, which is the whole reason the shared test was worth importing
     // instead of hand-rolling a "touching and moving" stand-in.
     const still = stagePile(5);
-    herd(still, 1, 0);
+    herd(still, SHOVE_S, 0);
     check('G407: five the robot is merely PARKED against warn nothing — CONTROL is not contact',
       warnings() === four4, String(warnings() - four4));
 
     // ...and a SECOND shove after letting go is a SECOND instance (§10.6, per instance).
     const again = stagePile(5);
-    herd(again, 1, 30);
+    herd(again, SHOVE_S, 30);
     check('G407: herding five AGAIN after letting go warns again', warnings() === four4 + 1, String(warnings() - four4));
 
     /**
@@ -2241,13 +2246,14 @@ function penaltyChecks(check: Check): void {
      * plausibly takes — and then it is not, because past that window an element has had every
      * chance to be taken and whatever is happening to it, it is being pushed along.
      */
+    herd(stagePile(4), BB_CONTROL_REARM_S + 0.1, 0); // the shove above is let go of first, or this is still it
     const mouthed = warnings();
     const mouth = stagePile(5);
     r.autoIntake = true;
     herd(mouth, 0.7, 30);
     check('G407: with the intake running, the element in the MOUTH is not a fifth element',
       warnings() === mouthed, String(warnings() - mouthed));
-    herd(mouth, 1.5, 30);
+    herd(mouth, 0.5 + POSSESSION_TAKE_S, 30);
     check('G407: ...and the exemption AGES OUT, so a long shove warns anyway',
       warnings() === mouthed + 1, String(warnings() - mouthed));
     check('G407: ...and that is this robot’s THIRD instance, so it is STRATEGIC however short: one MAJOR, one YELLOW CARD',
@@ -2332,12 +2338,14 @@ function penaltyChecks(check: Check): void {
       w.penalties.ballHold = {};
       w.penalties.ballAnchor = {};
       w.penalties.ballCarry = {};
+      w.penalties.episodes = {};
+      delete w.penalties.over;
       const bb = w.biobuzz;
       if (bb) bb.foulEdge = {};
       const e = footprintExtents(r.spec);
       const pile: Artifact[] = [];
       for (let i = 0; i < 3; i++) {
-        const b = el('yellow', { kind: 'ground' }, cx + i * BB_POLLEN_R * 2, cy + e.front + BB_POLLEN_R);
+        const b = el('yellow', { kind: 'ground' }, cx + i * BB_POLLEN_R * 2, cy + e.front - 0.5);
         w.balls.push(b);
         pile.push(b);
       }
@@ -2366,16 +2374,18 @@ function penaltyChecks(check: Check): void {
     const HERD_V = 23;
 
     // OPEN FLOOR: clear of both LOADING ZONES, both GARDENS and the HIVE frame bars.
-    const open = restock(-50, 20);
+    const open = restock(-50, -20);
     herdY(open, HERD_S, HERD_V);
+    const five = w.penalties.over?.[0]?.n;
+    herdY(open, POSSESSION_TAKE_S, HERD_V);
     check('G407: two carried and three herded is five, and in open floor that warns',
-      warnings() === 1, String(warnings()));
+      five === 5 && warnings() === 1, `${five} ${warnings()}`);
 
     // ...and the SAME five, the same shove, inside blue's own LOADING ZONE.
     const zone = restock(63.5, -53.9);
     herdY(zone, HERD_S, HERD_V);
     check('G407: collecting the restock inside the own LOADING ZONE is not herding',
-      warnings() === 0, String(warnings()));
+      warnings() === 0 && (w.penalties.over?.[0]?.n ?? 0) < 5, `${warnings()} ${JSON.stringify(w.penalties.over)}`);
 
     // the fixture is only worth anything if it really is in the zone at the end of the shove
     const lz = BB_LZ.blue;
@@ -2725,8 +2735,8 @@ function pinChecks(check: Check): void {
    *
    * Robots are DISABLED through the transition, so a pin that was live at the AUTO buzzer is
    * not being held across the freeze — and carrying 2.9 s of it into TELEOP would bill a MAJOR
-   * on the first tick of a period in which nothing had happened yet. DECODE's own engine does
-   * NOT clear these; this one does, and this check is what says so out loud.
+   * on the first tick of a period in which nothing had happened yet. DECODE's own engine clears
+   * them too from `SIM_PATCH` 30.
    */
   {
     const w = frame();

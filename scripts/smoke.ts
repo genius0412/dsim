@@ -180,6 +180,7 @@ import {
   POWER_DRAW_SWERVE,
   POSSESSION_HERD_SPEED,
   POSSESSION_PUSH_MIN,
+  POSSESSION_BRIDGE_S,
   POSSESSION_CONFIRM,
   POSSESSION_GRACE,
   POSSESSION_REBILL_S,
@@ -741,7 +742,10 @@ const GOLDEN: Record<number, Record<string, string[]>> = {
   },
   7: {
     'decode solo': ['2d126b8eff58a52e', '69880a216f5edbfc', '43fec73b03b36692', 'be59a3d52ce6c79c', 'a366239b68377195', '523dd1a09e25d9a6'],
-    'decode 2v2': ['d3022bac45c08d85', '27a27dbacf93a19e', '30957503e8bb1ace', '0a9156d4ac7e7195', 'f239c0530136017d', 'deab4f9a69fa97a2'],
+    // `SIM_PATCH` 30 (2026-12-30): an artifact the robot has left stops counting, and a pin starts over in TELEOP. Only penalty
+    // state moves (`L2_MECH_PINS` pins the physics apart from it). Stamped 29, the scene still lands on the row it had.
+    'decode 2v2': ['d3022bac45c08d85', '27a27dbacf93a19e', '30957503e8bb1ace', '0a9156d4ac7e7195', '0cba969d031dd99f', '50b3b844bfe4a063'],
+    'decode 2v2 @ patch 29': ['d3022bac45c08d85', '27a27dbacf93a19e', '30957503e8bb1ace', '0a9156d4ac7e7195', 'f239c0530136017d', 'deab4f9a69fa97a2'],
     'decode endgame': ['3b9d810c02bd3914', '1c20b9abda179361', '36656dec80993361', '0e6f99892e5fa0bb'],
     'chain 2v2': ['cf5f39a500d7f3d5', 'e092c89d2d413cfa', 'fbd9baa5385dd445', '12ded1338c9f7637', 'a6749d8218e78654', 'e7af9771737af2ff'],
   },
@@ -785,7 +789,7 @@ const goldenScore = (w: World): number => w.match.scores.red.total + w.match.sco
 {
   // four drivetrains and all three intakes, so robot-robot contact, the pin rounds and the
   // penalty engine run too (tank and butterfly steer through leftDrive/rightDrive)
-  const w = goldenCheck({
+  const scene: GoldenScene = {
     name: 'decode 2v2',
     game: 'decode',
     build: () =>
@@ -800,7 +804,9 @@ const goldenScore = (w: World): number => w.match.scores.red.total + w.match.sco
     step,
     ticks: 2400,
     every: 400,
-  });
+  };
+  const w = goldenCheck(scene);
+  goldenCheck({ ...scene, name: 'decode 2v2 @ patch 29', patch: 29 });
   check('golden: decode 2v2 is not vacuous (it scored)', goldenScore(w) > 0, `${goldenScore(w)} pts`);
 }
 
@@ -12509,6 +12515,76 @@ const acquireTicks = (speed: number): number => Math.round(acquireSecs(speed) / 
     w4.match.fouls.blue.minor === 0,
     `blueMinor=${w4.match.fouls.blue.minor}`,
   );
+}
+
+// ---- a pushed artifact stops counting once the robot has left it (`POSSESSION_BRIDGE_S`, `SIM_PATCH` 30) ----
+{
+  /** three aboard, one pushed up the floor for 1.4 s, then `after`: how long it still counted, and what it cost */
+  const left = (patch?: number): { counted: number; pts: number } => {
+    const w = foulWorld();
+    if (patch !== undefined) stampReplayRules(w, [], patch);
+    const r = w.robots[0];
+    r.pos = { x: 0, y: -40 };
+    r.heading = 0;
+    r.hopper = ['green', 'green', 'green'];
+    const v = POSSESSION_HERD_SPEED + 5;
+    const b = { id: 9001, color: 'purple' as const, state: { kind: 'ground' as const }, pos: { x: 2, y: -32 }, vel: { x: v, y: 0 }, z: 0, vz: 0 };
+    w.balls = [b];
+    r.vel = { x: v, y: 0 };
+    let t = 0;
+    const tick = (): void => {
+      t += 1 / 60;
+      w.time = t;
+      updatePenalties(w, 1 / 60, new Map());
+    };
+    for (let i = 0; i < 84; i++) tick();
+    r.pos = { x: -50, y: -40 }; // the robot is gone, and stays gone
+    r.vel = { x: 0, y: 0 };
+    let counted = 0;
+    let before = w.penalties.possession[0] ?? 0;
+    for (let i = 0; i < 600; i++) {
+      tick();
+      const now = w.penalties.possession[0] ?? 0;
+      if (now > before) counted += 1 / 60;
+      before = now;
+    }
+    return { counted, pts: w.match.scores.red.foulPoints };
+  };
+  const now = left();
+  const old = left(29);
+  check('an artifact the robot has driven away from stops counting within POSSESSION_BRIDGE_S', now.pts === 5 && now.counted > 0 && now.counted <= POSSESSION_BRIDGE_S + 0.02, `${now.counted.toFixed(2)} s, ${now.pts} points`);
+  check('replay: ...where a world stamped SIM_PATCH 29 counts it for seconds more and bills it again', old.counted > 3 && old.pts > 5, `${old.counted.toFixed(2)} s, ${old.pts} points`);
+}
+
+// ---- THE AUTO-TO-TELEOP BREAK: billed once, and a count starts over (`holdEpisodes`, `SIM_PATCH` 30) ----
+{
+  /** blue on red's gate arm, and part way into a pin, from AUTO across the break into TELEOP */
+  const across = (patch?: number): World => {
+    const w = foulWorld();
+    if (patch !== undefined) stampReplayRules(w, [], patch);
+    const gz = gateZone('red');
+    w.robots[0].pos = { x: (gz.x0 + gz.x1) / 2, y: (gz.y0 + gz.y1) / 2 };
+    let t = 0;
+    const play = (phase: World['match']['phase'], s: number): void => {
+      w.match.phase = phase;
+      for (let i = 0; i < Math.round(s * 60); i++) {
+        t += 1 / 60;
+        w.time = t;
+        updatePenalties(w, 1 / 60, new Map());
+      }
+    };
+    play('auto', 0.5);
+    w.penalties.pins['0-1'] = { seconds: 2.9, ox: 0, oy: 20, pox: 0, poy: 0, px: 0, py: 20, billed: 0, sepFor: 0, awayFor: 0 };
+    play('transition', 8);
+    play('teleop', 0.5);
+    return w;
+  };
+  const now = across();
+  const old = across(29);
+  check('BREAK: an opponent gate touched at the AUTO buzzer is one G417, not another when TELEOP starts', now.match.fouls.blue.major === 1, `${now.match.fouls.blue.major}`);
+  check('BREAK: ...its episode key is kept, which the ranking-point facts read', Object.keys(now.penalties.episodes).some((k) => k.startsWith('G417:red:')), JSON.stringify(now.penalties.episodes));
+  check('BREAK: ...and a pin still being counted at the buzzer starts over', now.penalties.pins['0-1'] === undefined, JSON.stringify(now.penalties.pins));
+  check('BREAK replay: a world stamped SIM_PATCH 29 bills the gate twice and carries the pin across', old.match.fouls.blue.major === 2 && old.penalties.pins['0-1'] !== undefined, `${old.match.fouls.blue.major} ${JSON.stringify(old.penalties.pins)}`);
 }
 
 // ---- G424 GATE ZONE off limits (MINOR): robot-robot contact at the gate -----
@@ -38441,16 +38517,22 @@ function impPlayCheck(g: GameId): void {
 // `SIM_PATCH` 27, no gate: the scene's double turret does not fit 18 in turned, so it starts facing ahead. With that one
 // line taken out (`bbStartsAimed` in `spawn.ts`) every old pin comes back.
 const L2_MECH_PINS: Record<string, string> = {
-  decode: 'held=3611 2049313317:2420555697 2788731338:1198073570 1577943677:3474038497',
+  // `decode` and `biobuzz` re-recorded 2026-12-30 for `SIM_PATCH` 30 (when an over-possession is one): the worldHash halves,
+  // the physics, are unchanged. The patch-29 runs must still be `L2_MECH_PINS_PATCH29`.
+  decode: 'held=3611 2049313317:1724586877 2788731338:281717523 1577943677:841646834',
   chain: 'held=2913 280568408:432347152 3067491810:3978456955 2730570165:2501872899',
   // both re-recorded 2026-12-28 for `SIM_PATCH` 23, no gate: 2D starts folded, and the 3D scene's ramp tap in its first
   // four ticks is kept (with that tap taken out, the 3D run is bit-identical to the code before)
-  biobuzz: 'held=1956 71225275:4098734161 4173909831:1812720192 1463030398:1022297216',
+  biobuzz: 'held=1956 71225275:179364238 4173909831:3232270557 1463030398:2109422989',
   // EVERY BIOBUZZ ROW HERE AND IN THE `_PATCHn` TABLES was re-recorded 2026-12-29 for `SIM_PATCH` 29, no gate: the dumper with
   // a ramp and two intakes is shorter, its ramp counting as it falls. With only that size undone, all 16 were the pins they had.
   // re-recorded again for `SIM_PATCH` 24, no gate: the intakes that fit 18 in are bolted on. With every intake folding
   // again it is the pin it had, held=706 3769757327:3120077562 997766378:923694026. The 2D one did not move
   bb3d: 'held=869 2572104423:2606419781 362924910:3390894370',
+};
+const L2_MECH_PINS_PATCH29 = {
+  decode: 'held=3611 2049313317:2420555697 2788731338:1198073570 1577943677:3474038497',
+  biobuzz: 'held=1956 71225275:4098734161 4173909831:1812720192 1463030398:1022297216',
 };
 // `biobuzz` and `bb3d` re-pinned 2026-12-28 for `SIM_PATCH` 25 (a brief push of an opponent's NECTAR is bulldozing):
 // the worldHash halves, the physics, are unchanged. The patch-24 runs must still be the old pins.
@@ -38584,6 +38666,8 @@ function l2MechRun(g: GameId | 'bb3d', ticks: number, patch?: number, seed = 777
 {
   const got = l2MechRun('decode', 900);
   check('imported mechanisms: STANDARD robots step byte-identically through intake/fire/sort — decode (worldHash + whole-world JSON, 900 ticks)', got === L2_MECH_PINS.decode, got);
+  const old29 = l2MechRun('decode', 900, 29);
+  check('imported mechanisms: ...and under SIM_PATCH 29 (a hold that outlived the contact) the decode run lands on the pin it had before patch 30', old29 === L2_MECH_PINS_PATCH29.decode, old29);
 }
 {
   const got = l2MechRun('chain', 900);
@@ -38592,6 +38676,8 @@ function l2MechRun(g: GameId | 'bb3d', ticks: number, patch?: number, seed = 777
 {
   const got = l2MechRun('biobuzz', 900);
   check('imported mechanisms: STANDARD robots step byte-identically through every intake kind/launcher/Box Tube — biobuzz 2D (worldHash + whole-world JSON, 900 ticks)', got === L2_MECH_PINS.biobuzz, got);
+  const old29 = l2MechRun('biobuzz', 900, 29);
+  check('imported mechanisms: ...and under SIM_PATCH 29 (no time to let a fifth go) the biobuzz 2D run lands on the pin it had before patch 30', old29 === L2_MECH_PINS_PATCH29.biobuzz, old29);
   const old24 = l2MechRun('biobuzz', 900, 24);
   check('imported mechanisms: ...and under SIM_PATCH 24 (any push of 0.45 s was CONTROL) the biobuzz 2D run lands on the pin it had before patch 25', old24 === L2_MECH_PINS_PATCH24.biobuzz, old24);
   const old17 = l2MechRun('biobuzz', 900, 17);

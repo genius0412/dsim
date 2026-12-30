@@ -64,11 +64,14 @@ const PINS: Record<'2d' | '3d', string> = {
   // (2026-12-28, `SIM_PATCH` 23, no gate: 2D starts folded too. The stamped 2D pins, run with the intakes held down, did not move)
   // (and re-recorded for `SIM_PATCH` 25, a brief push of an opponent's NECTAR is bulldozing: the worldHash halves, the
   // physics, are unchanged and only the penalty state moved. Stamped 24 it is `PIN_2D_PATCH24`. The 3D run pushes none)
-  '2d': 'fired=16 1599054066:4166482339 4276006157:4269495416 2797984976:728341822',
+  // (and for `SIM_PATCH` 30, G407's time to let one go: again only the penalty state. Stamped 29 it is `PIN_2D_PATCH29`)
+  '2d': 'fired=16 1599054066:97231230 4276006157:1153095542 2797984976:2318833153',
   // (2026-12-28, `SIM_PATCH` 24, no gate: an intake is bolted on where the robot fits 18 in with it out. With every intake
   // folding again it is the pin it had, fired=14 3793651823:2177791772 426371831:2978112452. The 2D one did not move)
   '3d': 'fired=13 555305585:2638441665 1990622356:794631357',
 };
+/** the 2D pin before `SIM_PATCH` 30; a world stepped under patch 29 must reproduce it */
+const PIN_2D_PATCH29 = 'fired=16 1599054066:4166482339 4276006157:4269495416 2797984976:728341822';
 /** the 2D pin before `SIM_PATCH` 25; a world stepped under patch 24 must reproduce it */
 const PIN_2D_PATCH24 = 'fired=16 1599054066:266303790 4276006157:3885073041 2797984976:353105936';
 /** `'3d'` re-recorded 2026-12-26 for `SIM_PATCH` 20, whose rule has no gate: the four start with their intakes
@@ -277,6 +280,8 @@ export function fixedChecks(check: Check): void {
   {
     const got = pinRun('2d', 900);
     check('fixed: the turret / double turret / dumper builds step byte-identically, 2D (worldHash + whole-world JSON, 900 ticks)', got === PINS['2d'], got);
+    const old29 = pinRun('2d', 900, 29);
+    check('fixed: …and under SIM_PATCH 29 (no time to let a fifth go) the 2D run lands on the pin it had before patch 30', old29 === PIN_2D_PATCH29, old29);
     const old24 = pinRun('2d', 900, 24);
     check('fixed: …and under SIM_PATCH 24 (any push of 0.45 s was CONTROL) the 2D run lands on the pin it had before patch 25', old24 === PIN_2D_PATCH24, old24);
     const old17 = pinRun('2d', 900, 17);

@@ -25,7 +25,7 @@ import { polyFeature } from './imported';
 import { pushingGate, ZERO_CMD } from './goal';
 import { awardCard, awardFoul } from './scoring';
 import { autoIntakeOn } from './assists';
-import { hyp, rot } from '../math';
+import { clamp, hyp, rot } from '../math';
 
 /**
  * DECODE penalty engine (Competition Manual Section 11). Pure and
@@ -101,6 +101,15 @@ function robotInZone(r: RobotState, rect: Rect): boolean {
 
 const ALLIANCES: Alliance[] = ['red', 'blue'];
 
+/**
+ * THE AUTO-TO-TELEOP BREAK DOES NOT RE-ARM A FOUL (`SIM_PATCH` 30). Robots are frozen for it, so whatever was already
+ * billed at the buzzer is still going on when play resumes, and is the same instance.
+ */
+export function holdEpisodes(world: World): void {
+  const eps = world.penalties.episodes;
+  for (const k of Object.keys(eps)) if (world.time - eps[k] <= C.PENALTY_CLEAR) eps[k] = world.time;
+}
+
 export function updatePenalties(
   world: World,
   dt: number,
@@ -145,6 +154,11 @@ export function updatePenalties(
     pen.ballHold = {};
     pen.ballAnchor = {};
     pen.ballCarry = {};
+    if (C.simPatchAtLeast(world, 30)) {
+      delete pen.over;
+      pen.pins = {}; // ...and a pin that was still being counted
+      if (phase === 'transition') holdEpisodes(world);
+    }
     return;
   }
   const byId = new Map(world.robots.map((r) => [r.id, r] as const));
@@ -678,6 +692,7 @@ export function controlledArtifacts(
   const clocked = new Set<number>();
   for (const k of Object.keys(pen.ballHold)) if (k.startsWith(prefix)) clocked.add(Number(k.slice(prefix.length)));
 
+  const bridge = C.simPatchAtLeast(world, 30); // an older replay counts a hold until it drains
   const held = new Set<number>();
   /**
    * Artifacts the robot is PHYSICALLY TOUCHING this tick, established hold or not.
@@ -710,9 +725,8 @@ export function controlledArtifacts(
        * simply never fired. Reported as "when I just push a clump in open space it doesn't
        * give me [the penalty]".
        *
-       * The drain is what bounds it: at POSSESSION_LEAK an artifact stops counting a couple of
-       * confirm-windows after the robot really has left it, and one that was never established
-       * has nothing to drain.
+       * POSSESSION_BRIDGE_S is what bounds it: past that gap the robot has left it. The drain never did (a 1.4 s
+       * push is 9 s from draining under the confirm window); it is only how fast the clock forgets.
        */
       const prev = pen.ballHold[key];
       if (prev !== undefined) {
@@ -722,7 +736,10 @@ export function controlledArtifacts(
           delete pen.ballAnchor[key];
         } else {
           pen.ballHold[key] = t;
-          if (t >= C.POSSESSION_CONFIRM) held.add(b.id);
+          const at = pen.ballAnchor[key];
+          if (t < C.POSSESSION_CONFIRM) {
+            if (at) delete at.left;
+          } else if (!bridge || !at || world.time - (at.left ??= world.time) <= C.POSSESSION_BRIDGE_S) held.add(b.id);
         }
       }
       continue;
@@ -730,6 +747,7 @@ export function controlledArtifacts(
     touching.add(b.id);
     const loc = rot({ x: b.pos.x - r.pos.x, y: b.pos.y - r.pos.y }, -r.heading);
     const anchor = pen.ballAnchor[key];
+    if (anchor) delete anchor.left;
     const carried = (pen.ballCarry ??= {});
     const stationed =
       anchor !== undefined && hyp(loc.x - anchor.x, loc.y - anchor.y) <= C.POSSESSION_DRIFT;
@@ -978,6 +996,117 @@ export function controlledArtifacts(
     ids?.add(id);
   }
   return r.hopper.length + controlled;
+}
+
+/** what `overGrace` needs that is not the same in every game */
+export interface OverRule {
+  /** how many a robot may control */
+  limit: number;
+  /** the intake mouths that are DOWN, in the robot's own frame */
+  mouths(r: RobotState): readonly { x0: number; x1: number; y0: number; y1: number }[];
+  /** what an artifact can be trapped against (the perimeter included) */
+  solid: PinSolid;
+}
+
+/**
+ * A BUMP IS NOT CONTROL, TAKING ONE WITH YOU IS (`SIM_PATCH` 30): how long a robot with too many has to let one go.
+ *
+ * Baron's ruling, 2026-12-30. `controlledArtifacts` says which loose artifacts are being herded (`ids`); this says
+ * whether that is a violation yet. ONE clock per robot, so its driver can be shown it (`pen.over`), filling at
+ *  · `POSSESSION_TAKE_S` when the extra is on the robot (hopper, or `on` its frame) or in a lowered mouth going with it:
+ *    herded, or brought `POSSESSION_CREEP_DIST` at any speed;
+ *  · `POSSESSION_WALL_S` when it is in a lowered mouth, trapped on a solid the driver's stick is pushing it into;
+ *  · `POSSESSION_SHOVE_S` or `POSSESSION_SHOVE_DIST` when it is only being pushed.
+ * It drains at `POSSESSION_LEAK`, so flicking a pile along still adds up.
+ *
+ * A loose one counts only while the robot is moving and not backing off it, or is pressing it on a wall. That is what
+ * stops the clock when the driver lets go, rather than `POSSESSION_BRIDGE_S` later, and what leaves a parked robot out.
+ *
+ * `ids` holds the ones in `on` too. `open` is the caller's: this robot's violation has been called and has not ended. Returns the count the rule reads,
+ * which is at most the limit until the clock runs out.
+ */
+export function overGrace(
+  world: World,
+  r: RobotState,
+  dt: number,
+  cmd: RobotCommand | undefined,
+  ids: ReadonlySet<number>,
+  open: boolean,
+  rule: OverRule,
+  geom?: ControlGeometry,
+  on?: ReadonlySet<number>,
+): number {
+  const pen = world.penalties;
+  const was = pen.over?.[r.id];
+  const radius = (b: Artifact): number => b.r ?? geom?.radius ?? C.BALL_RADIUS;
+  const isLoose = geom?.loose ?? ((b: Artifact): boolean => b.state.kind === 'ground');
+  const zone = geom?.carveOut ? geom.carveOut(r.alliance) : loadZone(r.alliance);
+  const home = zone && robotInZone(r, zone) ? zone : null;
+  const mouths = rule.mouths(r);
+  /** has this one come `POSSESSION_CREEP_DIST` with the robot, in its mouth? */
+  const brought = (b: Artifact): boolean => (was?.c?.[b.id] ?? 0) >= 1;
+  const inMouth = (b: Artifact): boolean => {
+    if (home && inRect(b.pos, home)) return false;
+    const p = rot({ x: b.pos.x - r.pos.x, y: b.pos.y - r.pos.y }, -r.heading);
+    // one nudged along rolls out ahead between nudges: once `brought`, its own width out is still in
+    const w = brought(b) ? 2 * radius(b) : 0;
+    return mouths.some((m) => p.x >= m.x0 - w && p.x <= m.x1 + w && p.y >= m.y0 - w && p.y <= m.y1 + w);
+  };
+  const aboard = r.hopper.length + (on?.size ?? 0);
+  const mouth = new Set(world.balls.filter((b) => !on?.has(b.id) && isLoose(b) && inMouth(b)));
+  const most = aboard + mouth.size;
+  if (!was && !open && Math.max(most, r.hopper.length + ids.size) <= rule.limit) return r.hopper.length + ids.size;
+
+  const stick = driveIntent(r, cmd);
+  const push = hyp(stick.x, stick.y);
+  /** is the driver pressing it on a solid, directly or through one more artifact? */
+  const trapped = (b: Artifact, toward: number): boolean => {
+    if (toward <= C.POSSESSION_WALL_STICK) return false;
+    for (let d = radius(b); d <= 3 * radius(b) + 1; d += 1) {
+      if (rule.solid({ x: b.pos.x + (stick.x / push) * d, y: b.pos.y + (stick.y / push) * d })) return true;
+    }
+    return false;
+  };
+  const leak = dt * C.POSSESSION_LEAK;
+  const round = (x: number): number => Math.round(x * 1e4) / 1e4; // (these ride every snapshot)
+  const came: Record<number, number> = {};
+  let taken = aboard;
+  let walled = 0;
+  let pushed = 0;
+  for (const b of world.balls) {
+    const had = was?.c?.[b.id] ?? 0;
+    const herded = ids.has(b.id) && !on?.has(b.id);
+    if (!mouth.has(b) && !herded && had === 0) continue;
+    const dx = b.pos.x - r.pos.x;
+    const dy = b.pos.y - r.pos.y;
+    const d = Math.max(hyp(dx, dy), 1e-6);
+    // how far it goes outward in the mouth, the roll off a pause included. A second's stop does not lose `brought`
+    const out = mouth.has(b) && (most > rule.limit || had > 0) ? (Math.max(0, (b.vel.x * dx + b.vel.y * dy) / d) * dt) / C.POSSESSION_CREEP_DIST : 0;
+    const c = round(clamp(had + (out || -leak), 0, 1 + C.POSSESSION_LEAK));
+    if (c > 0) came[b.id] = c;
+    const pv = robotPointVelocity(r, b.pos);
+    const going = hyp(pv.x, pv.y) > C.POSSESSION_MOVE_MIN && (pv.x * dx + pv.y * dy) / d >= -C.POSSESSION_PUSH_MIN;
+    if (mouth.has(b) && going && (herded || brought(b))) taken++;
+    else if (mouth.has(b) && trapped(b, (stick.x * dx + stick.y * dy) / d)) walled++;
+    else if (herded && going) pushed++;
+  }
+
+  const n = taken + walled + pushed;
+  let t = was?.t ?? 0;
+  if (open) t = 1;
+  else if (t >= 1) t = 0; // that one is over: the next has its own grace
+  else if (taken > rule.limit) t += dt / C.POSSESSION_TAKE_S;
+  else if (taken + walled > rule.limit) t += dt / C.POSSESSION_WALL_S;
+  else if (n > rule.limit) t += Math.max(dt / C.POSSESSION_SHOVE_S, (hyp(r.vel.x, r.vel.y) * dt) / C.POSSESSION_SHOVE_DIST);
+  else t -= leak;
+  t = round(clamp(t, 0, 1));
+  const creeping = Object.keys(came).length > 0;
+  if (t > 0 || creeping) (pen.over ??= {})[r.id] = { t, n, ...(creeping ? { c: came } : {}) };
+  else if (pen.over) {
+    delete pen.over[r.id];
+    if (Object.keys(pen.over).length === 0) delete pen.over;
+  }
+  return t >= 1 ? n : Math.min(n, rule.limit);
 }
 
 type FireFn = (key: string, offender: Alliance, severity: 'minor' | 'major', rule: string) => boolean;

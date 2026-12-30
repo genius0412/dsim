@@ -410,7 +410,14 @@ export const SIM_VERSION = 7;
  *  29  BIOBUZZ: a FLOWER ramp counts toward R105's 24 in at its furthest out, on its way down (`BB_RAMP_SWING_OUT`), so a
  *      ramp robot may be up to 1.5 in shorter. NOT gated, as 26 is not. 2026-12-29, `alpha`.
  *
- *  LEDGER NOTES (comment only; the next patch is 30).
+ *  30  BIOBUZZ and DECODE fouls, one release in parts; what each part changes is listed here. 2026-12-30, `alpha`.
+ *      · OVER-POSSESSION: a loose artifact stops counting `POSSESSION_BRIDGE_S` after the robot leaves it, both games.
+ *        BIOBUZZ G407 gives a driver time to let one go (`overGrace`), one hold draws one MAJOR at most, and an
+ *        unbroken hold is a new instance every `BB_CONTROL_AGAIN_S`.
+ *      · THE AUTO-TO-TELEOP BREAK, both games: a foul already billed at the buzzer is not billed again for the same
+ *        contact, and a count still running at the buzzer starts over (`holdEpisodes`).
+ *
+ *  LEDGER NOTES (comment only; the next patch is 31).
  *  · THE IMPORT FOOT FIRST SHIPPED UNDER 14 (013dbfe3, 2026-12-09) and moved under 15. An import
  *    replay recorded on alpha between the two (3D) replays with the floor it had before the foot,
  *    so it does not replay exactly.
@@ -426,7 +433,7 @@ export const SIM_VERSION = 7;
  *    into alpha only). Any later change to `zeroPower.ts`, the coast branch of `updateRobot`,
  *    `DISABLED_CMD`/`ZERO_CMD` or `settleCoast` takes a `SIM_PATCH` gate (`docs/area/physics.md`).
  */
-export const SIM_PATCH = 29;
+export const SIM_PATCH = 30;
 
 /** does `world` run the rules of `SIM_PATCH` `n`? A live world (no `simPatch`) runs them all; a
  *  replay runs the ones it was recorded under. */
@@ -747,6 +754,32 @@ export const POSSESSION_GRACE = 0.2; // s
  * a fraction of one, and every bulldozing and deflecting case in smoke is unchanged at 0.1.
  */
 export const POSSESSION_LEAK = 0.1;
+/**
+ * HOW LONG AFTER LOSING CONTACT AN ESTABLISHED HOLD STILL COUNTS (`SIM_PATCH` 30).
+ *
+ * A herded artifact bounces off the bumper and is struck again, so a tick out of contact is not a release. The LEAK
+ * is not that test: it kept a robot "controlling" an artifact for up to 9 s after it had driven off. Measured over
+ * driven BIOBUZZ herds of 1 to 10 in five driving styles, 2D and 3D: four in five re-strikes come within 0.5 s.
+ */
+export const POSSESSION_BRIDGE_S = 0.5; // s
+/**
+ * HOW LONG A ROBOT WITH TOO MANY HAS TO LET ONE GO (`overGrace`, `SIM_PATCH` 30). Baron's ruling, 2026-12-30.
+ * None of these is in a manual.
+ */
+/** ...with the extra on the robot, or in a lowered intake and going with it. A driver who lets go 0.7 s after the cue
+ *  is never called; at 1 s that driver was */
+export const POSSESSION_TAKE_S = 1.5; // s
+/** ...with the extra in a lowered intake and trapped on a wall the driver is pushing into */
+export const POSSESSION_WALL_S = 2; // s
+/** ...where pushing means more stick than this toward the extra: less is a stick at rest */
+export const POSSESSION_WALL_STICK = 0.1;
+/** ...with the extra pushed along on any other face: this long or this far, whichever comes first. At full speed the
+ *  field runs out in under 2 s, so the time alone would make a full-length shove free */
+export const POSSESSION_SHOVE_S = 3; // s
+export const POSSESSION_SHOVE_DIST = 96; // in
+/** an artifact in a lowered intake that has come this far with the robot is being taken along, however slowly: the
+ *  herd test never sees a push under `POSSESSION_HERD_SPEED` */
+export const POSSESSION_CREEP_DIST = 24; // in
 /**
  * How often a CONTINUING over-possession is billed again.
  *
