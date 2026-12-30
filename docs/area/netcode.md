@@ -661,7 +661,10 @@ The old P2P lockstep/mesh/TURN/Supabase-lobby is DELETED. Full roadmap: `docs/ne
   RATED match that skipped the matchmaker, so a 2v2 driver who walked away from it was charged a
   leave. A ranked room's rematch is now unrated (`matchStart.ranked: false`; the button reads
   UNRATED REMATCH), its counters start from zero, and a vote is dropped with its socket, so it
-  can no longer complete the moment an iPad comes back to Safari. Checks: `smoke.ts` "score
+  can no longer complete the moment an iPad comes back to Safari. **The vote opens when the rated
+  match is final** (`Room.rematchClosed`): before that a vote is ignored and no tally is sent, so no
+  client draws the button; after it, an empty seat sends `need` 0, which hides it too. Casual and duo
+  record rooms still vote mid-match. Checks: `smoke.ts` "score
   screen:", "ranked rematch:", "rematch vote:". A server change: deploy it.
 - ⚠️ **THE ONE-GAME LOCK IS PER PROCESS, SO THE DOORS ALSO READ THE HEARTBEAT.** `userRoom`
   lives in one machine's memory, and a record run (selected region), a custom room (host region)

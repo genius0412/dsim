@@ -12,18 +12,14 @@ import { fetchRewards } from '../net/api';
  * yet the player's.
  *
  * WHAT IS LEFT is the case the dialog cannot cover: linked, but the repo is NOT starred, which
- * used to end in silence and read as a broken link. So this looks the account up — never the
- * `?link=ok` in the address bar, which says the LINK worked and nothing about the star — and
- * says what to do only when there is neither a claimed stargazer badge nor a pending reward.
+ * used to end in silence and read as a broken link. `LinkedAccounts` mounts this once a link has
+ * finished, and it looks the account up (a finished link says nothing about the star) and says
+ * what to do only when there is neither a claimed stargazer badge nor a pending reward.
  */
 export function StarReward() {
   const [notStarred, setNotStarred] = useState(false);
 
   useEffect(() => {
-    // only on the bounce back from a completed link. `LinkedAccounts` strips the parameter
-    // after reading it, so this has to look BEFORE that happens — hence one effect, on mount,
-    // in a component mounted above it in the same tree.
-    if (new URLSearchParams(window.location.search).get('link') !== 'ok') return;
     let live = true;
     fetchRewards()
       .then((s) => {
@@ -42,11 +38,5 @@ export function StarReward() {
   }, []);
 
   if (!notStarred) return null;
-  return (
-    <div className="ds-panel star-reward">
-      <div className="ds-panel-body stack start">
-        <p className="ds-hint">GitHub connected. Star the repo to earn the Stargazer badge and the star decal.</p>
-      </div>
-    </div>
-  );
+  return <p className="ds-hint">GitHub connected. Star the repo to earn the Stargazer badge and the star decal.</p>;
 }

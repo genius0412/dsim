@@ -5901,11 +5901,11 @@ async function main(): Promise<void> {
      * and a live provider round trip, none of which this suite has. What is actually at risk
      * is somebody deleting either half while tidying — a reachable `runStarSweep` call, and
      * the `try` around it, since the link is already COMMITTED by then and a GitHub outage
-     * must not turn a good link into `?link=error` and send somebody round OAuth again.
+     * must not turn a good link into an error and send somebody round OAuth again.
      */
     const apiSrc = readFileSync(join(ROOT, 'server/api.ts'), 'utf8');
     const cb = apiSrc.slice(apiSrc.indexOf('const linked = await linkProvider('));
-    const onLink = cb.slice(0, cb.indexOf('return back(linked'));
+    const onLink = cb.slice(0, cb.indexOf('if (!linked) return json(409'));
     check('⚠️ link: a completed GitHub link sweeps IMMEDIATELY — an hourly timer is the bug',
       /runStarSweep\(/.test(onLink), onLink.length ? 'found the callback' : 'CALLBACK NOT FOUND');
     check('...and the sweep is wrapped, so a GitHub outage cannot fail a link already committed',
@@ -8440,6 +8440,29 @@ async function main(): Promise<void> {
     await db2.close();
   }
 
+  // ------------------------------------------------ a ranked match called off while it was being written
+  {
+    const { Matchmaker } = await import('../server/matchmaking');
+    const { sanitizePlayer } = await import('../src/net/sanitize');
+    const rows = async () => (await db.query<{ n: number }>(`select count(*)::int as n from pending_matches`)).rows[0].n;
+    const before = await rows();
+    let clock = 0;
+    const mm = new Matchmaker({ now: () => (clock += 2000) }); // the real reads and the real pending_matches write
+    const sent: Record<string, string[]> = { a: [], b: [] };
+    const seat = (id: string) => ({
+      id, userId: `mm-${id}`, mode: '1v1' as const, homeRegion: 'iad', accessMs: 10, enqueuedAt: 0, expandBumps: 0,
+      player: sanitizePlayer({ name: id }), send: (m: { t: string }) => void sent[id].push(m.t),
+    });
+    mm.enqueue(seat('a'));
+    mm.enqueue(seat('b'));
+    const paired = mm.queueSizes()['1v1'] === 0;
+    mm.remove('a');
+    for (let i = 0; i < 100 && mm.queueSizes()['1v1'] === 0; i++) await new Promise((r) => setTimeout(r, 20));
+    check('⚠️ matchmaker/db: a cancel while the match is being written leaves no row, and the other player is searching again',
+      paired && (await rows()) === before && mm.queueSizes()['1v1'] === 1 && !sent.a.includes('matchAssigned') && !sent.b.includes('matchAssigned'),
+      JSON.stringify([paired, await rows(), sent]));
+  }
+
   // ------------------------------------------------ names: sign-up and the stored-name sweep
   {
     const { sweepNames } = await import('../server/db/nameSweep');
@@ -8480,6 +8503,37 @@ async function main(): Promise<void> {
     check('sweep: every change is in the audit log with the old name', log.length === 3 && log.some((l) => l.detail.from === 'quaffle king') && log.some((l) => l.detail.from === 'xxquaffle1'), JSON.stringify(log));
     const again = await sweepNames({ apply: true, adminId: 'mod' });
     check('sweep: a second run finds nothing', again.accounts.length === 0 && again.recordNames.length === 0 && again.recordRows === 0);
+
+    // names with characters nobody can see, from before `cleanName`
+    await repo.ensureProfile('nm-blank', '\u200b\u3164');
+    check('names: a sign-up name with nothing visible in it is stored as Player', (await handleOf('nm-blank')) === 'Player');
+    await repo.ensureProfile('nm-first', 'x\u200bAnn Two');
+    check('names: ...and one with hidden characters is stored without them', (await handleOf('nm-first')) === 'xAnn Two');
+    const put = (id: string, handle: string, username: string | null = null) =>
+      db.query(`insert into profiles (user_id, handle, username) values ($1, $2, $3)`, [id, handle, username]);
+    await put('hid-copy', 'Ann\u200b Quafflebury');
+    await put('hid-user', '\u200b\u200b', 'hidname');
+    await put('hid-none', '\u202e');
+    await put('hid-turn', '\u202eTurned');
+    await put('hid-emoji', '👨‍👩‍👧 fam');
+    await put('hid-space', 'Two  Spaces ');
+    await db.query(
+      `insert into records (user_id, mode, drivetrain, score, balance_version, config)
+       values ('hid-emoji', 'solo', 'mecanum', 5, 1, $1::jsonb)`,
+      [JSON.stringify({ spec: { name: '\u200b\u200b', teamName: 'Hid\u200bden', width: 17 } })],
+    );
+    const hidDry = await sweepNames({ apply: false, adminId: 'mod' });
+    const row = (id: string) => hidDry.accounts.find((a) => a.userId === id);
+    check('sweep: a dry run says what each hidden-character name becomes, and leaves emoji and spaces alone',
+      hidDry.accounts.length === 4 && row('hid-turn')?.to === 'Turned' && row('hid-user')?.to === 'hidname' && row('hid-none')?.to === 'Player', JSON.stringify(hidDry.accounts));
+    check('sweep: ...says when another account already shows the name, and still makes the change',
+      row('hid-copy')?.to === 'Ann Quafflebury' && row('hid-copy')?.shared === true && row('hid-turn')?.shared === false && (await handleOf('hid-copy')) === 'Ann\u200b Quafflebury');
+    check('sweep: ...and lists the record names it would fix', JSON.stringify(hidDry.recordFixes?.map((f) => f.to).sort()) === '["","Hidden"]', JSON.stringify(hidDry.recordFixes));
+    const hidDone = await sweepNames({ apply: true, adminId: 'mod' });
+    const hidSpec = (await db.query<{ config: { spec: Record<string, unknown> } }>(`select config from records where user_id = 'hid-emoji'`)).rows[0].config.spec;
+    check('sweep: applying it writes exactly that', (await handleOf('hid-copy')) === 'Ann Quafflebury' && (await handleOf('hid-none')) === 'Player' && hidDone.recordRows === 2 &&
+      hidSpec.teamName === 'Hidden' && hidSpec.name !== '\u200b\u200b' && !!hidSpec.name && hidSpec.width === 17, JSON.stringify(hidSpec));
+    check('sweep: ...and a second run finds nothing', (await sweepNames({ apply: false, adminId: 'mod' })).accounts.length === 0);
   }
 
   // ------------------------------------------------ the cloud watch (server/watch.ts)

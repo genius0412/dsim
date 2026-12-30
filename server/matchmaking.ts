@@ -1,6 +1,6 @@
 import { Room, type Client } from './room';
 import { persistMatch, persistDodges, persistBehaviour } from './persist';
-import { actFor, getRating, getSkill, createPendingMatch, clearRoomInvites, friendIdsOf } from './db/repo';
+import { actFor, getRating, getSkill, createPendingMatch, takePendingMatch, clearRoomInvites, friendIdsOf } from './db/repo';
 import { PLACEMENT_GAMES } from '../src/config';
 import { dbEnabled } from './db/pool';
 import type { GameId, Physics } from '../src/types';
@@ -332,10 +332,36 @@ export interface MatchmakerDeps {
   now?: () => number;
   /** override the staging step (default: Postgres pending_matches when dbEnabled) */
   stage?: StageFn;
+  /** override taking a staged match back (default: delete its pending_matches row when dbEnabled) */
+  unstage?: (code: string) => Promise<unknown>;
   /** override the rating read (default: Postgres elo_ratings when dbEnabled) */
   rating?: RatingFn;
   /** override the friends read (default: Postgres `friendships` when dbEnabled) */
   friends?: (userId: string) => Promise<string[]>;
+}
+
+/** thrown by `assign` when a member left while the match was being written: not a failure to log */
+const LEFT = new Error('a player left while the match was being written');
+const OTHER_TAB = 'You started a new search in another tab, so this one was cancelled.';
+
+/** an entry taken out of the queue is told why, on a socket that may already be gone */
+function tell(e: QueueEntry, message: string): void {
+  try {
+    e.send({ t: 'error', message });
+  } catch {
+    /* the socket went away; the entry is gone either way */
+  }
+}
+
+/** why two friends cannot be matched together, and what to do about it (see `bucketKey`) */
+function partySplit(a: QueueEntry, b: QueueEntry): string {
+  if ((a.game ?? 'decode') !== (b.game ?? 'decode')) {
+    return 'You and your friend picked different seasons. Choose the same season, then send a new challenge.';
+  }
+  if ((a.channel ?? 'stable') !== (b.channel ?? 'stable')) {
+    return 'You and your friend are on different DSIM sites. Open the same site, then send a new challenge.';
+  }
+  return 'You and your friend are on different versions of DSIM. Both refresh the page, then send a new challenge.';
 }
 
 let roomSeq = 0;
@@ -349,6 +375,7 @@ export class Matchmaker {
   private readonly staging = new Map<string, QueueEntry>();
   private readonly now: () => number;
   private readonly stage?: StageFn;
+  private readonly unstage?: (code: string) => Promise<unknown>;
   private readonly rating?: RatingFn;
   private readonly friends?: (userId: string) => Promise<string[]>;
   private readonly timer: ReturnType<typeof setInterval> | null;
@@ -358,6 +385,7 @@ export class Matchmaker {
     // default staging: write to Postgres so the host machine can claim it. Absent
     // (no injected stage AND no DB) ⇒ localStart fallback.
     this.stage = deps.stage ?? (dbEnabled ? (m) => createPendingMatch(m) : undefined);
+    this.unstage = deps.unstage ?? (dbEnabled ? (code) => takePendingMatch(code) : undefined);
     // default rating source: the act's elo_ratings row. Absent when the DB is off, which
     // leaves every entry unrated and pairing exactly as latency-only as it is today.
     this.rating =
@@ -389,6 +417,15 @@ export class Matchmaker {
     // client, so one robot takes the driver's input (a "ghost" they control) and
     // the other is left unmapped + frozen. Drop any prior entry for this user.
     if (entry.userId) this.removeUser(entry.userId, entry.id);
+    // A PARTY IS ONE BUCKET (`bucketKey`) or it is not a party. Checked here, when its second member
+    // arrives, and both are taken out and told: left in, they would wait for each other for ever.
+    const mate = entry.party ? this.queues[entry.mode].find((e) => e.party === entry.party) : undefined;
+    if (mate && bucketKey(mate) !== bucketKey(entry)) {
+      this.remove(mate.id);
+      const message = partySplit(mate, entry);
+      for (const e of [mate, entry]) tell(e, message);
+      return;
+    }
     entry.enqueuedAt = this.now();
     entry.expandBumps = entry.expandBumps ?? 0;
     this.queues[entry.mode].push(entry);
@@ -485,21 +522,18 @@ export class Matchmaker {
    * that tab — nothing happened in it.
    */
   private removeUser(userId: string, keepId: string): void {
+    // ...an entry whose match is being written included: `assign` then calls that match off
+    for (const e of [...this.staging.values()]) {
+      if (e.userId !== userId || e.id === keepId) continue;
+      this.staging.delete(e.id);
+      tell(e, OTHER_TAB);
+    }
     for (const mode of Object.keys(this.queues) as QueueMode[]) {
       const q = this.queues[mode];
       const before = q.length;
       const evicted = q.filter((e) => e.userId === userId && e.id !== keepId);
       this.queues[mode] = q.filter((e) => e.userId !== userId || e.id === keepId);
-      for (const e of evicted) {
-        try {
-          e.send({
-            t: 'error',
-            message: 'You started a new search in another tab, so this one was cancelled.',
-          });
-        } catch {
-          /* the socket went away; the entry is gone either way */
-        }
-      }
+      for (const e of evicted) tell(e, OTHER_TAB);
       if (this.queues[mode].length !== before) this.broadcastStatus(mode);
     }
   }
@@ -561,7 +595,8 @@ export class Matchmaker {
   }
 
   /**
-   * Put a group whose staging FAILED back in the queue it was taken from.
+   * Put a group whose match was NOT STAGED back in the queue it was taken from, in the places they
+   * held: the write failed, or one of them left while it was being made.
    *
    * Anyone who left in the meantime is skipped — `remove` drops their held entry, so a
    * missing one here means the player is gone and re-adding them would mint the same ghost
@@ -570,15 +605,19 @@ export class Matchmaker {
    * the next `tick`, which is a second away and not a microtask.
    */
   private restoreGroup(mode: QueueMode, group: QueueEntry[], err: unknown): void {
-    console.error('[mm] staging failed — returning the group to the queue:', err);
+    if (err !== LEFT) console.error('[mm] staging failed — returning the group to the queue:', err);
     let back = 0;
     for (const e of group) {
-      if (!this.staging.delete(e.id)) continue; // left or disconnected while staging
+      if (this.staging.get(e.id) !== e) continue; // left, disconnected or searched again while staging
+      this.staging.delete(e.id);
       if (this.queues[mode].some((x) => x.id === e.id)) continue; // already re-queued since
       this.queues[mode].push(e);
       back++;
     }
-    if (back) this.broadcastStatus(mode);
+    if (!back) return;
+    // the array order IS the queue order (`findMatch` anchors on the oldest), so back to the front
+    this.queues[mode].sort((a, b) => a.enqueuedAt - b.enqueuedAt);
+    this.broadcastStatus(mode);
   }
 
   /**
@@ -813,6 +852,12 @@ export class Matchmaker {
       game: group[0].game,
       physics: Matchmaker.stagedPhysics(group[0].game),
     });
+    // SOMEBODY LEFT WHILE IT WAS BEING WRITTEN (cancelled, closed the tab, searched in another): this
+    // match does not happen. Nobody has been sent to it, so the row goes and the rest are put back.
+    if (group.some((e) => this.staging.get(e.id) !== e)) {
+      await this.unstage?.(code).catch((e) => console.error('[mm] could not clear the match called off:', e));
+      throw LEFT;
+    }
     for (const e of group) e.send({ t: 'matchAssigned', mode, room: code, hostRegion });
     // A RATED CHALLENGE'S PARTY TOKEN IS SPENT the instant its match is staged — both
     // members necessarily cleared `challengeParty` to be queued under it at all, so

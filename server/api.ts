@@ -9,7 +9,8 @@ import { BALANCE_VERSION, SIM_DT } from '../src/config';
 import { monthsFor, policyFromEnv, whyNoMonths } from './kofi';
 import { coerceWindow, windowBounds } from './boardWindow';
 import { CHALLENGE_FORMATS, RETIRED_FORMATS, type AccessGroup } from '../src/net/protocol';
-import { sanitizeReplay } from '../src/net/sanitize';
+import { coerceName, sanitizeReplay } from '../src/net/sanitize';
+import { cleanName } from '../src/sim/cleanName';
 import { replayStaysLocal } from '../src/net/unranked';
 import { moderateName, scrubName, NAME_CHECK_BUSY } from './moderation';
 import { LAN_UPLOADS } from './lanUploads';
@@ -177,6 +178,7 @@ const SITE_WRITE_EXEMPT = new Set(['/api/kofi/webhook', '/api/user/delete', '/ap
  *   GET  /api/user/reports                   — the reports you filed and their status (JWT)
  *   GET  /api/link/<p>/start                 — the authorize URL for github|discord (JWT)
  *   GET  /api/link/<p>/callback              — the provider's redirect; 302s into /account
+ *   POST /api/link/<p>/finish {code,state}   — finish the link you started (Bearer JWT)
  *   POST /api/link/<p>/unlink                — drop the link and its reward (Bearer JWT)
  *   GET  /api/user/export                    — everything we hold about you (Bearer JWT)
  *   GET  /api/replay/<id>                    — 403 when the people in it have not published it
@@ -480,8 +482,8 @@ async function saveLanUpload(
           ? Math.max(0, Math.min(999999, Math.round(p.teamNumber)))
           : undefined;
         const [name, teamName] = await Promise.all([
-          scrubName(typeof p.name === 'string' ? p.name : '', 'Player'),
-          typeof p.teamName === 'string' ? scrubName(p.teamName, 'Team') : Promise.resolve(undefined),
+          scrubName(coerceName(p.name, ''), 'Player'),
+          typeof p.teamName === 'string' ? scrubName(cleanName(p.teamName, 48), 'Team') : Promise.resolve(undefined),
         ]);
         return {
           name,
@@ -740,7 +742,10 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse): Prom
       } catch {
         return json(400, { error: 'bad request' }), true;
       }
-      const clean = typeof handle === 'string' ? handle.trim() : '';
+      const clean = typeof handle === 'string' ? cleanName(handle) : '';
+      if (!clean && typeof handle === 'string' && handle.trim()) {
+        return json(400, { error: 'Other players couldn’t see that name. Use letters, numbers or emoji.' }), true;
+      }
       if (clean.length < 2 || clean.length > 24) {
         return json(400, { error: 'name must be 2–24 characters' }), true;
       }
@@ -985,15 +990,14 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse): Prom
     }
 
     /**
-     * LINKING AN EXTERNAL ACCOUNT — start, callback, unlink. `server/oauthLink.ts` holds the
-     * flow and says why the SERVER does the code exchange rather than trusting a client to
+     * LINKING AN EXTERNAL ACCOUNT — start, callback, finish, unlink. `server/oauthLink.ts` holds
+     * the flow and says why the SERVER does the code exchange rather than trusting a client to
      * name its own GitHub id.
      *
      * ⚠️ THE CALLBACK IS A BROWSER REDIRECT, NOT AN API CALL, so it cannot carry a Bearer
-     * token — which is exactly what the signed `state` is for: it carries the DSIM user id
-     * across the round trip, HMAC'd with a per-boot key and expiring in ten minutes. It also
-     * answers with a 302 back into the app rather than JSON, because a person is looking at
-     * it.
+     * token. It links NOTHING: it hands the code and the signed
+     * `state` (the DSIM user id, expiring in ten minutes) to the account page, which posts them
+     * back signed in, and `finish` links only when the account that started is the one asking.
      */
     /**
      * THE PUBLIC ORIGIN THIS REQUEST ARRIVED ON — what the provider must redirect back to,
@@ -1012,7 +1016,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse): Prom
       const host = siteHost(r) || 'localhost';
       return `${proto}://${host}`;
     };
-    const linkMatch = url.pathname.match(/^\/api\/link\/(github|discord)\/(start|callback|unlink)$/);
+    const linkMatch = url.pathname.match(/^\/api\/link\/(github|discord)\/(start|callback|finish|unlink)$/);
     if (linkMatch) {
       const provider = linkMatch[1] as LinkProvider;
       const action = linkMatch[2];
@@ -1045,6 +1049,64 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse): Prom
         return json(200, { unlinked: ok }), true;
       }
 
+      if (action === 'finish') {
+        // a POST, so the closed-site door above has already answered for it
+        if (req.method !== 'POST') return json(405, { error: 'POST only' }), true;
+        const user = await verifyAuthToken(bearer(req));
+        if (!user) return json(401, { error: 'You’re signed out, so nothing was linked. Sign in, then connect it again.' }), true;
+        let body: { code?: unknown; state?: unknown } | null;
+        try {
+          body = JSON.parse(await readBody(req, 8 * 1024));
+        } catch {
+          return json(400, { error: 'bad request' }), true;
+        }
+        const failed = (status: number): true => (json(status, { error: 'Couldn’t finish linking. Try again.' }), true);
+        const code = body?.code;
+        const who = typeof body?.state === 'string' ? readState(body.state) : null;
+        if (typeof code !== 'string' || !code || !who || who.provider !== provider) return failed(400);
+        // ⚠️ ONLY THE ACCOUNT THAT STARTED A LINK MAY FINISH IT, and before the code is spent
+        if (who.userId !== user.userId) {
+          return json(403, { error: 'You started linking from a different DSIM account, so nothing was linked. Press Connect to link it to this one.' }), true;
+        }
+        const providerUserId = await exchangeForId(provider, code, origin);
+        if (!providerUserId) return failed(502);
+        if (!dbEnabled) return failed(503);
+        await ensureProfile(user.userId, user.handle);
+        const linked = await linkProvider(user.userId, provider, providerUserId);
+        /**
+         * ⚠️ **SWEEP RIGHT NOW, BEFORE ANSWERING. A REWARD THAT ARRIVES IN AN HOUR IS
+         * INDISTINGUISHABLE FROM ONE THAT IS BROKEN**, and that is exactly how it read: the
+         * only thing that granted anything was `setInterval(…, 1 h)` in `server/index.ts`, so
+         * a person who linked saw their GitHub connected and NOTHING else, with no way to tell
+         * whether it had worked. Worse, the interval is created at boot, so every deploy pushed
+         * the first fire back another hour — on a day with several deploys it may never have
+         * run at all. (It had not: the live log had no `[rewards]` line.)
+         *
+         * So the link itself grants. It costs ONE GitHub request — the sweep reads the repo's
+         * stargazers, not the person, so it is the same single request whatever the reason for
+         * running it — and it means the account page can state what was earned as fact instead
+         * of asking somebody to come back later.
+         *
+         * ⚠️ AND IT CANNOT FAIL THE LINK. The link is already committed at this point; a
+         * GitHub outage, a bad token or a thrown query must not turn a successful link into an
+         * error and send somebody round the OAuth loop again to fix something that is not
+         * broken. The sweep's own fail-safe already declines to act on a list it does not
+         * trust, so the worst case here is that the hourly pass picks it up — which is the
+         * behaviour that existed before this block.
+         */
+        if (linked && provider === 'github') {
+          try {
+            await runStarSweep(process.env.GITHUB_STAR_REPO ?? 'genius0412/dsim', process.env.GITHUB_TOKEN, fetch, 'link');
+          } catch (e) {
+            console.error('[rewards] the on-link star sweep failed; the hourly pass will retry:', e);
+          }
+        }
+        // `false` means that external account already belongs to a DIFFERENT DSIM account —
+        // the 0047 anti-farm. It is a refusal the person needs to see, not a silent no-op.
+        if (!linked) return json(409, { error: 'That account is already linked to another DSIM profile.' }), true;
+        return json(200, { linked: true }), true;
+      }
+
       // ---- callback ----
       const code = url.searchParams.get('code');
       const state = url.searchParams.get('state');
@@ -1059,55 +1121,17 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse): Prom
        * origin. It is an env var rather than something the client hands to `/start`: the
        * client could name any origin, and a server that redirects wherever it is told is an
        * open redirect whatever else is signed around it.
+       *
+       * ⚠️ THE CODE AND STATE TRAVEL IN THE FRAGMENT, which no request and no Referer carries, and
+       * the first script in `index.html` takes them out of the address. A website older than that
+       * script reads only `?link=error` and says the link did not finish, which is then true.
        */
       const appOrigin = (process.env.APP_ORIGIN ?? '').replace(/\/$/, '');
-      const back = (q: string): true => {
-        res.writeHead(302, { location: `${appOrigin}/account?link=${q}`, 'cache-control': 'no-store' });
-        res.end();
-        return true;
-      };
-      if (!code || !state) return back('error');
-      const who = readState(state);
-      if (!who || who.provider !== provider) return back('error');
-      // THE CLOSED-SITE DOOR ABOVE ONLY SEES NON-GET REQUESTS, and this callback is a GET that
-      // writes (the link, and the reward sweep behind it). It is the one write the door skipped.
-      if (await lockdownRefusal(who.userId, 'site')) return back('closed');
-      const providerUserId = await exchangeForId(provider, code, origin);
-      if (!providerUserId) return back('error');
-      if (!dbEnabled) return back('error');
-      await ensureProfile(who.userId, '');
-      const linked = await linkProvider(who.userId, provider, providerUserId);
-      /**
-       * ⚠️ **SWEEP RIGHT NOW, BEFORE THE REDIRECT. A REWARD THAT ARRIVES IN AN HOUR IS
-       * INDISTINGUISHABLE FROM ONE THAT IS BROKEN**, and that is exactly how it read: the
-       * only thing that granted anything was `setInterval(…, 1 h)` in `server/index.ts`, so
-       * a person who linked saw their GitHub connected and NOTHING else, with no way to tell
-       * whether it had worked. Worse, the interval is created at boot, so every deploy pushed
-       * the first fire back another hour — on a day with several deploys it may never have
-       * run at all. (It had not: the live log had no `[rewards]` line.)
-       *
-       * So the link itself grants. It costs ONE GitHub request — the sweep reads the repo's
-       * stargazers, not the person, so it is the same single request whatever the reason for
-       * running it — and it means the page the callback bounces to can state what was earned
-       * as fact instead of asking somebody to come back later.
-       *
-       * ⚠️ AND IT CANNOT FAIL THE LINK. The link is already committed at this point; a
-       * GitHub outage, a bad token or a thrown query must not turn a successful link into
-       * `?link=error` and send somebody round the OAuth loop again to fix something that is
-       * not broken. The sweep's own fail-safe already declines to act on a list it does not
-       * trust, so the worst case here is that the hourly pass picks it up — which is the
-       * behaviour that existed before this block.
-       */
-      if (linked && provider === 'github') {
-        try {
-          await runStarSweep(process.env.GITHUB_STAR_REPO ?? 'genius0412/dsim', process.env.GITHUB_TOKEN, fetch, 'link');
-        } catch (e) {
-          console.error('[rewards] the on-link star sweep failed; the hourly pass will retry:', e);
-        }
-      }
-      // `false` means that external account already belongs to a DIFFERENT DSIM account —
-      // the 0047 anti-farm. It is a refusal the person needs to see, not a silent no-op.
-      return back(linked ? 'ok' : 'taken');
+      const who = state ? readState(state) : null;
+      const finish = code && state && who?.provider === provider ? `#${new URLSearchParams({ link: provider, code, state })}` : '';
+      res.writeHead(302, { location: `${appOrigin}/account?link=error${finish}`, 'cache-control': 'no-store' });
+      res.end();
+      return true;
     }
 
     // ---- per-account settings (read + write your own) ----------------------

@@ -1,4 +1,4 @@
-import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { LinkProvider } from './db/repo';
 
 /**
@@ -75,25 +75,25 @@ export function linkConfigured(provider: LinkProvider): boolean {
 }
 
 /**
- * THE STATE SECRET IS PER BOOT, ON PURPOSE.
+ * THE STATE KEY COMES FROM THE PROVIDER'S OWN CLIENT SECRET, so there is no extra secret to manage.
  *
  * A stateless signed `state` is what carries the DSIM user id across the redirect without a
- * server-side session table. It needs a key, and a per-boot random one is better here than
- * another env var for the owner to manage and rotate: the only cost is that a link in flight
- * across a deploy has to be started again, and the failure direction is a refusal rather
- * than an accepted forgery. There is nothing to leak in a restart.
+ * server-side session table. Every machine already holds the client secret, so a link started on one
+ * machine finishes on any other, and a deploy in the middle does not break it. (It was a random key
+ * per process, which refused every link that came back to a different machine.) The prefix keeps the
+ * key for this one purpose, and each provider has its own.
  */
-const STATE_KEY = randomBytes(32);
+function sign(provider: LinkProvider, payload: string): string {
+  return createHmac('sha256', `dsim-link-state:${process.env[PROVIDERS[provider].clientSecretEnv] ?? ''}`)
+    .update(payload)
+    .digest('base64url');
+}
 /** a link has to be completed promptly; a stale `state` is refused. */
 const STATE_TTL_MS = 10 * 60 * 1000;
 
-function sign(payload: string): string {
-  return createHmac('sha256', STATE_KEY).update(payload).digest('base64url');
-}
-
 export function makeState(provider: LinkProvider, userId: string, now = Date.now()): string {
   const payload = `${provider}.${Buffer.from(userId).toString('base64url')}.${now}`;
-  return `${payload}.${sign(payload)}`;
+  return `${payload}.${sign(provider, payload)}`;
 }
 
 /**
@@ -108,7 +108,8 @@ export function readState(state: string, now = Date.now()): { provider: LinkProv
   if (parts.length !== 4) return null;
   const [provider, user64, issued, sig] = parts;
   if (provider !== 'github' && provider !== 'discord') return null;
-  const expect = sign(`${provider}.${user64}.${issued}`);
+  if (!linkConfigured(provider)) return null; // no client secret, so nothing here was signed by us
+  const expect = sign(provider, `${provider}.${user64}.${issued}`);
   const a = Buffer.from(sig);
   const b = Buffer.from(expect);
   if (a.length !== b.length || !timingSafeEqual(a, b)) return null;

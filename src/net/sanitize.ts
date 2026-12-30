@@ -8,6 +8,7 @@ import { coerceSpec, coerceAssists, coerceStartPose, DEFAULT_SPEC, DEFAULT_ASSIS
 import { clamp } from '../math';
 import { standardizeSpec } from '../sim/standard';
 import { boundedFit } from '../sim/fitBudget';
+import { cleanName } from '../sim/cleanName';
 
 /**
  * SERVER-SIDE untrusted-input sanitization for the lobby model. Everything a
@@ -29,7 +30,7 @@ import { boundedFit } from '../sim/fitBudget';
  */
 
 export function coerceName(raw: unknown, fallback: string): string {
-  return typeof raw === 'string' && raw.trim() ? raw.slice(0, 24) : fallback;
+  return (typeof raw === 'string' && cleanName(raw, 24)) || fallback;
 }
 
 /**

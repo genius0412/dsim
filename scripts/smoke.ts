@@ -32374,6 +32374,45 @@ check('server: a socket has a limit on what is queued for it',
 }
 
 /**
+ * ONE NAME CLEANER (`src/sim/cleanName.ts`), at every door that takes a name: nothing invisible, no
+ * character that turns the text around it, at least one visible one, and real names left alone.
+ */
+{
+  const { cleanName } = await import('../src/sim/cleanName');
+  const wrong = (cases: [string, string][]): string =>
+    cases.filter(([a, b]) => cleanName(a) !== b || cleanName(b) !== b).map(([a]) => JSON.stringify(a)).join(' ');
+  const cleaned = wrong([
+    ['\u200b\u200b\u200b', ''], ['\u3164\u3164', ''], ['\u2800\u2800', ''], ['\u200d\u200d', ''], ['\u0301\u0301', ''],
+    ['\u202eevil name', 'evil name'], ['a\nb', 'a b'], ['\u200f\u05e9\u05dc\u05d5\u05dd', '\u05e9\u05dc\u05d5\u05dd'],
+    ['  Ada  Lovelace ', 'Ada Lovelace'], ['a\u00adb', 'ab'], ['x\ud83d', 'x'],
+  ]);
+  check('names: invisible, direction and control characters go, and a name of nothing else is empty', cleaned === '', cleaned);
+  const kept = ['TeamName', 'Équipe 東京', '👨‍👩‍👧 fam', '❤️', 'می‌خواهم', 'عربي ١', 'สมชาย ใจดี', 'न', 'क्षत्रिय', 'क्‍ष', 'Nguyễn Thị Hằng',
+    'Nguyễn'.normalize('NFD'), '🇻🇳 Linh', '🏴\u{e0067}\u{e0062}\u{e0065}\u{e006e}\u{e0067}\u{e007f} Tom', '👩🏾‍🚀 Ada', '👍🏽', '1️⃣ Robot', '🏳️‍🌈'];
+  check('names: emoji, flags and every script are left as typed', wrong(kept.map((k) => [k, k])) === '', wrong(kept.map((k) => [k, k])));
+  check('names: the length is measured after cleaning, and a cut never leaves half a character',
+    cleanName('\u200b'.repeat(30) + 'Ada', 24) === 'Ada' && cleanName('a'.repeat(23) + '😀', 24) === 'a'.repeat(23));
+  // the doors a socket has: join, update and watch, with the robot and team names on the spec
+  const blank = sanitizePlayer({ name: '\u200b\u3164', spec: { name: '\u200b', teamName: '\u202e\u200b' } });
+  check('names: a guest, robot or team with nothing visible in its name gets the default',
+    blank.name === 'Driver' && blank.spec.name === DEFAULT_SPEC.name && blank.teamName === '', JSON.stringify([blank.name, blank.spec.name, blank.teamName]));
+  const seat = { ...sanitizePlayer({ name: 'Ada', spec: { name: 'Rover', teamName: 'Team' } }), clientId: 'x' };
+  const patch = sanitizePlayerPatch({ name: '\u202eBob', spec: { name: 'a\nb', teamName: '\u200bNew Team' } }, seat);
+  check('names: ...and a rename in the room is cleaned the same way',
+    patch.name === 'Bob' && patch.spec?.name === 'a b' && patch.teamName === 'New Team', JSON.stringify([patch.name, patch.spec?.name, patch.teamName]));
+  // the doors that need a database and a token, in source
+  const api = readFileSync('server/api.ts', 'utf8').replace(/\r\n/g, '\n');
+  const idx = readFileSync('server/index.ts', 'utf8').replace(/\r\n/g, '\n');
+  const comps = readFileSync('server/competitions.ts', 'utf8').replace(/\r\n/g, '\n');
+  check('names: the account name is cleaned before its length is checked, and a blank one is told why',
+    /cleanName\(handle\) : '';\n\s*if \(!clean && typeof handle === 'string' && handle\.trim\(\)\) \{\n\s*return json\(400, \{ error: 'Other players couldn’t see that name\./.test(api));
+  check('names: so are an admin rename, a signed-in seat, a ranked search and every competition name',
+    /const handle = cleanName\(u\.searchParams\.get\('handle'\) \?\? ''\);/.test(idx) &&
+      /client\.player\.name = coerceName\(p\.handle, client\.player\.name\);/.test(idx) &&
+      /name: coerceName\(prof\?\.handle \|\| u\.handle, queuedPlayer\.name\)/.test(idx) && !/str\(b\.name/.test(comps));
+}
+
+/**
  * THE ROLE MODEL IS A DUO MODEL, AND IT IS ENFORCED RATHER THAN ASSERTED.
  *
  * `derivedRole` excluded only `allies.length < 2`, so a three- or four-strong alliance —
@@ -52848,6 +52887,43 @@ const scoreScreenRanked = (mode: '1v1' | '2v2') => {
 };
 const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBeh[] }) =>
   x.dodges.length + x.behaviour.reduce((n, b) => n + b.offenders.length, 0);
+
+/* THE REMATCH VOTE OPENS WHEN THE RATED MATCH IS FINAL (`Room.rematchClosed`). A client that is sent
+   no tally, or one with `need` 0, draws no button (`GameController.rematchTally`). */
+{
+  const tallies = (x: ReturnType<typeof scoreScreenRanked>, id: string) =>
+    x.rec[id].filter((m) => m.t === 'rematch') as Extract<ServerMsg, { t: 'rematch' }>[];
+  const voteAll = (x: ReturnType<typeof scoreScreenRanked>): void => {
+    for (const id of x.ids) x.room.onMessage(id, { t: 'rematch', on: true });
+  };
+  {
+    const x = scoreScreenRanked('1v1');
+    let tick = -1;
+    x.play({ atTick: [600, () => { voteAll(x); tick = x.room.worldForTest()?.tick ?? -1; }], atPost: () => voteAll(x) });
+    check('⚠️ ranked rematch: a vote by everyone in a live rated match does nothing, and it is rated at the end',
+      tick === 600 && x.outcomes.length === 1 && x.outcomes[0].ranked === true, JSON.stringify({ tick, o: x.outcomes.map((o) => o.ranked) }));
+    check('ranked rematch: one tally is sent, when the match is final', x.ids.every((id) => tallies(x, id).length === 1 && tallies(x, id)[0].need === 2 && tallies(x, id)[0].votes === 0),
+      JSON.stringify(tallies(x, 'red')));
+  }
+  for (const [name, leave] of [['leaves', (r: Room) => r.detach('red', undefined, true)], ['forfeits', (r: Room) => { r.abandonSlot('red'); r.detach('red', undefined, true); }]] as const) {
+    const x = scoreScreenRanked('1v1');
+    x.play({ silent: new Set(['red']), atTick: [600, () => leave(x.room)] });
+    check(`ranked rematch: a driver who ${name} mid-match leaves the other no dead REMATCH button`,
+      x.R.finalized && tallies(x, 'blue').length > 0 && tallies(x, 'blue').every((t) => t.need === 0), JSON.stringify(tallies(x, 'blue')));
+  }
+  {
+    const x = scoreScreenRanked('1v1');
+    x.play();
+    x.room.detach('red', undefined, true);
+    check('ranked rematch: ...nor does one who leaves from the results', tallies(x, 'blue').at(-1)?.need === 0, JSON.stringify(tallies(x, 'blue')));
+    const y = scoreScreenRanked('1v1');
+    y.room.advanceForTest(600);
+    y.room.detach('red', undefined, true);
+    y.room.detach('blue', undefined, true);
+    y.lapseGrace();
+    check('ranked rematch: a match that never finishes never sends a tally', !y.R.finalized && tallies(y, 'red').length + tallies(y, 'blue').length === 0);
+  }
+}
 
 {
   // every route off the score screen, in the settle window and once the results are up

@@ -4085,6 +4085,7 @@ export class Room {
   private finalizeMatch(): void {
     if (this.finalized || !this.world || !this.recorder) return;
     this.finalized = true;
+    if (this.ranked) this.broadcastRematch(); // the vote opens now (`rematchClosed`)
     // the match is DECIDED — free every single-game lock so players can immediately
     // start a fresh game (the room lingers in 'post' only for the results screen)
     this.releaseActiveUsers();
@@ -4358,9 +4359,18 @@ export class Room {
    *
    * In a matchmade room the rematch is UNRATED (`maybeRematch` clears `this.ranked`): it was a
    * second rated match that skipped the matchmaker, and its standing was judged like the first.
+   *
+   * ⚠️ AND IT OPENS WHEN THE RATED MATCH IS FINAL, not before: a vote in the middle restarted the
+   * match unrated, so its result and every penalty in it were never recorded. No tally is sent until
+   * then, and a client with no tally draws no button (`GameController.rematchTally`).
    */
+  private rematchClosed(): boolean {
+    return !!this.pendingMatch?.competition || (this.ranked && !this.finalized);
+  }
+
   private voteRematch(id: string, on: boolean): void {
     if (!this.clients.has(id)) return; // spectators do not get a vote
+    if (this.rematchClosed()) return;
     if (on) this.rematchVotes.add(id);
     else this.rematchVotes.delete(id);
     this.broadcastRematch();
@@ -4374,8 +4384,8 @@ export class Room {
   }
 
   private broadcastRematch(): void {
-    // no vote to show in a competition room (see the `rematch` case)
-    if (this.pendingMatch?.competition) return;
+    // no vote to show in a competition room (see the `rematch` case) or a live rated match
+    if (this.rematchClosed()) return;
     const ids = this.connectedDrivers();
     const votes = ids.filter((i) => this.rematchVotes.has(i)).length;
     /**
@@ -4388,8 +4398,11 @@ export class Room {
      * visibly missing from the roster. `matchSetups` is empty before the first match and after
      * a recycle, where the connected count is the only answer there is (and a one-driver record
      * room must keep reporting 1, or the client grows a 1/1 ballot where it shows a button).
+     *
+     * After a RATED match an empty seat reads 0, which draws no button at all: these were strangers
+     * and the one who left is in another queue. They get it back if the seat is filled again.
      */
-    const need = Math.max(ids.length, this.matchSetups.length);
+    const need = this.ranked && !this.rematchSeatsHeld() ? 0 : Math.max(ids.length, this.matchSetups.length);
     for (const c of this.clients.values()) {
       c.send({ t: 'rematch', votes, need, you: this.rematchVotes.has(c.id) });
     }
