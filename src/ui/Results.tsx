@@ -504,7 +504,7 @@ export function Results({
               'RING STAND / PARK',
               [
                 [
-                  'Descend / Ascend / Park',
+                  'Leave / Descend / Ascend / Park',
                   pair(hud.score.total - c.particlePts - c.foulPts, hud.oppScore.total - c.oppParticlePts - c.oppFoulPts),
                 ],
               ],
