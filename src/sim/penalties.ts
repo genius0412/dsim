@@ -21,7 +21,7 @@ import {
   robotIntersectsRect,
   robotPointVelocity,
 } from './physics';
-import { polyFeature } from './imported';
+import { polyFeature, polySatGap } from './imported';
 import { pushingGate, ZERO_CMD } from './goal';
 import { awardCard, awardFoul } from './scoring';
 import { autoIntakeOn } from './assists';
@@ -153,7 +153,9 @@ export function updatePenalties(
     // (from `SIM_PATCH` 30 what was billed is remembered with its episode: `holdEpisodes`)
     if (!C.simPatchAtLeast(world, 30) || phase !== 'transition') pen.possessionBilled = {};
     pen.possessionRebill = {};
-    pen.controlHeld = {};
+    // (...and clause B's instance too: cleared, a hold that ran on into TELEOP counted a second one)
+    const counted = C.simPatchAtLeast(world, 30) && phase === 'transition' ? Object.entries(pen.controlHeld).filter(([, s]) => s >= C.MOMENTARY_S) : [];
+    pen.controlHeld = Object.fromEntries(counted);
     pen.ballHold = {};
     pen.ballAnchor = {};
     pen.ballCarry = {};
@@ -361,7 +363,7 @@ function updatePossession(
     const ids = v30 ? new Set<number>() : undefined;
     const open = v30 && world.time - (pen.episodes[`G408:${r.id}`] ?? -Infinity) <= C.PENALTY_CLEAR;
     let controlled = controlledArtifacts(world, r, dt, intaking, undefined, ids);
-    if (ids) controlled = overGrace(world, r, dt, commands.get(r.id), ids, open, DECODE_OVER);
+    if (ids) controlled = overGrace(world, r, dt, commands, ids, open, DECODE_OVER);
     const over = controlled - C.POSSESSION_LIMIT;
 
     // CLAUSE B's clock: one continuous stretch of controlling 4+. The INSTANCE is counted
@@ -1044,6 +1046,7 @@ export interface OverRule {
  *
  * A loose one counts only while the robot is moving and not backing off it, or is pressing it on a wall. That is what
  * stops the clock when the driver lets go, rather than `POSSESSION_BRIDGE_S` later, and what leaves a parked robot out.
+ * Nor does one an opponent is shoving this robot onto, unless its own driver is really pushing at it too.
  *
  * `ids` holds the ones in `on` too. `open` is the caller's: this robot's violation has been called and has not ended. Returns the count the rule reads,
  * which is at most the limit until the clock runs out.
@@ -1052,7 +1055,7 @@ export function overGrace(
   world: World,
   r: RobotState,
   dt: number,
-  cmd: RobotCommand | undefined,
+  commands: Map<number, RobotCommand>,
   ids: ReadonlySet<number>,
   open: boolean,
   rule: OverRule,
@@ -1080,8 +1083,17 @@ export function overGrace(
   const most = aboard + mouth.size;
   if (!was && !open && Math.max(most, r.hopper.length + ids.size) <= rule.limit) return r.hopper.length + ids.size;
 
-  const stick = driveIntent(r, cmd);
+  const stick = driveIntent(r, commands.get(r.id));
   const push = hyp(stick.x, stick.y);
+  /** the sticks of the opponents up against this robot and driving into it */
+  const shoves: Vec2[] = [];
+  for (const y of world.robots) {
+    if (y.alliance === r.alliance || y.passive) continue;
+    const at = driveIntent(y, commands.get(y.id));
+    const e = escapeDir(y, r);
+    if (!e || at.x * e.x + at.y * e.y <= C.POSSESSION_SHOVED_STICK) continue;
+    if (polySatGap(robotHullWorld(y), robotHullWorld(r)).gap <= C.POSSESSION_SHOVED_GAP) shoves.push(at);
+  }
   /** is the driver pressing it on a solid, directly or through one more artifact? */
   const trapped = (b: Artifact, toward: number): boolean => {
     if (toward <= C.POSSESSION_WALL_STICK) return false;
@@ -1103,14 +1115,17 @@ export function overGrace(
     const dx = b.pos.x - r.pos.x;
     const dy = b.pos.y - r.pos.y;
     const d = Math.max(hyp(dx, dy), 1e-6);
+    const toward = (stick.x * dx + stick.y * dy) / d;
+    const forced = toward < C.POSSESSION_OWN_STICK && shoves.some((s) => (s.x * dx + s.y * dy) / d > C.POSSESSION_SHOVED_STICK);
     // how far it goes outward in the mouth, the roll off a pause included. A second's stop does not lose `brought`
-    const out = mouth.has(b) && (most > rule.limit || had > 0) ? (Math.max(0, (b.vel.x * dx + b.vel.y * dy) / d) * dt) / C.POSSESSION_CREEP_DIST : 0;
+    const out = !forced && mouth.has(b) && (most > rule.limit || had > 0) ? (Math.max(0, (b.vel.x * dx + b.vel.y * dy) / d) * dt) / C.POSSESSION_CREEP_DIST : 0;
     const c = round(clamp(had + (out || -leak), 0, 1 + C.POSSESSION_LEAK));
     if (c > 0) came[b.id] = c;
+    if (forced) continue;
     const pv = robotPointVelocity(r, b.pos);
     const going = hyp(pv.x, pv.y) > C.POSSESSION_MOVE_MIN && (pv.x * dx + pv.y * dy) / d >= -C.POSSESSION_PUSH_MIN;
     if (mouth.has(b) && going && (herded || brought(b))) taken++;
-    else if (mouth.has(b) && trapped(b, (stick.x * dx + stick.y * dy) / d)) walled++;
+    else if (mouth.has(b) && trapped(b, toward)) walled++;
     else if (herded && going) pushed++;
   }
 

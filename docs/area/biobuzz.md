@@ -2856,13 +2856,17 @@ lowered mouths and its solids.
 - **It is one clock per robot**, from the tick the count passes four, and it drains at `POSSESSION_LEAK` so flicking a pile
   along adds up. `pen.over[robot]` is `{ t, n, c }`: the share of the grace spent (1 is called), the count now, and per
   element how much of the 24 in below it has come.
-- **The driver is told before the call.** The event log pins `HOLDING 5 · LET ONE GO` (`HOLDING 6 · LET 2 GO`) for the
-  driver's own robot while `n` is over the limit and `t` is under 1, in DECODE from four too (`overLine`,
-  `docs/area/ui.md`). Once called, `CONTROL 5+` shows for 3 s, or `CONTROL 5+ MAJOR` for 3 s after each MAJOR. All three
+- **The driver is told before the call, and until the count is legal again.** The event log pins `HOLDING 5 · LET ONE GO` (`HOLDING 6 · LET 2 GO`) for the
+  driver's own robot while `n` is over the limit, for half a second at least, in DECODE from four too (`overLine`,
+  `docs/area/ui.md`). Once called, `CONTROL 5+` shows too, for 3 s, or `CONTROL 5+ MAJOR` for 3 s after each MAJOR. All three
   holds are on `world.time`, so they end in free drive as well.
 - **Letting go stops it at once.** A loose element counts only while the robot is moving and not backing off it, or is
   pressing it on a wall. Letting go 1 s after the cue, by stopping or backing off, drew nothing in 108 of 108 driven runs.
   A clock that ran on through `POSSESSION_BRIDGE_S` warned drivers who had already let go.
+- **An opponent cannot buy it.** A loose one does not count while an opponent is up against the robot
+  (`POSSESSION_SHOVED_GAP`) and driving into it and toward the element (`POSSESSION_SHOVED_STICK`), unless the robot's own
+  stick is half in or more toward the element (`POSSESSION_OWN_STICK`). A robot herding at full stick is called whoever
+  is touching or following it.
 - **"Going with the robot" is the herd test OR 24 in in the mouth at any speed** (`POSSESSION_CREEP_DIST`). The herd test
   never sees a push under 22 in/s, so creeping a fifth up the field was free. The distance is per ELEMENT: kept per robot,
   ploughing one pile made the next ball it met count on contact.
@@ -2873,7 +2877,8 @@ lowered mouths and its solids.
   `BB_CONTROL_AGAIN_S` (10 s). Five held for 60 s is six warnings and five MAJORs.
 - **Known gaps.** A full-speed run up the field ends before 1.5 s is up. Pulses of half stick or more throw the ball 5
   to 25 in ahead, so it is in the intake for under a quarter of the run and one crossing draws nothing. Two partners each
-  have their own clock.
+  have their own clock. Tapping extras along on a flat side with pulses, and creeping them on a flat side under 22 in/s, are
+  still free, as before.
 - **Measured** on 12 careless bot matches (`controlGuard` off, 2D and 3D): 32 warnings before, 1 now, for a POLLEN that
   rode on top of a full robot for 1.5 s.
 

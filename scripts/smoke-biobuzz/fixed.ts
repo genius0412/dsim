@@ -64,8 +64,9 @@ const PINS: Record<'2d' | '3d', string> = {
   // (2026-12-28, `SIM_PATCH` 23, no gate: 2D starts folded too. The stamped 2D pins, run with the intakes held down, did not move)
   // (and re-recorded for `SIM_PATCH` 25, a brief push of an opponent's NECTAR is bulldozing: the worldHash halves, the
   // physics, are unchanged and only the penalty state moved. Stamped 24 it is `PIN_2D_PATCH24`. The 3D run pushes none)
-  // (and for `SIM_PATCH` 30, G407's time to let one go: again only the penalty state. Stamped 29 it is `PIN_2D_PATCH29`)
-  '2d': 'fired=16 1599054066:97231230 4276006157:1153095542 2797984976:2318833153',
+  // (and for `SIM_PATCH` 30, G407's time to let one go: again only the penalty state, the shove an
+  // opponent gives a robot onto a fifth included. Stamped 29 it is `PIN_2D_PATCH29`)
+  '2d': 'fired=16 1599054066:1001901613 4276006157:1153095542 2797984976:2318833153',
   // (2026-12-28, `SIM_PATCH` 24, no gate: an intake is bolted on where the robot fits 18 in with it out. With every intake
   // folding again it is the pin it had, fired=14 3793651823:2177791772 426371831:2978112452. The 2D one did not move)
   '3d': 'fired=13 555305585:2638441665 1990622356:794631357',

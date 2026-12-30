@@ -414,7 +414,8 @@ export const SIM_VERSION = 7;
  *      · OVER-POSSESSION: a loose artifact stops counting `POSSESSION_BRIDGE_S` after the robot leaves it, both games.
  *        BIOBUZZ G407 gives a driver time to let one go (`overGrace`), one hold draws one MAJOR at most, and an
  *        unbroken hold is a new instance every `BB_CONTROL_AGAIN_S`. DECODE G408 gives the same time, at the same price
- *        as before, and one violation lasts until the robot has been within the limit for `PENALTY_CLEAR`.
+ *        as before, and one violation lasts until the robot has been within the limit for `PENALTY_CLEAR`. Neither game
+ *        counts a loose one an opponent is shoving the robot onto (`POSSESSION_SHOVED_STICK`).
  *      · THE AUTO-TO-TELEOP BREAK, both games: a foul already billed at the buzzer is not billed again for the same
  *        contact, and a count still running at the buzzer starts over (`holdEpisodes`).
  *
@@ -783,6 +784,12 @@ export const POSSESSION_SHOVE_DIST = 72; // in
 /** an artifact in a lowered intake that has come this far with the robot is being taken along, however slowly: the
  *  herd test never sees a push under `POSSESSION_HERD_SPEED` */
 export const POSSESSION_CREEP_DIST = 24; // in
+/** an opponent this close (in) and driving at this robot, and at the extra, with this much stick is shoving it onto the
+ *  extra. Not the robot's own doing... */
+export const POSSESSION_SHOVED_GAP = 1;
+export const POSSESSION_SHOVED_STICK = 0.25;
+/** ...unless its own driver is pushing at the extra with this much */
+export const POSSESSION_OWN_STICK = 0.5;
 /**
  * How often a CONTINUING over-possession is billed again.
  *

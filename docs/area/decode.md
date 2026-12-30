@@ -508,6 +508,8 @@ total. An older note here claimed the manual said 10/30; that was a PREVIOUS sea
       robot. DECODE's do not lift. The solids are the ones a robot can be PINNED against (`decodeSolid`).
     - Letting go stops the clock at once: a robot that has stopped, or is backing off, controls nothing loose. It drains at
       `POSSESSION_LEAK`, so flicking a pile along still adds up.
+    - An artifact an opponent is shoving the robot onto does not count, unless the robot's own stick is half in or more
+      toward it: rammed from behind, a full robot used to be charged for the ones at its mouth.
     - **THE PRICE IS UNCHANGED**: a MINOR per artifact over, topped up as the pile grows, and again every
       `POSSESSION_REBILL_S`. A count that flickers inside one violation bills nothing twice and is one clause-B instance. A
       full second within the limit (`PENALTY_CLEAR`) ends it, and the next has its own time.
@@ -564,7 +566,8 @@ total. An older note here claimed the manual said 10/30; that was a PREVIOUS sea
   - **EXCESSIVE is defined by the rule**: 5+ at once (clause A) or 3+ separate greater-than-
     MOMENTARY (glossary: "fewer than approximately 3 seconds", `MOMENTARY_S`) stretches of
     controlling 4+ (clause B — the manual reads "3 or more separate **violations** in a MATCH";
-    an older note here invented a manual typo). G408 cards a robot at most ONCE per match, per
+    an older note here invented a manual typo). From `SIM_PATCH` 30 those 3 s run from the CALL, not from first
+    contact, and one hold carried across the AUTO-to-TELEOP break is one stretch. G408 cards a robot at most ONCE per match, per
     its own "REPEATED excessive violations ... do not result in additional YELLOW CARDS".
   - ⚠️ **`POSSESSION_REBILL_S` IS A HOUSE RULE — G408 has no continuing clause.** Its violation
     line is one assessment, and the omission is deliberate: G422, G423 and G434 all carry
@@ -578,7 +581,8 @@ total. An older note here claimed the manual said 10/30; that was a PREVIOUS sea
   - **Known limit**: a robot WEAVING hard while pushing (±0.3 rad at 2 Hz) bats the clump apart
     and then genuinely controls only its own three, so it draws nothing. That is the count
     being honest, not the rule failing — but it does mean a flailing robot is cheaper than a
-    tidy one.
+    tidy one. Tapping extras along on a flat side with pulses, and creeping them on a flat side under 22 in/s
+    (`POSSESSION_HERD_SPEED`), are still free too, as before.
   - **The per-(robot,artifact) clocks are SWEPT** when an artifact stops being a loose ground
     ball, and cleared outside auto/teleop. They were only deleted on the not-touching path, so
     an artifact that got INTAKEN kept its clock all match — unbounded growth in `world.penalties`

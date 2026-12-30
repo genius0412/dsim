@@ -184,6 +184,7 @@ import {
   POSSESSION_CONFIRM,
   POSSESSION_LIMIT,
   PENALTY_CLEAR,
+  MOMENTARY_S,
   POSSESSION_GRACE,
   POSSESSION_REBILL_S,
   POSSESSION_SHOVE_DIST,
@@ -434,7 +435,9 @@ import {
   cueLoudness,
   pinViews,
   ruleCode,
+  heldLine,
   overLine,
+  OVER_HOLD_MS,
   strongestCue,
   type PenaltyCue,
 } from '../src/penaltyFeed';
@@ -12659,9 +12662,10 @@ const acquireTicks = (speed: number): number => Math.round(acquireSecs(speed) / 
     check('replay: ...where a world stamped SIM_PATCH 29 bills it, and again with nothing near the robot', minors(old) === 2, `${minors(old)} MINOR`);
     const w = scene({ side: 'rear' });
     // (slower than POSSESSION_SHOVE_DIST in POSSESSION_SHOVE_S, so it is the time that runs out)
-    go(w, 0.33, 3, () => over(w));
-    const t = go(w, 0.33, 4, () => minors(w) > 0);
-    check('G408 flat side: ...and pushed on, it is called at POSSESSION_SHOVE_S', near(t, POSSESSION_SHOVE_S), `${t.toFixed(2)} s`);
+    go(w, 0.255, 3, () => over(w));
+    const from = w.robots[0].pos.x;
+    const t = go(w, 0.255, 4, () => minors(w) > 0);
+    check('G408 flat side: ...and pushed on, it is called at POSSESSION_SHOVE_S', near(t, POSSESSION_SHOVE_S) && w.robots[0].pos.x - from < POSSESSION_SHOVE_DIST, `${t.toFixed(2)} s, ${(w.robots[0].pos.x - from).toFixed(0)} in`);
   }
   {
     const third = (patch?: number): World => {
@@ -12766,6 +12770,44 @@ const acquireTicks = (speed: number): number => Math.round(acquireSecs(speed) / 
     w.match.phase = 'teleop';
     tick(1.5);
     check('BREAK: an over-possession billed at the AUTO buzzer is not billed again when TELEOP starts', minors(w) === 1, `${minors(w)} MINOR`);
+  }
+  {
+    // clause B: one hold, already longer than MOMENTARY in AUTO, held on for longer than MOMENTARY in TELEOP
+    const { w, tick } = hand(60);
+    while (minors(w) === 0 && w.time < 9) tick(1 / 60);
+    tick(MOMENTARY_S + 0.2);
+    const before = w.penalties.controlInstances[0];
+    w.match.phase = 'transition';
+    tick(1);
+    w.match.phase = 'teleop';
+    tick(MOMENTARY_S + 1.5);
+    check('BREAK: one long hold on both sides of the break is one instance toward the card, not two', before === 1 && w.penalties.controlInstances[0] === 1, `${before} then ${w.penalties.controlInstances[0]}`);
+  }
+  {
+    /** a full robot with three at its intake and an opponent behind it, for 4 s: its stick, and the opponent's */
+    const rammed = (own: number, theirs: number): World => {
+      const w = createWorld('match', 7, (['blue', 'red'] as const).map((alliance, id) => ({ id, alliance, spec: { ...DEFAULT_SPEC }, assists: { ...DEFAULT_ASSISTS }, startIndex: 0 })));
+      w.match.phase = 'teleop';
+      w.match.phaseTimeLeft = 110;
+      for (const a of ['red', 'blue'] as const) w.humanPlayers[a].box = [];
+      const e = footprintExtents(DEFAULT_SPEC);
+      for (const r of w.robots) {
+        r.fieldCentric = false;
+        r.heading = 0;
+        r.pos = { x: r.id ? -41 - e.front - e.rear : -40, y: -30 };
+        r.hopper = r.id ? [] : ['green', 'green', 'green'];
+      }
+      w.balls = [];
+      for (let i = 0; i < 3; i++) lay(w, -40 + e.front + BALL_RADIUS + 0.5, -30 + (i - 1) * 5.2);
+      for (let t = 0; t < 4; t += SIM_DT) step(w, SIM_DT, new Map([[0, cmd({ driveY: own })], [1, cmd({ driveY: theirs })]]));
+      return w;
+    };
+    for (const own of [0, 0.2]) {
+      const w = rammed(own, 1);
+      check(`G408: a full robot at ${own} throttle, rammed from behind onto three, is not called for it`, minors(w) === 0 && !w.penalties.carded[0] && w.robots[0].pos.x > 20, `${minors(w)} MINOR, x ${w.robots[0].pos.x.toFixed(0)}`);
+    }
+    const herd = [0, 0.35, 1].map((theirs) => rammed(1, theirs));
+    check('G408: ...but one herding them at full throttle is, with an opponent touching it, following it or pushing it', herd.every((w) => minors(w) >= 2), herd.map(minors).join(' '));
   }
 }
 
@@ -28129,7 +28171,14 @@ const dumperSetup = (): RobotSetup => {
   };
   check('LET ONE GO (DECODE): shown at 4 before the call', line(4, 0) === 'HOLDING 4 · LET ONE GO', String(line(4, 0)));
   check('LET ONE GO (DECODE): ...and says how many when it is more than one', line(5, 0.9) === 'HOLDING 5 · LET 2 GO', String(line(5, 0.9)));
-  check('LET ONE GO (DECODE): nothing at the limit, or once it is called', line(3, 0.5) === null && line(4, 1) === null);
+  check('LET ONE GO (DECODE): nothing at the limit, called or not', line(3, 0.5) === null && line(3, 1) === null);
+  check('LET ONE GO (DECODE): still there once it is called, because holding on is charged again', line(4, 1) === 'HOLDING 4 · LET ONE GO', String(line(4, 1)));
+  {
+    const s = { line: null as string | null, at: -Infinity };
+    const blink = [heldLine(s, null, 0), heldLine(s, 'x', 100), heldLine(s, null, 180), heldLine(s, null, 100 + OVER_HOLD_MS - 1), heldLine(s, null, 100 + OVER_HOLD_MS)];
+    const long = [heldLine(s, 'y', 2000), heldLine(s, 'y', 4000), heldLine(s, null, 4100)];
+    check('LET ONE GO: a line up for 0.08 s stays readable for OVER_HOLD_MS, and a long one goes at once', JSON.stringify([blink, long]) === '[[null,"x","x","x",null],["y","y",null]]', JSON.stringify([blink, long]));
+  }
   check('LET ONE GO: never for a partner', line(4, 0) !== null && overLine(w, 1, 3) === null);
   check('LET ONE GO: a game with no such limit never shows it', simModuleFor('chain').controlLimit === undefined && overLine(w, 0, undefined) === null);
 
@@ -28146,12 +28195,12 @@ const dumperSetup = (): RobotSetup => {
     renderToStaticMarkup(createElement(EventLog, { hud: { overLine: over, toasts: [], phase: 'teleop' } as unknown as HudSnapshot, show: false }));
   check(
     'LET ONE GO: a pinned line in the event log, there with in-match messages off, and gone after',
-    log('HOLDING 4 · LET ONE GO').includes('<div class="eventlog-line eventlog-pinned">HOLDING 4 · LET ONE GO</div>') && !log(null).includes('eventlog-line'),
+    log('HOLDING 4 · LET ONE GO').includes('<div class="eventlog-line eventlog-pinned eventlog-over">HOLDING 4 · LET ONE GO</div>') && !log(null).includes('eventlog-line'),
     log('HOLDING 4 · LET ONE GO'),
   );
   check(
     'LET ONE GO: the HUD asks for the local robot, and never while watching',
-    readFileSync('src/game.ts', 'utf8').includes('overLine: this.spectator ? null : overLine(w, this.localRobotId, mod.controlLimit)'),
+    readFileSync('src/game.ts', 'utf8').includes('overLine: heldLine(this.overHeld, this.spectator ? null : overLine(w, this.localRobotId, mod.controlLimit), '),
   );
 }
 
@@ -38798,7 +38847,7 @@ function impPlayCheck(g: GameId): void {
 const L2_MECH_PINS: Record<string, string> = {
   // `decode` and `biobuzz` re-recorded 2026-12-30 for `SIM_PATCH` 30 (when an over-possession is one): the physics is
   // unchanged. `biobuzz`'s worldHash halves show it; `decode`'s moved too, because they include the score. The patch-29 runs must still be `L2_MECH_PINS_PATCH29`.
-  decode: 'held=3611 2430428444:3801413521 4058774007:1473459109 2817596130:3896282361',
+  decode: 'held=3611 2430428444:3464440516 4058774007:1473459109 2817596130:3896282361',
   chain: 'held=2913 280568408:432347152 3067491810:3978456955 2730570165:2501872899',
   // both re-recorded 2026-12-28 for `SIM_PATCH` 23, no gate: 2D starts folded, and the 3D scene's ramp tap in its first
   // four ticks is kept (with that tap taken out, the 3D run is bit-identical to the code before)
@@ -43304,9 +43353,9 @@ const IMP_REVIEW_HULLS: Record<string, ImportedRobot> = {
 // Both re-recorded 2026-12-30 for `SIM_PATCH` 30 (when an over-possession is one, so the foul points in the worldHash
 // too). Stamped 29 each still lands on the pin it had.
 const FX_PINS: Record<'teleop' | 'teleop @ patch 29' | 'auto' | 'auto @ patch 29', string> = {
-  teleop: 'fired=10 1000575407:2047327238 973562454:1216983768 381087064:981874031',
+  teleop: 'fired=10 1000575407:2432879158 973562454:1216983768 381087064:981874031',
   'teleop @ patch 29': 'fired=10 1820613857:1576364050 1451436679:823477921 1378729317:1398275420',
-  auto: 'fired=8 3464808430:341258262 651313304:2742060852 2252794951:4061176389',
+  auto: 'fired=8 3464808430:3394851999 651313304:3426095603 2252794951:4061176389',
   'auto @ patch 29': 'fired=8 431843382:2910236645 1945519580:504647061 861924408:79712380',
 };
 function fxPinCmd(w: World, i: number, tick: number): RobotCommand {

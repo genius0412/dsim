@@ -809,6 +809,25 @@ function overGraceChecks(check: Check): void {
       check(`G407 wall (${physics}): ...but not on a flat side, with hands off, or backing out`, [flat, off, back].every((x) => warns(x.w, 'G407') === 0), [flat, off, back].map((x) => said(x.w)).join(' / '));
     }
     {
+      /** a full robot with three at its intake and an opponent behind it, for 4 s: its stick, and the opponent's */
+      const rammed = (own: number, theirs: number): World => {
+        const w = field(physics, [{ id: 0, alliance: 'blue' }, { id: 1, alliance: 'red' }]);
+        const e = footprintExtents(w.robots[0].spec);
+        pose(w, 0, -40, 40, 0);
+        pose(w, 1, -41 - e.front - e.rear, 40, 0);
+        w.robots[0].hopper = ['yellow', 'yellow', 'yellow', 'yellow'];
+        for (let i = 0; i < 3; i++) put(w, physics, 'yellow', -40 + e.front + BB_POLLEN_R + 0.5, 40 + (i - 1) * 3.2);
+        drive(w, { 0: cmd({ driveY: own }), 1: cmd({ driveY: theirs }) }, 4);
+        return w;
+      };
+      for (const own of [0, 0.2]) {
+        const w = rammed(own, 1);
+        check(`G407 (${physics}): a full robot at ${own} throttle, rammed from behind onto three, is not called for it`, warns(w, 'G407') === 0 && w.robots[0].pos.x > 20, `x ${w.robots[0].pos.x.toFixed(0)} ${said(w)}`);
+      }
+      const herd = [0, 0.35, 1].map((theirs) => rammed(1, theirs));
+      check(`G407 (${physics}): ...but one herding them at full throttle is, with an opponent touching it, following it or pushing it`, herd.every((w) => warns(w, 'G407') === 1), herd.map(said).join(' / '));
+    }
+    {
       const { w } = scene(physics, { hopper: 0, n: 6, side: 'rear' });
       until(w, cmd({ driveY: -0.28 }), 3, () => cue(w) >= 5);
       const t = until(w, cmd({ driveY: -0.28 }), 4, () => warns(w, 'G407') > 0);

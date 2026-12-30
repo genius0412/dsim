@@ -90,7 +90,7 @@ import { InputManager } from './input/input';
 import { actionMode, effectiveBindings, type ControlBindings } from './input/bindings';
 import { Renderer } from './render/renderer';
 import { MatchAudio } from './audio';
-import { CardLedger, PenaltyCuePlayer, overLine, pinViews, type FedEvent, type PinView } from './penaltyFeed';
+import { CardLedger, PenaltyCuePlayer, heldLine, overLine, pinViews, type FedEvent, type PinView } from './penaltyFeed';
 import { ToastFeed, type Toast } from './toastFeed';
 import { cardSubject } from './sim/penaltyLog';
 import type { MatchResultInfo, NetSession, NetStatus, Snapshot } from './net/session';
@@ -482,7 +482,7 @@ export interface HudSnapshot {
    * nothing came within `RESULT_LOST_AFTER_S`. The results screen says so instead of waiting. */
   resultLost: boolean;
   toasts: Toast[];
-  /** this driver's own robot has too many and it is not a foul yet (`overLine`), else null */
+  /** this driver's own robot has too many, called or not (`overLine`), else null */
   overLine: string | null;
   /** multiplayer status (null in solo): stall target + desync + connection quality */
   net: NetStatus | null;
@@ -628,6 +628,7 @@ export class GameController {
   private authPins: PinView[] | null = null;
   /** the rule that drew each card, for the card signal (the world keeps only the colour) */
   private readonly cardLedger = new CardLedger();
+  private readonly overHeld = { line: null as string | null, at: -Infinity };
   private prevBeamOn: Record<number, number> = {}; // wheels-on-a-beam per robot (CR terrain SFX)
 
   /** which game this controller builds its INITIAL world for (solo: the player's
@@ -3942,7 +3943,7 @@ export class GameController {
           (this.matchOverAt !== null &&
             performance.now() - this.matchOverAt > RESULT_LOST_AFTER_S * 1000)),
       toasts: this.toasts.shown(performance.now()),
-      overLine: this.spectator ? null : overLine(w, this.localRobotId, mod.controlLimit),
+      overLine: heldLine(this.overHeld, this.spectator ? null : overLine(w, this.localRobotId, mod.controlLimit), performance.now()),
       net: this.session ? this.session.status() : null,
       spectators: this.session?.spectatorCount?.() ?? 0,
       rematch: this.rematchTally(),

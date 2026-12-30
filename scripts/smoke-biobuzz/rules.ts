@@ -2236,7 +2236,7 @@ function penaltyChecks(check: Check): void {
     const line = (id: number): string | null => overLine(w, id, simModuleFor('biobuzz').controlLimit);
     check('HUD: ...and its driver is told, but no other robot’s', line(0) === 'HOLDING 5 · LET ONE GO' && line(1) === null, `${line(0)} / ${line(1)}`);
     herd(five, POSSESSION_TAKE_S, 30);
-    check('HUD: ...until it is called', line(0) === null, String(line(0)));
+    check('HUD: ...and still told once it is called, because holding on is charged again', line(0) === 'HOLDING 5 · LET ONE GO', String(line(0)));
     check('G407: a HERDED pile of five warns — and the hopper is EMPTY', warnings() === 1, String(warnings()));
     check('G407: ...and the line names the COUNT, which is now hopper + herded',
       w.events.some((e) => e === 'WARNING - BLUE (G407 CONTROL of 5+ elements)'),

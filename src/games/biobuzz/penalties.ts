@@ -791,7 +791,7 @@ function bbG407Strategic(world: World, r: RobotState, v13: boolean, rule: string
   const latch = (bb.held[r.id] ??= {});
   // HUD markers, not gates: `hud.ts` counts `g407` for `controlMajor`, and a client from before it reads the flag.
   latch.g407billed = true;
-  (bb.g407 ??= {})[r.id] = (bb.g407[r.id] ?? 0) + 1;
+  if (simPatchAtLeast(world, 30)) (bb.g407 ??= {})[r.id] = (bb.g407[r.id] ?? 0) + 1;
   bbAwardFoul(world, r.alliance, 'major', rule);
   if (!v13 || latch.g407card) return;
   latch.g407card = true;
@@ -990,8 +990,9 @@ export function updateBiobuzzPenalties(
       controlled++;
     }
     if (v30 && ids && !r.passive) {
+      // (storage caps at four, so only a hand-built world has a hopper over the limit: nothing loose to let go, so no grace)
       const open = r.hopper.length > BB_CONTROL_LIMIT || g407open(r);
-      controlled = overGrace(world, r, dt, commands.get(r.id), ids, open, BB_OVER, geom, aboard?.get(r.id));
+      controlled = overGrace(world, r, dt, commands, ids, open, BB_OVER, geom, aboard?.get(r.id));
     }
     counts.set(r.id, controlled);
     if (ids) loose.set(r.id, ids);
@@ -1105,7 +1106,7 @@ export function updateBiobuzzPenalties(
    * each 5+ instance from the second onward, is its own MAJOR. (The card, above, is per MATCH,
    * and whether the MAJOR should be too is still the owner's call — see HANDOFF 2026-11-01.)
    *
-   * Nothing debounces it, because nothing needs to: `qualified5`/`qualified6` are the single
+   * Before `SIM_PATCH` 30 nothing debounced it: `qualified5`/`qualified6` are the single
    * tick a streak CROSSES `BB_MOMENTARY_S`, so a held pile qualifies once and then has to drop
    * below the count and climb back to qualify again. The flag is still SET, beside
    * the count `hud.ts`'s `controlMajor` reads (`bb.g407`), but nothing reads either here.
