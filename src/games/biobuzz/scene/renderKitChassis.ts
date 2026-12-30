@@ -15,7 +15,8 @@ type Way = 'x' | 'y';
 const stand = (g: THREE.BufferGeometry, at: readonly [number, number, number], ax: Way, s: 1 | -1): THREE.BufferGeometry =>
   g.rotateZ(ax === 'x' ? (s > 0 ? 0 : Math.PI) : s * (Math.PI / 2)).translate(...at);
 /** a flat button-head screw */
-const screw = (at: readonly [number, number, number], ax: Way, s: 1 | -1): THREE.BufferGeometry => paint(stand(turnedPart([[0, 0.14], [0.05, 0.1], [0.05, 0]], 6), at, ax, s), DARK_STEEL);
+const SCREW_HEAD = 0.05;
+const screw = (at: readonly [number, number, number], ax: Way, s: 1 | -1): THREE.BufferGeometry => paint(stand(turnedPart([[0, 0.14], [SCREW_HEAD, 0.1], [SCREW_HEAD, 0]], 6), at, ax, s), DARK_STEEL);
 const DARK_STEEL = '#474e57';
 
 /** a plate's face satin, and what a cutter left bright: its edges and the walls of its pockets */
@@ -91,7 +92,9 @@ function upperScrews(spec: RobotSpec): [number, number][] {
 function hardware(spec: RobotSpec): THREE.BufferGeometry[] {
   const out: THREE.BufferGeometry[] = [];
   for (const { s, p } of sidePlates(spec, 'high')) {
-    for (const [u, v] of p.t === BB_POD_T ? podScrews(spec) : upperScrews(spec)) out.push(screw([u, s * p.y, v], 'y', s));
+    // (sunk flush in an upper plate: a FLOWER ramp's arm goes by 0.03 in off its face)
+    const pod = p.t === BB_POD_T;
+    for (const [u, v] of pod ? podScrews(spec) : upperScrews(spec)) out.push(screw([u, s * (pod ? p.y : p.y - SCREW_HEAD + 0.01), v], 'y', s));
     for (const [u, v] of p.bosses)
       for (const [seg, line] of [[10, [[0, 0.44], [0.05, 0.42], [0.05, 0.27]]], [6, [[0, 0.17], [0.055, 0.17], [0.055, 0]]]] as const) out.push(paint(stand(turnedPart(line, seg), [u, s * p.y, v], 'y', s), STEEL));
   }

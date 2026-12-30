@@ -3,6 +3,7 @@
 **State: drawing only. No `SIM_PATCH`, no server deploy, no migration: the site alone.** Owner: "when the game starts doesnt the ramp fuse with the intake for a sec?" It did, on about 1 folding ramp robot in 11, in the first fifth of the swing.
 
 - `visorPath` (`renderIntakeLay.ts`) kept them apart at its 16 steps and not between them. It has 32 steps and looks between them now (`S`), tries every hinge height (`VISOR_Z`), and gives up at once where the robot alone allows no way. Lane RENDER looks at 49 poses of the way down, not 8, and fails on the old planner.
+- ⚠️ **Sweep the DETAILED robot** (`import scene/renderKit` or `bbLoadKit()`), which is what High draws: without it `buildRobotGroup` is the plain one, and a private sweep passed while lane RENDER failed. There the ramp's arm brushed the upper side plates' screw heads, so those are sunk flush (`renderKitChassis.ts`).
 - Each step also costs what it is off an even pace, or the finer steps turn the ramp first, wait, and then swing it. Laying out a ramp robot costs what it did (about 180 ms on the cloud box, three at once, 590 at most).
 
 # HANDOFF: 2026-12-29b (the FLOWER ramp clips nothing and is legal as it falls; `SIM_PATCH` 29)
