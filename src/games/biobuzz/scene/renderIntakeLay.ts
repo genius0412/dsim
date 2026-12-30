@@ -247,6 +247,34 @@ const within = (h: readonly Pt[], [x, z]: Pt): boolean =>
     const [bx, bz] = h[(i + 1) % h.length];
     return ((bx - ax) * (z - az) - (bz - az) * (x - ax)) / (Math.hypot(bx - ax, bz - az) || 1) > -0.08;
   });
+/** `within`, for a hull looked at thousands of times: its sides worked out once, then is any of `P` in it? */
+interface Sides {
+  P: readonly Pt[];
+  e: number[];
+  box: [x0: number, x1: number, z0: number, z1: number];
+}
+const sidesOf = (h: readonly Pt[], P: readonly Pt[]): Sides => ({
+  P,
+  e: h.flatMap(([ax, az], i) => {
+    const [bx, bz] = h[(i + 1) % h.length];
+    const d = Math.hypot(bx - ax, bz - az) || 1;
+    const [nx, nz] = [(az - bz) / d, (bx - ax) / d];
+    return [nx, nz, -nx * ax - nz * az];
+  }),
+  box: [Math.min(...P.map((k) => k[0])) - 0.08, Math.max(...P.map((k) => k[0])) + 0.08, Math.min(...P.map((k) => k[1])) - 0.08, Math.max(...P.map((k) => k[1])) + 0.08],
+});
+const anyIn = (P: readonly Pt[], { e, box }: Sides, near: number): boolean => {
+  for (const [x, z] of P) {
+    if (x < box[0] || x > box[1] || z < box[2] || z > box[3]) continue;
+    let i = 0;
+    while (i < e.length && e[i] * x + e[i + 1] * z + e[i + 2] > -near) i += 3;
+    if (i >= e.length) return true;
+  }
+  return false;
+};
+/** do two hulls come within `near` (0.08 in at most) of each other? */
+const meet = (a: Sides, b: Sides, near: number): boolean =>
+  a.box[0] < b.box[1] && b.box[0] < a.box[1] && a.box[2] < b.box[3] && b.box[2] < a.box[3] && (anyIn(a.P, b, near) || anyIn(b.P, a, near));
 /** the FLOWER ramp's arm in its folded frame, from the pivot, counter-clockwise */
 export function bbRampArmOutline(): Pt[] {
   return [[-0.3, -0.3], [0.3, -0.3], [1, 0.6], [0.98, 5.55], [0.62, 6.2], [0.2, 6.2], [0.42, 5.4], [0.5, 0.85], [-0.3, 0.3]];
@@ -596,40 +624,65 @@ export function bbIntakeLay(spec: RobotSpec, m: ReturnType<typeof bbMouths>[numb
   }
   /** THE ARMS THE RAMP IS ON ARE IN THE PLANE OF THE FRAME'S SIDE PLATES: does one round (`x`, `z`) at every point of
    *  `P` stay above those, and clear of what overhangs? */
-  const armClear = (P: readonly Pt[], a: number): boolean =>
-    P.every(([u, w]) => (u - a > rail || w - a > low(Math.min(u, rail)) + 0.05) && ![1, -1].some((q) => hits(u - a, u + a, q > 0 ? half - 0.28 : 0.16 - half, q > 0 ? half - 0.16 : 0.28 - half, w - a, w + a, 0.02)));
+  const armClear = (P: readonly Pt[], a: number, gap = 0.05): boolean =>
+    P.every(([u, w]) => (u - a > rail || w - a > low(Math.min(u, rail)) + gap) && ![1, -1].some((q) => hits(u - a, u + a, q > 0 ? half - 0.28 : 0.16 - half, q > 0 ? half - 0.16 : 0.28 - half, w - a, w + a, 0.02)));
   const line = ([x0, z0]: Pt, [x1, z1]: Pt): Pt[] => Array.from({ length: 9 }, (_, i): Pt => [x0 + ((x1 - x0) * i) / 8, z0 + ((z1 - z0) * i) / 8]);
-  const armsClear = (V: Pt, x: number, z: number, a: number): boolean => armClear(line(V, [x, z]), 0.34) && armClear(turned(RAMP_ARM, x, z, a), 0);
+  const armsClear = (V: Pt, x: number, z: number, a: number, gap?: number): boolean => armClear(line(V, [x, z]), gap === undefined ? 0.34 : 0.27, gap) && armClear(turned(RAMP_ARM, x, z, a), 0, gap);
   type Visor = NonNullable<BbIntakeLay['visor']>;
   /** THE RAMP'S WAY THERE, up and over its hinge: the smoothest run of arm and turn from its place in play to its place at
    *  the start that keeps its sheet clear of the stage folding meanwhile and of the robot, and its arms over the frame.
    *  Null where there is none. (A*: a step costs the squares of what it moves) */
-  const T = 16;
+  const T = 32;
   const N = 12;
-  let stages: { P: Pt[]; H: Pt[] }[][] = [];
+  /** looks a step: the way is clear between its steps too, not at each end of them alone */
+  const S = 2;
+  let stages: Sides[][] = [];
   const visorPath = (V: Visor): [number, number][] | null => {
     // (it may lean further out on the way than it ends)
     const most = Math.max(N, Math.min(31, Math.ceil((N * (1.9 - L.lean)) / Math.max(0.1, V.turn - L.lean))));
     if (!stages.length)
-      stages = Array.from({ length: T + 1 }, (_, i) => {
-        const p = stagePose(L, (L.fold * i) / T);
-        return [pts, wheelP].filter((q) => q.length).map((q) => { const P = q.map(([x, z]) => stageAt(L, x, z, p)); return { P, H: hull(P) }; });
+      stages = Array.from({ length: T * S + 1 }, (_, i) => {
+        const p = stagePose(L, (L.fold * i) / (T * S));
+        return [pts, wheelP].filter((q) => q.length).map((q) => { const P = q.map(([x, z]) => stageAt(L, x, z, p)); return sidesOf(hull(P), P); });
       });
-    const poses = new Map<number, { Q: Pt[]; H: Pt[]; x: number; z: number } | null>();
-    const free = (t: number, a: number, b: number): boolean => {
-      let at = poses.get(a * 32 + b);
+    const poses = new Map<number, Sides | null>();
+    const looked = new Map<number, boolean>();
+    // (`t`, `a` and `b` in parts of a step, `S` to each. Between two steps it has only to miss)
+    const posed = (a: number, b: number, mid = false): Sides | null => {
+      const key = (a * 32 * S + b) * 2 + +mid;
+      let at = poses.get(key);
       if (at === undefined) {
-        const arm = V.out + ((V.back - V.out) * a) / N;
-        const [x, z, turn] = [V.x + V.r * Math.cos(arm), V.z + V.r * Math.sin(arm), L.lean + ((V.turn - L.lean) * b) / N];
+        const arm = V.out + ((V.back - V.out) * a) / (N * S);
+        const [x, z, turn] = [V.x + V.r * Math.cos(arm), V.z + V.r * Math.sin(arm), L.lean + ((V.turn - L.lean) * b) / (N * S)];
         const c = rampPts(x, z, turn);
         const Q = dense(c, 0.5);
-        const ok = armsClear([V.x, V.z], x, z, turn) && !Q.some(([u, w]) => hits(u, u, -half, half, w, w) || (body && w < z1 && u < rail - 2.6) || w < low(u) + 0.2);
-        poses.set(a * 32 + b, (at = ok ? { Q, H: hull(c), x: Math.min(...c.map((k) => k[0])) - 0.08, z: Math.min(...c.map((k) => k[1])) - 0.08 } : null));
+        const ok = armsClear([V.x, V.z], x, z, turn, mid ? 0.01 : undefined) && !Q.some(([u, w]) => hits(u, u, -half, half, w, w, mid ? 0.02 : 0.08) || (body && w < z1 && u < rail - 2.6) || w < low(u) + (mid ? 0.05 : 0.2));
+        poses.set(key, (at = ok ? sidesOf(hull(c), Q) : null));
       }
-      if (!at) return false;
-      const { Q, H, x, z } = at;
-      return !stages[t].some((q) => q.P.some((k) => k[0] > x && k[1] > z && within(H, k)) || Q.some((k) => within(q.H, k)));
+      return at;
     };
+    const free = (t: number, a: number, b: number): boolean => {
+      const mid = t % S > 0;
+      const at = posed(a, b, mid);
+      if (!at) return false;
+      const key = (t * 32 * S + a) * 32 * S + b;
+      let ok = looked.get(key);
+      if (ok === undefined) looked.set(key, (ok = !stages[t].some((q) => meet(q, at, mid ? 0.02 : 0.08))));
+      return ok;
+    };
+    // is there a way past the robot alone, however long it took? Most that have none have none here, and that is quick to see
+    const been = new Set([0]);
+    const next: [number, number][] = [[0, 0]];
+    let through = false;
+    for (let q = next.pop(); q && !through; q = next.pop())
+      for (let da = 0; da <= 2; da++) for (let db = -2; db <= 2; db++) {
+        const [a, b] = [q[0] + da, q[1] + db];
+        if (a > N || b < 0 || b > most || been.has(a * 32 + b) || !posed(a * S, b * S) || !posed(a * S - da, b * S - db, true)) continue;
+        been.add(a * 32 + b);
+        next.push([a, b]);
+        through ||= a === N && b === N;
+      }
+    if (!through) return null;
     const left = (t: number, a: number, b: number): number => (t === T ? 0 : ((N - a) ** 2 + (N - b) ** 2) / (T - t));
     type Step = { t: number; a: number; b: number; cost: number; from: Step | null };
     const open: Step[][] = [];
@@ -640,18 +693,21 @@ export function bbIntakeLay(spec: RobotSpec, m: ReturnType<typeof bbMouths>[numb
       const q = open[i].pop()!;
       const key = (q.t * 32 + q.a) * 32 + q.b;
       if (done.has(key)) continue;
+      const f = q.from;
+      if (f && ![0, 1].every((k) => free(q.t * S - k, q.a * S - (q.a - f.a) * k, q.b * S - (q.b - f.b) * k))) continue;
       done.add(key);
-      if (q.t && !free(q.t, q.a, q.b)) continue;
       if (q.t === T) {
         const way: [number, number][] = [];
         for (let k: Step | null = q; k; k = k.from) way.unshift([k.a / N, k.b / N]);
         return way;
       }
       const t = q.t + 1;
-      for (let da = 0; da <= 3; da++) for (let db = -3; db <= 4; db++) {
+      for (let da = 0; da <= 2; da++) for (let db = -2; db <= 2; db++) {
         const [a, b] = [q.a + da, q.b + db];
-        if (a > N || b < 0 || b > most || N - a > 3 * (T - t) || N - b > 4 * (T - t) || b - N > 3 * (T - t)) continue;
-        const cost = q.cost + da * da + db * db;
+        if (a > N || b < 0 || b > most || N - a > 2 * (T - t) || Math.abs(N - b) > 2 * (T - t)) continue;
+        // (and what it is off an even pace, or it would do one, wait, and then the other)
+        const even = (N * t) / T;
+        const cost = q.cost + da * da + db * db + 0.1 * ((a - even) ** 2 + (b - even) ** 2);
         push({ t, a, b, cost, from: q });
         i = Math.min(i, Math.floor(4 * (cost + left(t, a, b))));
       }
@@ -693,7 +749,7 @@ export function bbIntakeLay(spec: RobotSpec, m: ReturnType<typeof bbMouths>[numb
         .filter(([x, z]) => x < rail - 0.12 && armsClear([x, z], L.rx, L.rz, L.lean) && armsClear([x, z], q.x, q.z, q.turn));
       if (!hinges.length) continue;
       tried.push(q);
-      for (const [x, z] of hinges.slice(0, 2)) {
+      for (const [x, z] of hinges) {
         const V: Visor = { x, z, r: Math.hypot(L.rx - x, L.rz - z), out: Math.atan2(L.rz - z, L.rx - x), back: Math.atan2(q.z - z, q.x - x), turn: q.turn, path: [] };
         if (V.back < V.out) V.back += 2 * Math.PI;
         const path = visorPath(V);

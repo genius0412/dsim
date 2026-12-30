@@ -1,3 +1,10 @@
+# HANDOFF: 2026-12-30 (the ramp and the intake no longer cut through each other as they come down)
+
+**State: drawing only. No `SIM_PATCH`, no server deploy, no migration: the site alone.** Owner: "when the game starts doesnt the ramp fuse with the intake for a sec?" It did, on about 1 folding ramp robot in 11, in the first fifth of the swing.
+
+- `visorPath` (`renderIntakeLay.ts`) kept them apart at its 16 steps and not between them. It has 32 steps and looks between them now (`S`), tries every hinge height (`VISOR_Z`), and gives up at once where the robot alone allows no way. Lane RENDER looks at 49 poses of the way down, not 8, and fails on the old planner.
+- Each step also costs what it is off an even pace, or the finer steps turn the ramp first, wait, and then swing it. Laying out a ramp robot costs what it did (about 180 ms on the cloud box, three at once, 590 at most).
+
 # HANDOFF: 2026-12-29b (the FLOWER ramp clips nothing and is legal as it falls; `SIM_PATCH` 29)
 
 **State: `SIM_PATCH` 29 is a SERVER change (server first, then the site). No migration.** Owner: "Robot still illegal with intake and ramp. The ramp goes into the robot." Right on both. Rules in `docs/area/biobuzz.md` (search "The FLOWER ramp" and "COUNTS AT ITS FURTHEST").

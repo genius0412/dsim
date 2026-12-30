@@ -972,6 +972,8 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
     it leans forward (`L.lean`) as far as a turret head over the mouth needs. **For the start its pivot goes up and over its
     hinge, back over the frame**, on an arm of its own (`L.visor`, `rampAt`, `poseRamp`), and the sheet stands in front of the folded stage.
     `visorPath` (A* over arm, turn and the stage's fold) keeps sheet, rails and arms clear of the stage and the robot all the way.
+    ⚠️ **It looks BETWEEN its 32 steps too (`S`).** Clear at every step and not between them, the sheet cut through the stage early in the
+    way down on 1 folding ramp robot in 11, and the lane, which looked in eighths, passed (owner, 2026-12-30: "doesnt the ramp fuse with the intake for a sec?"). It looks at 49 poses now.
     ⚠️ **ITS ARMS ARE IN THE SIDE PLATES' OWN PLANE** (0.16 to 0.28 in inside the mouth's edge), so they may only pass OVER those. They
     used to go down past the hinge, through the plates (owner, 2026-12-29: "The ramp goes into the robot"), and lane RENDER never
     compared the ramp with the still robot there. `intake/clear: ...nor do the ramp, its arms` does now. `RAMP_FOLDED` has to keep up with the drawn corners.
