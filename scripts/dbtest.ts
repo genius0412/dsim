@@ -8440,6 +8440,29 @@ async function main(): Promise<void> {
     await db2.close();
   }
 
+  // ------------------------------------------------ a ranked match called off while it was being written
+  {
+    const { Matchmaker } = await import('../server/matchmaking');
+    const { sanitizePlayer } = await import('../src/net/sanitize');
+    const rows = async () => (await db.query<{ n: number }>(`select count(*)::int as n from pending_matches`)).rows[0].n;
+    const before = await rows();
+    let clock = 0;
+    const mm = new Matchmaker({ now: () => (clock += 2000) }); // the real reads and the real pending_matches write
+    const sent: Record<string, string[]> = { a: [], b: [] };
+    const seat = (id: string) => ({
+      id, userId: `mm-${id}`, mode: '1v1' as const, homeRegion: 'iad', accessMs: 10, enqueuedAt: 0, expandBumps: 0,
+      player: sanitizePlayer({ name: id }), send: (m: { t: string }) => void sent[id].push(m.t),
+    });
+    mm.enqueue(seat('a'));
+    mm.enqueue(seat('b'));
+    const paired = mm.queueSizes()['1v1'] === 0;
+    mm.remove('a');
+    for (let i = 0; i < 100 && mm.queueSizes()['1v1'] === 0; i++) await new Promise((r) => setTimeout(r, 20));
+    check('⚠️ matchmaker/db: a cancel while the match is being written leaves no row, and the other player is searching again',
+      paired && (await rows()) === before && mm.queueSizes()['1v1'] === 1 && !sent.a.includes('matchAssigned') && !sent.b.includes('matchAssigned'),
+      JSON.stringify([paired, await rows(), sent]));
+  }
+
   // ------------------------------------------------ names: sign-up and the stored-name sweep
   {
     const { sweepNames } = await import('../server/db/nameSweep');

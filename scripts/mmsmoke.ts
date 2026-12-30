@@ -133,6 +133,69 @@ const namesOf = (m: PendingMatch | undefined): string =>
     mm2.queueSizes()['1v1'] === 1, String(mm2.queueSizes()['1v1']));
 }
 
+// ---- a player who leaves WHILE their match is being written is not in it ----
+// The write is a database round trip, so a cancel can land inside it. Sending the assignment
+// anyway put the player in a match they had left, and charged them for not turning up.
+{
+  type Got = { t: string; message?: string };
+  const got: Record<string, Got[]> = {};
+  const seat = (id: string, opts: Partial<QueueEntry> = {}): QueueEntry => {
+    got[id] = [];
+    return entry(id, '1v1', { send: (m) => got[id].push(m as Got), ...opts });
+  };
+  const assigned = (id: string): boolean => got[id].some((m) => m.t === 'matchAssigned');
+  /** a matchmaker whose write waits for `land()`, and the codes it was told to take back */
+  const slow = () => {
+    let clock = 0;
+    const rows = new Set<string>();
+    const waiting: (() => void)[] = [];
+    const mm = new Matchmaker({
+      now: () => ++clock,
+      stage: (m) => new Promise<void>((r) => { waiting.push(() => { rows.add(m.code); r(); }); }),
+      unstage: async (code) => rows.delete(code),
+    });
+    const settle = () => new Promise((r) => setTimeout(r, 0));
+    return { mm, rows, land: async () => { await settle(); for (const w of waiting.splice(0)) w(); await settle(); } };
+  };
+  {
+    const { mm, rows, land } = slow();
+    mm.enqueue(seat('a'));
+    mm.enqueue(seat('b'));
+    mm.enqueue(seat('c', { game: 'chain' })); // waiting behind them, and not their opponent
+    mm.remove('a');
+    await land();
+    check('⚠️ cancel while pairing: nobody is sent to the match, and its row is taken back', !assigned('a') && !assigned('b') && rows.size === 0, JSON.stringify([got, rows.size]));
+    check('cancel while pairing: the opponent is back in front of whoever came later',
+      mm.queuedPlayers().map((p) => p.userId).join() === 'u-b,u-c', JSON.stringify(mm.queuedPlayers()));
+    mm.enqueue(seat('d'));
+    await land();
+    check('cancel while pairing: ...and is matched with the next player', assigned('b') && assigned('d') && !assigned('a') && rows.size === 1);
+  }
+  {
+    // the same account searching in a second tab, during the write
+    const { mm, rows, land } = slow();
+    mm.enqueue(seat('a'));
+    mm.enqueue(seat('b'));
+    mm.enqueue(seat('a2', { userId: 'u-a' }));
+    await land();
+    check('second tab while pairing: the first tab is told its search was cancelled, and not matched',
+      !assigned('a') && got.a.filter((m) => /another tab/.test(m.message ?? '')).length === 1, JSON.stringify(got.a));
+    mm.tick();
+    await land();
+    check('second tab while pairing: the search that counts is the new one', assigned('a2') && assigned('b') && !assigned('a') && rows.size === 1, JSON.stringify(got));
+  }
+  {
+    // cancel, then search again on the SAME connection before the write lands
+    const { mm, rows, land } = slow();
+    mm.enqueue(seat('a'));
+    mm.enqueue(seat('b'));
+    mm.enqueue(seat('c'));
+    mm.enqueue(entry('a', '1v1', { send: (m) => got.a.push(m as Got) })); // pairs with c, both writes in flight
+    await land();
+    check('search again while pairing: one match, the new one', got.a.filter((m) => m.t === 'matchAssigned').length === 1 && assigned('c') && !assigned('b') && rows.size === 1 && mm.queueSizes()['1v1'] === 1, JSON.stringify([got, rows.size]));
+  }
+}
+
 // ---- open queue: the pre-existing behaviour must not have moved -------------
 {
   const { staged } = await pair([entry('a', '1v1')]);
@@ -294,6 +357,35 @@ const friendsOf = (table: Record<string, string[]>) => async (u: string): Promis
   if (inGroup === 2) {
     check('premade 2v2: and still on one alliance', al['p1'] === al['p2'], JSON.stringify(al));
   }
+}
+
+// ---- a party in two buckets is told, not matched and not left waiting --------
+{
+  const split = async (a: Partial<QueueEntry>, b: Partial<QueueEntry>) => {
+    const said: Record<string, string[]> = { p1: [], p2: [] };
+    const on = (id: string) => (m: ServerMsg) => { if (m.t === 'error') said[id].push(m.message); };
+    const { mm, staged } = await pair([
+      entry('s1', '2v2'),
+      entry('s2', '2v2'),
+      entry('p1', '2v2', { party: 'tok', partySize: 2, send: on('p1'), ...a }),
+      entry('p2', '2v2', { party: 'tok', partySize: 2, send: on('p2'), ...b }),
+    ]);
+    return { said, staged: staged.length, left: mm.queueSizes()['2v2'] };
+  };
+  for (const [name, a, b, words] of [
+    ['seasons', { game: 'chain' }, { game: 'decode' }, /different seasons\. Choose the same season, then send a new challenge\.$/],
+    ['versions', {}, { build: 'other-build' }, /different versions of DSIM\. Both refresh the page, then send a new challenge\.$/],
+    ['sites', { channel: 'alpha' }, {}, /different DSIM sites\. Open the same site, then send a new challenge\.$/],
+  ] as [string, Partial<QueueEntry>, Partial<QueueEntry>, RegExp][]) {
+    const r = await split(a, b);
+    check(`party on two ${name}: no match, both out of the queue, both told what to do`,
+      r.staged === 0 && r.left === 2 && r.said.p1.length === 1 && words.test(r.said.p1[0]) && r.said.p2.join() === r.said.p1.join(), JSON.stringify(r));
+  }
+  const same = await split({}, {});
+  check('party in one bucket: matched as before, and told nothing', same.staged === 1 && same.said.p1.length + same.said.p2.length === 0, JSON.stringify(same));
+  // no season on the wire is DECODE, and no channel is the main site: an older client and a newer one agree
+  const old = await split({ game: undefined }, { game: 'decode', channel: 'stable' });
+  check('party in one bucket: a field an older client leaves out is not a difference', old.staged === 1, JSON.stringify(old));
 }
 
 // ---- NEAREST-FIRST pairing (what makes the fast radius safe) ----------------

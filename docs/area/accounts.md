@@ -905,6 +905,12 @@ and refuses any group that puts two of them on opposite alliances (`friendsOppos
 `bestSplit` prefers a clash-free split, and a group with none is skipped). Cost: two friends
 alone in one bucket cannot match each other and wait for a third player. **`partySize` (2) is load-bearing** — the members enqueue seconds apart, and
 without it the first arrival reads as a complete unit and is swallowed by an open group.
+**A party is one bucket** (`bucketKey`: season, site, build): when its second member arrives in another one,
+`enqueue` takes both out and tells both what to do. The client learns of a new build within two minutes
+(`src/net/version.ts`), so after a deploy this is a refresh, and the open queue already splits the same way.
+**A player who leaves while the match is being WRITTEN is not in it**: `assign` checks the `staging` map after
+the write and, when a member is gone, deletes the row, sends nobody, and `restoreGroup` puts the rest back in
+their places. Leaving after `matchAssigned` is still a no-show.
 **The token is VERIFIED, never trusted** (`challengeParty` → `verifyParty`): it resolves
 against the real challenge row and only answers for an account named on it, so two clients
 can't agree on a string and stage themselves a rated match, and a guessed token can't join a

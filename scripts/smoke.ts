@@ -52796,6 +52796,43 @@ const scoreScreenRanked = (mode: '1v1' | '2v2') => {
 const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBeh[] }) =>
   x.dodges.length + x.behaviour.reduce((n, b) => n + b.offenders.length, 0);
 
+/* THE REMATCH VOTE OPENS WHEN THE RATED MATCH IS FINAL (`Room.rematchClosed`). A client that is sent
+   no tally, or one with `need` 0, draws no button (`GameController.rematchTally`). */
+{
+  const tallies = (x: ReturnType<typeof scoreScreenRanked>, id: string) =>
+    x.rec[id].filter((m) => m.t === 'rematch') as Extract<ServerMsg, { t: 'rematch' }>[];
+  const voteAll = (x: ReturnType<typeof scoreScreenRanked>): void => {
+    for (const id of x.ids) x.room.onMessage(id, { t: 'rematch', on: true });
+  };
+  {
+    const x = scoreScreenRanked('1v1');
+    let tick = -1;
+    x.play({ atTick: [600, () => { voteAll(x); tick = x.room.worldForTest()?.tick ?? -1; }], atPost: () => voteAll(x) });
+    check('⚠️ ranked rematch: a vote by everyone in a live rated match does nothing, and it is rated at the end',
+      tick === 600 && x.outcomes.length === 1 && x.outcomes[0].ranked === true, JSON.stringify({ tick, o: x.outcomes.map((o) => o.ranked) }));
+    check('ranked rematch: one tally is sent, when the match is final', x.ids.every((id) => tallies(x, id).length === 1 && tallies(x, id)[0].need === 2 && tallies(x, id)[0].votes === 0),
+      JSON.stringify(tallies(x, 'red')));
+  }
+  for (const [name, leave] of [['leaves', (r: Room) => r.detach('red', undefined, true)], ['forfeits', (r: Room) => { r.abandonSlot('red'); r.detach('red', undefined, true); }]] as const) {
+    const x = scoreScreenRanked('1v1');
+    x.play({ silent: new Set(['red']), atTick: [600, () => leave(x.room)] });
+    check(`ranked rematch: a driver who ${name} mid-match leaves the other no dead REMATCH button`,
+      x.R.finalized && tallies(x, 'blue').length > 0 && tallies(x, 'blue').every((t) => t.need === 0), JSON.stringify(tallies(x, 'blue')));
+  }
+  {
+    const x = scoreScreenRanked('1v1');
+    x.play();
+    x.room.detach('red', undefined, true);
+    check('ranked rematch: ...nor does one who leaves from the results', tallies(x, 'blue').at(-1)?.need === 0, JSON.stringify(tallies(x, 'blue')));
+    const y = scoreScreenRanked('1v1');
+    y.room.advanceForTest(600);
+    y.room.detach('red', undefined, true);
+    y.room.detach('blue', undefined, true);
+    y.lapseGrace();
+    check('ranked rematch: a match that never finishes never sends a tally', !y.R.finalized && tallies(y, 'red').length + tallies(y, 'blue').length === 0);
+  }
+}
+
 {
   // every route off the score screen, in the settle window and once the results are up
   type Route = 'menu' | 'reload' | 'abandon';
