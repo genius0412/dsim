@@ -70,7 +70,12 @@ env:
   VERSION: 0.2.${{ github.run_number }}
 
 jobs:
+  # the same checks a pull request gets. Red here: no draft, no build, nothing published.
+  test:
+    uses: ./.github/workflows/ci.yml
+
   draft:
+    needs: test
     runs-on: ubuntu-latest
     permissions:
       contents: write
