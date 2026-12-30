@@ -4,6 +4,7 @@ import { PIN_END_S, PIN_ESCAPE_DIST, PIN_SECONDS, PIN_STUCK_SPEED, POSSESSION_CO
 import { closestPointOnRobot, driveIntent, robotCorners, robotExtents, robotHullWorld, robotPointVelocity } from '../../sim/physics';
 import { polyFeature, polyGap, polySatGap } from '../../sim/imported';
 import { foulEventText, warningEventText } from '../../sim/penaltyLog';
+import { robotsEnabled } from '../../sim/match';
 import { awardCard } from '../../sim/scoring';
 import { type ControlGeometry, controlKeyLive, controlledArtifacts, holdEpisodes, isPinning, type OverRule, overGrace, putThere, ramsAcross } from '../../sim/penalties';
 import { bbPinPath, bbPinSolid } from './colliders';
@@ -142,7 +143,8 @@ export function bbAwardFoul(
  * `offender` is the alliance whose HIVE spilled the element, and the ROBOT is what the line
  * names — a robot may perfectly well catch the OPPONENT's spill, and the rule does not care
  * whose hive it fell out of. Billed once PER ELEMENT, by construction: `contacts3d.ts` deletes
- * the tag in the same breath, and an element has exactly one first contact.
+ * the tag in the same breath, and an element has exactly one first contact. From `SIM_PATCH` 30 only
+ * for an element the robot KEEPS: `bbTouchSpill`, `bbSpillKept`.
  *
  * ⚠️ 3D ONLY. The 2D pipeline hands a spill straight to the tiles (`spillPoses`), so there is no
  * flight and no first contact to catch — `penalties.ts` has always recorded G409 as "not
@@ -152,6 +154,37 @@ export function bbBillG409(world: World, spilledBy: Alliance, robotId: number): 
   const robot = world.robots.find((r) => r.id === robotId);
   if (!robot) return;
   bbAwardFoul(world, robot.alliance, 'warning', `G409 caught ${spilledBy.toUpperCase()}'s spilling SCORING ELEMENT`);
+}
+
+/** HOW LONG AFTER THE FIRST TOUCH A ROBOT KEEPING A SPILLED ELEMENT HAS CAUGHT IT (s). `APPROX`: ours */
+export const BB_G409_KEEP_S = 1.5;
+
+/**
+ * G409 IS FOR AN ELEMENT THE ROBOT KEEPS, NOT ONE THAT BOUNCES OFF IT (`SIM_PATCH` 30). Of 51 first touches in four 3D
+ * bot matches, 5 were kept. Kept is in the hopper, or riding on or under the frame (`bbAboard`), within `BB_G409_KEEP_S`
+ * of the touch. Practice dummies draw nothing, and neither does anyone while robots are off.
+ *
+ * The recommended answer, awaiting the owner's OK (the manual says "catch or deflect"): drop the patch test in
+ * `contacts3d.ts` that calls `bbTouchSpill` and every first touch warns again.
+ */
+export function bbTouchSpill(world: World, id: number, from: Alliance, by: number): void {
+  if (!robotsEnabled(world) || world.robots.find((r) => r.id === by)?.passive) return;
+  (world.biobuzz!.caught ??= {})[id] = { by, from, at: world.time };
+}
+
+/** ...and the warning, once, when the robot that touched it turns out to have kept it. Every 3D tick. */
+export function bbSpillKept(world: World): void {
+  const bb = world.biobuzz!;
+  if (!bb.caught) return;
+  for (const id of Object.keys(bb.caught).map(Number).sort((a, b) => a - b)) {
+    const c = bb.caught[id];
+    const st = world.balls.find((b) => b.id === id)?.state;
+    const kept = (st?.kind === 'held' && st.robot === c.by) || (bb.aboard?.[`${c.by}:${id}`] ?? 0) >= POSSESSION_CONFIRM;
+    if (robotsEnabled(world) && kept) bbBillG409(world, c.from, c.by);
+    else if (robotsEnabled(world) && world.time - c.at <= BB_G409_KEEP_S) continue;
+    delete bb.caught[id];
+  }
+  if (Object.keys(bb.caught).length === 0) delete bb.caught;
 }
 
 /**

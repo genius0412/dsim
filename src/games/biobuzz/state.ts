@@ -350,6 +350,9 @@ export interface BiobuzzState {
    * the 2D pipeline is byte-identical, exactly as it is for `physics` itself.
    */
   spill?: Record<number, Alliance>;
+  /** A SPILLED ELEMENT A ROBOT TOUCHED FIRST, by element id (3D only, `SIM_PATCH` 30): the robot, the alliance whose HIVE
+   * spilled it and when. G409 warns if that robot keeps it (`bbSpillKept`). Absent unless one is being watched. */
+  caught?: Record<number, { by: number; from: Alliance; at: number }>;
   /** the four FLOWERS, in `BB_FLOWERS` order (F1…F4). A fixed-length tuple because there are
    * exactly four and the index IS the id everywhere else — a variable-length array would let
    * a bug produce a fifth flower that renders and scores. DRAFT. */

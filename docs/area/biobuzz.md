@@ -2845,6 +2845,18 @@ penalties." Both per-robot latches are gone from `penalties.ts`.
 - The rules lane's `bill()` now advances `world.time`, because `step.ts` does and the window is
   measured against it. A fixture with a frozen clock holds every window open forever.
 
+## 2026-12-30 — PINS ON THE HIVE BARS, AND G409 FOR WHAT A ROBOT KEEPS (`SIM_PATCH` 30)
+
+- **G421 sees the HIVE frame bars** (`bbPinPath`). The pin test looked at one point `PIN_WALL_SLOP` (3 in) past the robot, and
+  a bar is 1 in thick, so it looked straight past it: a robot held on a bar that pushed back was not pinned, and one that
+  drove itself into the bar cost whoever leaned on it 20 points every 3 s. It looks every half inch on the way now. DECODE's
+  own test is unchanged.
+- **G409 warns for a spilled element the robot KEEPS**: in its hopper, or riding on its frame, within `BB_G409_KEEP_S`
+  (1.5 s) of touching it first (`bbTouchSpill`, `bbSpillKept`, `bb.caught`). One that bounces off is free: four 3D bot matches drew 51
+  warnings before and 5 after. Never for a practice dummy, nor while robots are off. ⚠️ The recommended answer, awaiting the
+  owner's OK: the manual says "catch or deflect", and it was once PER ELEMENT touched. The `bbTouchSpill` branch in
+  `contacts3d.ts` is the line to take out.
+
 ## 2026-12-30 — LET ONE GO: A BUMP IS FREE, TAKING A FIFTH WITH YOU IS NOT (`SIM_PATCH` 30)
 
 Baron's ruling, for both games. The manual gives no times, so every number here is ours, and they are shared
