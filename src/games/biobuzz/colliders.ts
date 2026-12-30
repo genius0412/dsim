@@ -1,4 +1,5 @@
 import type { FieldColliders, StaticSpec } from '../types';
+import { PIN_WALL_SLOP } from '../../config';
 import { dcos, dsin } from '../../math';
 import {
   BB_FLOWER_D,
@@ -110,6 +111,13 @@ export const BB_WALL_COUNT = walls.length;
 /** every static the field declares — walls + frame bars + flower feet. Smoke asserts this
  * against the pieces it knows about, so a solid added without a check fails the count. */
 export const BB_SOLID_COUNT = biobuzzColliders.statics.length;
+
+/** `PinSolid` for this field (`SIM_PATCH` 30): is there a solid on the way? A look every half inch, for bars 1 in thick */
+export function bbPinPath(from: { x: number; y: number }, to: { x: number; y: number }): boolean {
+  const n = 2 * PIN_WALL_SLOP;
+  for (let i = 0; i <= n; i++) if (bbPinSolid({ x: from.x + ((to.x - from.x) * i) / n, y: from.y + ((to.y - from.y) * i) / n })) return true;
+  return false;
+}
 
 /**
  * Is this field point inside something a robot cannot drive through? — the `PinSolid` G422/G421

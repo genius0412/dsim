@@ -1,12 +1,12 @@
 import type { Alliance, Artifact, RobotCommand, RobotState, Vec2, World } from '../../types';
 import { dcos, dsin, hyp } from '../../math';
-import { PIN_END_S, PIN_ESCAPE_DIST, PIN_SECONDS, PIN_STUCK_SPEED, POSSESSION_CONFIRM, POSSESSION_CONTROL_MARGIN, POSSESSION_LEAK, POSSESSION_MOVE_MIN, simPatchAtLeast } from '../../config';
+import { PIN_END_S, PIN_ESCAPE_DIST, PIN_SECONDS, PIN_STUCK_SPEED, POSSESSION_CONFIRM, POSSESSION_CONTROL_MARGIN, POSSESSION_LEAK, POSSESSION_MOVE_MIN, SHOVED_NEAR, simPatchAtLeast } from '../../config';
 import { closestPointOnRobot, driveIntent, robotCorners, robotExtents, robotHullWorld, robotPointVelocity } from '../../sim/physics';
 import { polyFeature, polyGap, polySatGap } from '../../sim/imported';
 import { foulEventText, warningEventText } from '../../sim/penaltyLog';
 import { awardCard } from '../../sim/scoring';
-import { type ControlGeometry, controlKeyLive, controlledArtifacts, holdEpisodes, isPinning, type OverRule, overGrace } from '../../sim/penalties';
-import { bbPinSolid } from './colliders';
+import { type ControlGeometry, controlKeyLive, controlledArtifacts, holdEpisodes, isPinning, type OverRule, overGrace, putThere, ramsAcross } from '../../sim/penalties';
+import { bbPinPath, bbPinSolid } from './colliders';
 import {
   BB_FLOWER_UNLOCK_S,
   BB_FOUL_SLOP,
@@ -43,7 +43,7 @@ import { biobuzzPhysics } from './state';
  * repeat clauses are counted in VIOLATIONS, not in seconds (§10.6).
  *
  * ── KEYS NAME THE INSTANCE, NOT THE RULE ────────────────────────────────────
- * `g402-<offender>-<victim>`, `g410-<element id>`, `g407-<robot>`. Two simultaneous
+ * `g402-<offender>-<victim>` (and `g402-<offender>`: one crossing is one foul), `g410-<element id>`, `g407-<robot>`. Two simultaneous
  * violations of one rule must be two keys or they collapse into one award, and a violation
  * that moves from one victim to another must re-fire.
  *
@@ -882,6 +882,7 @@ export function updateBiobuzzPenalties(
       pen.ballAnchor = {};
       pen.ballCarry = {};
       delete pen.over;
+      delete pen.put;
     }
     /**
      * ...and the PIN CLOCKS go with it (DECODE's too, from `SIM_PATCH` 30), or a pin live at the
@@ -1193,6 +1194,13 @@ export function updateBiobuzzPenalties(
   // ⚠️ THE PHASE TEST COMES FIRST. It used to sit AFTER `bbRobotsContact`, so every opposing pair
   // paid two `robotCorners` allocations and a four-axis SAT on every tick of the two-minute
   // TELEOP for an answer the next line threw away. G421 asks the same question for itself.
+  const put = new Set<number>(); // the robots an opponent shoved over
+  if (isAuto && v30) {
+    for (const r of world.robots) {
+      const want = r.alliance === 'red' ? 1 : -1;
+      if (putThere(world, r, `g402-${r.id}`, r.pos.x * want > -SHOVED_NEAR, bbIntrusion(r) > BB_G402_CROSS_IN, { x: want, y: 0 }, commands)) put.add(r.id);
+    }
+  }
   for (let i = 0; isAuto && i < world.robots.length; i++) {
     for (let j = i + 1; j < world.robots.length; j++) {
       const A = world.robots[i];
@@ -1277,11 +1285,19 @@ export function updateBiobuzzPenalties(
          *
          * Measured before this: blue driving a parked, command-less red 30 in into blue's
          * own half billed RED a MAJOR at tick 51, on top of blue's own (correct) one.
+         *
+         * `bbShovedAcross` asks about this tick's stick alone, so letting go of the victim handed it the
+         * foul. From `SIM_PATCH` 30 `putThere` remembers the shove.
          */
+        if (put.has(x.id) && !ramsAcross(world, x, y, { x: x.alliance === 'red' ? -1 : 1, y: 0 }, commands)) continue;
         if (bbShovedAcross(x, y, commands)) continue;
         const key = `g402-${x.id}-${y.id}`;
         const last = pen.episodes[key];
-        if (last === undefined || world.time - last > BB_G402_REARM_S) {
+        // ONE CROSSING INTO TWO ROBOTS IS ONE FOUL (`SIM_PATCH` 30): this crosser paid within the window. The
+        // recommended answer, awaiting the owner's OK: `const paid = undefined` bills one for each robot it hits.
+        const paid = v30 ? pen.episodes[`g402-${x.id}`] : undefined;
+        if ((last === undefined || world.time - last > BB_G402_REARM_S) && (paid === undefined || world.time - paid > BB_G402_REARM_S)) {
+          if (v30) pen.episodes[`g402-${x.id}`] = world.time;
           bbAwardFoul(world, x.alliance, 'major', 'G402 crossing into the opponent’s half in AUTO');
         }
         pen.episodes[key] = world.time;
@@ -1395,8 +1411,8 @@ function bbUpdatePins(world: World, dt: number, commands: Map<number, RobotComma
           // classifier channels, which on this field are open floor in two corners and say
           // nothing about the FLOWER feet and HIVE frame bars a robot is actually held
           // against — and a victim wrongly read as cornered is read as ESCAPING, so the pin
-          // it is in bills nothing. See `bbPinSolid`.
-          bbPinSolid,
+          // it is in bills nothing. See `bbPinSolid`. (The end point alone before `SIM_PATCH` 30.)
+          simPatchAtLeast(world, 30) ? bbPinPath : (_from, to) => bbPinSolid(to),
         ),
       );
     }

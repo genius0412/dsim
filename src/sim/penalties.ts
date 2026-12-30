@@ -1108,7 +1108,7 @@ export interface OverRule {
   /** the intake mouths that are DOWN, in the robot's own frame */
   mouths(r: RobotState): readonly { x0: number; x1: number; y0: number; y1: number }[];
   /** what an artifact can be trapped against (the perimeter included) */
-  solid: PinSolid;
+  solid(p: Vec2): boolean;
 }
 
 /**
@@ -1332,8 +1332,11 @@ function escapeDir(pinner: RobotState, pinned: RobotState): { x: number; y: numb
  * which is where DECODE's rules live by design (see CLAUDE.md's note that `src/sim/` IS
  * DECODE's rules). The probe point is a FIELD point, not a robot, so the predicate is pure
  * geometry and a game can answer it from its own colliders.
+ *
+ * It gets the PATH, from the pinned robot's edge (`from`) to `PIN_WALL_SLOP` past it (`to`): the end point alone looks
+ * straight past a solid thinner than the slop. DECODE has none that thin.
  */
-export type PinSolid = (p: Vec2) => boolean;
+export type PinSolid = (from: Vec2, to: Vec2) => boolean;
 
 /**
  * Is `pinned` trapped against a SOLID with `pinner` on the open-field side?
@@ -1366,10 +1369,10 @@ function pinnedAgainstWall(pinner: RobotState, pinned: RobotState, solid?: PinSo
     x: pinned.pos.x + e.x * (reach + C.PIN_WALL_SLOP),
     y: pinned.pos.y + e.y * (reach + C.PIN_WALL_SLOP),
   };
-  return (solid ?? decodeSolid)(p);
+  return solid ? solid({ x: pinned.pos.x + e.x * reach, y: pinned.pos.y + e.y * reach }, p) : decodeSolid(p);
 }
 
-/** DECODE's own `PinSolid`: the perimeter, the goals and the classifier channels (ramp and gate) */
+/** what a robot is held against on DECODE's field: the perimeter, the goals and the classifier channels (ramp and gate) */
 function decodeSolid(p: Vec2): boolean {
   if (Math.abs(p.x) >= C.FIELD_HALF || Math.abs(p.y) >= C.FIELD_HALF) return true; // perimeter
   for (const a of ['red', 'blue'] as Alliance[]) {

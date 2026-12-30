@@ -418,6 +418,12 @@ export const SIM_VERSION = 7;
  *        counts a loose one an opponent is shoving the robot onto (`POSSESSION_SHOVED_STICK`).
  *      · THE AUTO-TO-TELEOP BREAK, both games: a foul already billed at the buzzer is not billed again for the same
  *        contact, and a count still running at the buzzer starts over (`holdEpisodes`).
+ *      · SHOVED THERE, both games: a robot an opponent shoved over the AUTO line pays no G402, and one shoved onto a
+ *        DECODE gate no G417 or G418, until it goes on that way itself (`putThere`).
+ *      · DECODE G418: nothing is billed while the gate's owner is pushing its own gate open.
+ *      · BIOBUZZ: G421 sees the HIVE frame bars (`bbPinPath`); G402 bills one crossing once however many robots it hits;
+ *        3D warns G409 for a spilled element a robot keeps, not one that bounces off it, and never a practice dummy or
+ *        a robot that is off (`bbSpillKept`).
  *
  *  LEDGER NOTES (comment only; the next patch is 31).
  *  · THE IMPORT FOOT FIRST SHIPPED UNDER 14 (013dbfe3, 2026-12-09) and moved under 15. An import

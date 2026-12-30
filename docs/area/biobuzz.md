@@ -2829,6 +2829,11 @@ penalties." Both per-robot latches are gone from `penalties.ts`.
   each 5+ instance from the second onward. From `SIM_PATCH` 30 one instance draws one MAJOR at most,
   and an unbroken hold is a new instance every 10 s: see "LET ONE GO" below. `bb.g407[robot]` counts them for the HUD's
   `controlMajor`; `bb.held[robot].g407billed` is still written, for a client from before the count.
+- **From `SIM_PATCH` 30 one crossing into two robots is ONE MAJOR**: a crosser that paid inside the window is not billed for
+  a second victim, and a hit after it is a new one. ⚠️ The recommended answer, awaiting the owner's OK: it narrows "every
+  distinct instance bills". `paid` in `updateBiobuzzPenalties` is the line to take out.
+- **...and a robot SHOVED over the line does not pay** (`putThere`, `docs/area/decode.md`, G402). `bbShovedAcross` asked only about
+  this tick's sticks, so an attacker that let go handed its victim the MAJOR.
 - **G402** bills every crossing, and what makes two ticks one instance is a RE-ARM WINDOW
   (`BB_G402_REARM_S`, 1 s) kept on `world.penalties.episodes` — DECODE's own episode debounce,
   not `foulEdge`, which this rule no longer uses. It is there because the contact test flickers:

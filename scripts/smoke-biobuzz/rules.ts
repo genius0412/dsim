@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Alliance, Artifact, ArtifactColor, RobotCommand, RobotSpec, World } from '../../src/types';
 import { BALL_REST_SPEED, PIN_WALL_SLOP, POSSESSION_TAKE_S, SIM_DT, START_TOUCH_TOL } from '../../src/config';
+import { stampReplayRules } from '../../src/sim/replay';
 import { MATCH_SETTLE_MAX_S, newSettleClock, settleStep } from '../../src/sim/settle';
 import { bbPinSolid } from '../../src/games/biobuzz/colliders';
 import { createBiobuzzWorld } from '../../src/games/biobuzz/spawn';
@@ -1164,6 +1165,88 @@ function duel(opts: {
  * reaches the opponent at all. Every duel below runs well clear of them. */
 const DUEL_Y = -40;
 
+/**
+ * DRIVEN, BOTH PIPELINES (`SIM_PATCH` 30): a robot shoved over the AUTO line (`putThere`), and a pin on a HIVE frame bar,
+ * which is thinner than `PIN_WALL_SLOP` (`bbPinPath`).
+ */
+function shovedAndBarChecks(check: Check): void {
+  type Stick = [number, number];
+  for (const physics of ['2d', '3d'] as const) {
+    const p = physics.toUpperCase();
+    const scene = (phase: 'auto' | 'teleop', at: [Alliance, number, number, number?][], patch?: number): World => {
+      const w = createBiobuzzWorld('match', 7, at.map(([a], i) => setup(i, a, {}, i % 2)), undefined, physics);
+      if (patch !== undefined) stampReplayRules(w, [], patch);
+      if (physics === '2d') intakeDown(w);
+      w.match.phase = phase;
+      w.match.phaseTimeLeft = phase === 'auto' ? 28 : 110;
+      w.balls = [];
+      for (const a of ['red', 'blue'] as const) w.humanPlayers[a].box = [];
+      w.biobuzz!.flowers.forEach((f) => (f.stack = []));
+      w.biobuzz!.hives.red.contents = [];
+      w.biobuzz!.hives.blue.contents = [];
+      at.forEach(([, x, y, h], i) => {
+        place(w, i, x, y, h);
+        w.robots[i].hopper = [];
+        w.robots[i].autoIntake = w.robots[i].autoFire = false;
+      });
+      return w;
+    };
+    /** `s` seconds with these sticks, in the FIELD frame, by robot; `tick` for one that changes */
+    const drive = (w: World, s: number, sticks: Record<number, Stick | ((tick: number) => Stick)>): World => {
+      for (let i = 0; i < ticks(s); i++) {
+        biobuzzStep(w, SIM_DT, new Map(w.robots.map((r) => {
+          const q = sticks[r.id] ?? [0, 0];
+          const [x, y] = typeof q === 'function' ? q(i) : q;
+          const c = Math.cos(r.heading);
+          const sn = Math.sin(r.heading);
+          return [r.id, cmd({ driveY: x * c + y * sn, driveX: x * sn - y * c })];
+        })));
+      }
+      return w;
+    };
+    const paid = (w: World): { red: number; blue: number } => ({ red: w.match.scores.blue.foulPoints, blue: w.match.scores.red.foulPoints });
+    const second: [Alliance, number, number, number] = ['blue', 14, -8, 180];
+    const over = (extra: [Alliance, number, number, number?][] = [], patch?: number): World =>
+      drive(scene('auto', [['blue', -45, -45], ['red', -20, -45], ...extra], patch), 1.6, { 0: [1, 0] });
+
+    for (const [how, after] of [
+      ['lets go', {}],
+      ['reverses', { 0: [-1, 0] }],
+      ['backs off and rams it again', { 0: (t: number): Stick => [t < 90 ? -1 : 1, 0] }],
+      ['is driven back into', { 1: [-1, 0] }],
+    ] as [string, Record<number, Stick>][]) {
+      const w = drive(over(), 3.5, after);
+      check(`G402 ${p}: a robot shoved over the AUTO line pays nothing when its attacker ${how}`, paid(w).red === 0 && paid(w).blue === BB_PTS.foulMajor, `red ${paid(w).red}, blue ${paid(w).blue}`);
+    }
+    const old = drive(over([], 29), 1, {});
+    check(`G402 ${p} replay: ...where a world stamped SIM_PATCH 29 bills it on release`, paid(old).red === BB_PTS.foulMajor, String(paid(old).red));
+
+    for (const lean of [-0.12, -0.6]) {
+      const w = over([second]);
+      const free = paid(w).red;
+      drive(w, 3, { 0: [-1, 0], 1: [lean, 1] });
+      check(`G402 ${p}: ...but it pays for ramming a second opponent, homeward lean ${lean} or not`, free === 0 && paid(w).red === BB_PTS.foulMajor, `${free} then ${paid(w).red}`);
+    }
+    {
+      const w = drive(scene('auto', [['blue', -45, -45], ['red', -20, -45], ['blue', 26, -45, 180]]), 0.55, { 0: [1, 0] });
+      const x = w.robots[1].pos.x;
+      drive(w, 1, { 0: [-1, 0] });
+      drive(w, 12, { 1: [0.09, 0] });
+      check(`G402 ${p}: a robot tapped on its own side that creeps over the line pays`, x < -10 && paid(w).red === BB_PTS.foulMajor, `tapped to ${x.toFixed(0)}, paid ${paid(w).red}`);
+    }
+
+    // pinned by blue on the inside of the +x bar
+    const bar = (red: Stick | ((tick: number) => Stick), patch?: number): World =>
+      drive(scene('teleop', [['blue', -12, 0], ['red', 10, 0, 180]], patch), 10, { 0: [1, 0], 1: red });
+    const rock = (t: number): Stick => [t % 60 < 30 ? -0.6 : 0.6, 0];
+    const rocked = bar(rock);
+    const rocked29 = bar(rock, 29);
+    check(`G421 ${p}: a robot held on a HIVE bar and rocking to get out is PINNED: one MAJOR in 10 s`, paid(rocked).blue === BB_PTS.foulMajor && paid(rocked).red === 0, `${paid(rocked).blue}`);
+    check(`G421 ${p} replay: ...where a world stamped SIM_PATCH 29 sees no bar and calls nothing`, paid(rocked29).blue === 0, `${paid(rocked29).blue}`);
+    check(`G421 ${p}: a robot driving itself into the bar is not pinned by the one leaning on it`, paid(bar([0.7, 0])).blue === 0, `${paid(bar([0.7, 0])).blue}`);
+  }
+}
+
 function g402DrivenChecks(check: Check): void {
   for (const physics of ['2d', '3d'] as const) {
     const p = physics.toUpperCase();
@@ -1855,27 +1938,40 @@ function penaltyChecks(check: Check): void {
     check('G402: but the BLUE robot that crossed IS billed', own.major.blue === 1, String(own.major.blue));
 
     /**
-     * ONE OFFENDER, TWO VICTIMS — TWO MAJORs, after the 2026-09-22 ruling. The key names the
-     * (crosser, victim) pair, so crossing into two opponents at once is two instances of
-     * interference and is billed twice; the per-MATCH latch that used to collapse them to one
-     * is gone. Both blues are head-on, one ahead and one behind, at the same proven 12-in
+     * ONE CROSSING, TWO VICTIMS — ONE MAJOR from `SIM_PATCH` 30 (two before it, after the 2026-09-22
+     * ruling). The recommended answer, awaiting the owner's OK. A hit on the second one after the
+     * window is a new foul. Both blues are head-on, one ahead and one behind, at the same proven 12-in
      * centre gap the check above uses — a flank placement was tried first and does NOT make
      * contact at this footprint, which would have left this check passing for the wrong reason.
      */
-    const twoVictims = bare([
-      { id: 0, alliance: 'red' },
-      { id: 1, alliance: 'blue' },
-      { id: 2, alliance: 'blue' },
-    ]);
-    twoVictims.match.phase = 'auto';
-    place(twoVictims, 0, 20, 0);
-    place(twoVictims, 1, 32, 0);
-    place(twoVictims, 2, 8, 0);
-    const vv = bill(twoVictims, 30);
-    check('G402: one crosser against TWO opponents is TWO MAJORs — one per victim',
-      vv.major.red === 2, String(vv.major.red));
-    check('G402: ...so the victims are +40 between them',
-      vv.pts.blue === 2 * BB_PTS.foulMajor, String(vv.pts.blue));
+    const twoVictims = (patch?: number): World => {
+      const v = bare([
+        { id: 0, alliance: 'red' },
+        { id: 1, alliance: 'blue' },
+        { id: 2, alliance: 'blue' },
+      ]);
+      if (patch !== undefined) stampReplayRules(v, [], patch);
+      v.match.phase = 'auto';
+      place(v, 0, 20, 0);
+      place(v, 1, 32, 0);
+      place(v, 2, 8, 0);
+      return v;
+    };
+    const v30 = twoVictims();
+    const vv = bill(v30, ticks(2 * BB_G402_REARM_S));
+    check('G402: one crossing into TWO opponents is ONE MAJOR, however long it lasts',
+      vv.major.red === 1, String(vv.major.red));
+    check('G402: ...so the victims are +20 between them',
+      vv.pts.blue === BB_PTS.foulMajor, String(vv.pts.blue));
+    place(v30, 0, -40, 0);
+    bill(v30, ticks(BB_G402_REARM_S) + 2);
+    place(v30, 1, 60, 50);
+    place(v30, 0, 20, 0);
+    check('G402: ...and hitting one of them again after the window is a new one',
+      bill(v30, 10).major.red === 2, String(v30.match.fouls.red.major));
+    const v29 = bill(twoVictims(29), 30);
+    check('G402 replay: a world stamped SIM_PATCH 29 bills one for each opponent',
+      v29.major.red === 2, String(v29.major.red));
 
     /**
      * ...and an instance belongs to ONE offender: "a TEAM may not disrupt AUTO", and an FTC
@@ -1946,6 +2042,7 @@ function penaltyChecks(check: Check): void {
   }
 
   g402DrivenChecks(check);
+  shovedAndBarChecks(check);
   hiveRamRemovedChecks(check);
 
   // ── G407: CONTROL of a fifth element — the base WARNING, held briefly ─────
