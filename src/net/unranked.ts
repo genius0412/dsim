@@ -11,7 +11,7 @@ export const isUnrankedSpec = (spec: unknown): boolean => isImportedSpec(spec) |
 /** `spec` with neither kind's settings; the same object when it is a standard robot already */
 export const stripUnranked = <T extends object>(spec: T): T => stripSandbox(stripImported(spec));
 
-/** on every refusal of a robot sent in an `update` patch (`Room.vetImportedPatch`) */
+/** on every refusal of a robot sent in an `update` patch (`Room.vetImportedPatch`), and of one that does not fit (`fitDoor.ts`) */
 export const ROBOT_REFUSED_CODE = 'robot_refused' as const;
 
 /**

@@ -1337,6 +1337,7 @@ export type ErrorCode =
    * An `update` patch asked for a robot this room does not take (`ROBOT_REFUSED_CODE`). The seat is
    * untouched and keeps the robot it had; nothing about the room or its match ended. Older servers
    * send the sentence alone, so a client asks `isRobotRefusal`, never the code by itself.
+   * On a `join` or a `queue` it is that request refused: the robot does not fit (`src/net/fitDoor.ts`).
    */
   | 'robot_refused';
 
@@ -1657,7 +1658,12 @@ export interface RecordRankInfo {
 }
 
 export const encodeMsg = (m: ClientMsg | ServerMsg): string => JSON.stringify(m);
-export const decodeClientMsg = (s: string): ClientMsg => JSON.parse(s) as ClientMsg;
+/** one frame off a client. Throws on anything but an object, valid JSON included: both hosts ignore such a frame */
+export const decodeClientMsg = (s: string): ClientMsg => {
+  const m: unknown = JSON.parse(s);
+  if (typeof m !== 'object' || m === null || Array.isArray(m)) throw new Error('not a message');
+  return m as ClientMsg;
+};
 export const decodeServerMsg = (s: string): ServerMsg => JSON.parse(s) as ServerMsg;
 
 // ---- snapshot slimming + ball delta -----------------------------------------

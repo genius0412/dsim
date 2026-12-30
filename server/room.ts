@@ -68,6 +68,7 @@ import {
   type ServerMsg,
 } from '../src/net/protocol';
 import { coerceStartIndex, sanitizePlayerPatch } from '../src/net/sanitize';
+import { admitPatch, ROBOT_UNFIT } from '../src/net/fitDoor';
 import { allianceDuo, categoryDefaultIndex, derivedRole, indexCategory } from '../src/net/startRoles';
 import {
   IMPORT_OFF_REFUSED,
@@ -146,6 +147,15 @@ export interface PersistOutcome {
    *  claim filed from the results screen can point at the match a moderator has to open. */
   matchId?: string;
 }
+
+/** a patch with its robot left out: the team fields ride the spec when one is sent, so they go with it */
+const withoutSpec = (patch: unknown): Record<string, unknown> => {
+  const rest = { ...(patch as Record<string, unknown>) };
+  delete rest.spec;
+  delete rest.teamName;
+  delete rest.teamNumber;
+  return rest;
+};
 
 const ZERO_CMD: RobotCommand = { driveX: 0, driveY: 0, rotate: 0, leftDrive: 0, rightDrive: 0, intake: false, fire: false };
 /** send an authoritative snapshot every N ticks. 2 = 30 Hz: the client hard-snaps
@@ -2543,7 +2553,14 @@ export class Room {
         const raw = this.vetImportedPatch(c, msg.patch);
         // sanitize the patch against this player's current config: a spoofed
         // spec/size/assist patch is clamped to legal ranges before it applies
-        const patch = sanitizePlayerPatch(raw, c.player, this.game);
+        let patch = admitPatch(raw, c.player, this.game);
+        if (!patch) {
+          // the robot does not fit: the seat keeps the one it has, and the rest of the patch still applies.
+          // ⚠️ A build from before sandbox robots (and so before `isRobotRefusal`) reads any error in a staged
+          // match as its cancellation and closes the socket, which is charged: there the roster says it alone
+          if (!this.pendingMatch || hasSandboxCap(c.caps)) c.send({ t: 'error', code: ROBOT_REFUSED_CODE, message: ROBOT_UNFIT });
+          patch = sanitizePlayerPatch(withoutSpec(raw), c.player, this.game);
+        }
         // the sent spec has no import ⇒ the robot is standard, whatever the patch's base held
         // (`coerceSpec` starts from the seat's CURRENT spec)
         if (patch.spec && !isImportedSpec((raw as { spec?: unknown } | null)?.spec)) patch.spec = stripImported(patch.spec);
@@ -2790,12 +2807,7 @@ export class Room {
     // the host's "Not allowed" carries its code; any other refusal of a patch says it is only that, so a
     // strategy window does not read it as its match being cancelled (`isRobotRefusal`)
     c.send({ code: ROBOT_REFUSED_CODE, ...importErrorFrame(refusal) });
-    // the team fields ride the spec when one is sent, so they go with it
-    const rest = { ...(rawPatch as Record<string, unknown>) };
-    delete rest.spec;
-    delete rest.teamName;
-    delete rest.teamNumber;
-    return rest;
+    return withoutSpec(rawPatch);
   }
 
   private onInput(id: string, tick: number, q: unknown, ack?: number, gen?: number): void {

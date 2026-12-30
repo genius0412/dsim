@@ -512,6 +512,16 @@ The old P2P lockstep/mesh/TURN/Supabase-lobby is DELETED. Full roadmap: `docs/ne
     client asks `isRobotRefusal` (the code, or the sentence from a server that sends none), only once its
     window is open: the same sentence before that is a refused join. The window offers standard robots only
     (`strategyPicks`, the builder's `standardOnly`).
+- ⚠️ **A ROBOT THAT DOES NOT FIT IS REFUSED AT THE SERVER'S DOORS** (`src/net/fitDoor.ts`, 2026-12-30). ⚠️ **A SERVER
+  CHANGE, it needs a deploy.** The full search for the nearest one that fits (`bbFitBuild`) is the builder's. `join`, `queue` and an `update` patch (and the tab that hosts a LAN room) give
+  a robot 4 tries (`boundedFit`), then refuse it with `robot_refused`; a robot a client has fitted needs 1. No robot sent is
+  the game's default and is always taken. The builder, matches and replays being played search in full, as before.
+  - **A driver on a staged roster is never refused at `join`** (`admitCalled`): a full search once per driver per match,
+    kept in `calledFits`, and a later odd robot of theirs is answered with that one, so reconnecting does not search again.
+  - In a staged match, a client without the sandbox cap is not told its patch's robot was refused: it would read
+    any `error` as a cancellation and leave. Its roster shows the robot it kept.
+  - An uploaded replay gets 200 tries a robot (`REPLAY_FIT_TRIES`), then 400; the run stays on the device.
+  - ⚠️ A new door that takes a spec off the wire goes through `fitDoor.ts`, never `sanitizePlayer` alone.
 - ⚠️ **IMPORTED ROBOTS GO PUBLIC: THE SERVER HALF (`'imports2'`, 2026-11-26).** ⚠️ **A SERVER CHANGE, it needs a deploy.** Still ALPHA ONLY (above): this is what has to be true on every machine BEFORE the flip adds `'stable'` to `IMPORTER_CHANNELS`, and it is correct with the importer closed (production today) and open. The server enforces every rule here; the client only avoids asking for what will be refused. Nothing is per tick (`costprobe` bytes unchanged).
   - **`'imports2'` is a SERVER cap only**, and `advertisedCaps` keeps it on a CLOSED server too: `/api/presence` listing it (and lacking `robotImport`/`importVisuals`) is how the flip proves every region runs this code, closed. No client cap pairs it: every new server field is ignored by an older client, and every new client message is sent only to a server that advertises it.
   - **The wire, all additive:**

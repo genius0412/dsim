@@ -17,12 +17,13 @@ import {
 } from './roomHost';
 import { IMPORT_REFUSED_RANKED, importAdmission, importErrorFrame, importIdOf, isImportedSpec } from '../src/net/imported';
 import { isSandboxSpec, SANDBOX_REFUSED_RANKED } from '../src/net/sandbox';
-import { stripUnranked } from '../src/net/unranked';
+import { ROBOT_REFUSED_CODE, stripUnranked } from '../src/net/unranked';
 import { VisualGetGate, visualSourceKey } from './importVisuals';
 import { VISUAL_GETS_PER_SOURCE_MIN, VISUAL_ID_RX, VISUAL_REFUSAL_COPY, isVisualKind } from '../src/net/importVisuals';
 import { clientIp } from './analytics';
 import { coerceCaps, coerceRoomSettings, decodeClientMsg, encodeMsg, BB3D_REFUSAL, CUSTOM_ROOM_WATCHERS, DEFAULT_ROOM_CONFIG, physicsAllowed, runLengthAllowed, RATED_FORMATS, SERVER_CAPS, type ClientMsg, type LiveRoom, type LobbyPlayer, type RoomConfig, type ServerMsg, type SiteStatus } from '../src/net/protocol';
 import { coerceName, sanitizePlayer } from '../src/net/sanitize';
+import type { RobotSpec } from '../src/types';
 import { stripUnentitledCosmetics } from '../src/cosmetics';
 import { authConfigured, emailGateRefusal, verifyAuthToken } from './auth';
 import { initPhysics } from '../src/sim/physicsEngine';
@@ -34,6 +35,7 @@ import { routeTarget } from './routing';
 import { IMPORTS_OPEN_HERE, SERVER_CHANNEL, advertisedCaps, isAlphaServer } from './channel';
 import { makeAdopter, prodApiBase } from './usernameAdopt';
 import { moderateName } from './moderation';
+import { admitCalled, admitPlayer, ROBOT_UNFIT } from '../src/net/fitDoor';
 import { sweepNames } from './db/nameSweep';
 import { handleWatch } from './watch';
 import { LAN_MODE, enforceLanPolicy } from './lanMode';
@@ -218,6 +220,8 @@ const rooms = new Map<string, RoomHandle>();
  * arrived. Settled and removed whether the claim found a match, found none or threw.
  */
 const stagedClaims = new Map<string, Promise<void>>();
+/** the robot each driver of a staged match was fitted with, by user id, where theirs did not fit (`admitCalled`) */
+const calledFits = new WeakMap<RoomHandle, Map<string, RobotSpec>>();
 /**
  * LAN rendezvous, kept deliberately apart from `rooms`.
  *
@@ -1173,6 +1177,11 @@ setCompetitionLive(async () => {
 });
 
 const httpServer = createServer((req, res) => {
+  // an address `new URL` cannot read is refused here, once for every `new URL` below
+  if (!URL.canParse(req.url ?? '/', 'http://x')) {
+    res.writeHead(400).end();
+    return;
+  }
   // what woke / is keeping this satellite up (see wakeLog.ts). The platform's own health
   // check (a `/health` with no Origin) and the operator's `/api/perf` are not callers.
   if (AUTO_STOPS && req.url) {
@@ -4187,7 +4196,18 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
         return;
       }
     }
-    room = r;
+    // a driver called to this match is seated whatever they brought (`admitCalled`); anyone else's robot has to fit
+    let player = admitPlayer(msg.player, r.gameId);
+    if (!player && user && r.stagedFor(user.userId)) {
+      const fitted = calledFits.get(r) ?? new Map<string, RobotSpec>();
+      calledFits.set(r, fitted);
+      player = admitCalled(msg.player, r.gameId, fitted, user.userId);
+    }
+    if (!player) {
+      send({ t: 'error', code: ROBOT_REFUSED_CODE, message: ROBOT_UNFIT });
+      abandon();
+      return;
+    }
     const client: Client = {
       id,
       send,
@@ -4200,7 +4220,7 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
       // read 'decode', and a BIOBUZZ driver's spec was coerced as a DECODE one on the way
       // in: `bbMech` dropped and the mounts reset, i.e. a default robot in every ranked
       // BIOBUZZ match. For a custom room the two agree (a mismatched joiner is refused above).
-      player: { ...sanitizePlayer(msg.player, r.gameId), clientId: id },
+      player: { ...player, clientId: id },
       connected: true,
       disconnectAt: 0,
       // protocol capabilities this client build understands (mixed-version safe:
@@ -4244,7 +4264,7 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
       markAuthed(user.userId);
     }
     // ENTITLEMENT STRIP (docs/cosmetics-plan.md §3.3), AFTER the badge fields above are
-    // known and AFTER `sanitizePlayer` above only shape-clamped the spec (`coerceSpec`
+    // known and AFTER `admitPlayer` above only shape-clamped the spec (`coerceSpec`
     // never checks entitlement — see its header) — a hand-edited or spoofed join can ask
     // for any allowlisted key, gold chassis included, and an anonymous guest owns nothing
     // at all. Never runs over replay re-simulation or `createWorld`, neither of which
@@ -4257,10 +4277,13 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
     // LAST GAP: the supporter lookup above is another await, and a socket that went away
     // inside it would be added to a room that will never hear its close (detach finds no
     // client and returns before `onEmpty`). Nothing may await between here and `add`.
-    if (closed) {
+    // `room` IS TAKEN HERE, IN THE SAME STEP AS THE SEAT, and asked about as after every other await: a
+    // socket that was given a role in the meantime keeps that one, and a seat always has its socket.
+    if (closed || room) {
       abandon();
       return;
     }
+    room = r;
     room.add(client);
     conn = client.conn ?? 0; // remember which socket-generation owns our slot
     room.maybeStartRanked(); // no-op unless a staged ranked room is now fully present
@@ -4821,7 +4844,12 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
             // one would leak an unentitled cosmetic there even though the later join would
             // have corrected it. `prof` (fetched above) carries supporter + earned in one
             // query, same as the join path.
-            const queuedPlayer = sanitizePlayer(msg.player, coerceGameId(msg.game));
+            const queuedPlayer = admitPlayer(msg.player, coerceGameId(msg.game));
+            // refused before a pairing exists, like the doors above
+            if (!queuedPlayer) {
+              send({ t: 'error', code: ROBOT_REFUSED_CODE, message: ROBOT_UNFIT });
+              return;
+            }
             // neither kind reaches the pool: refused above, and dropped here as the backstop
             queuedPlayer.spec = stripUnranked(stripUnentitledCosmetics(
               queuedPlayer.spec,

@@ -1,5 +1,6 @@
 import type { RobotSpec } from '../../types';
 import { hyp } from '../../math';
+import { spendFit } from '../../sim/fitBudget';
 import { BB_BOX_TUBE_CLAW_OUT, BB_LAUNCH_LINE_FRAC, BB3_NECTAR_TURRET_R, BB3_TURRET_R, bbPrismLimits, bbSizeGrid } from './config';
 import { bbSizeLegal, bbSizeOver } from './legal';
 import {
@@ -556,6 +557,7 @@ function placings(spec: Sized): Cells[] {
 /** the first of these placings that fits this size, or with `shrink` this size cut to what R105 leaves it */
 function nearest(spec: Sized, list: readonly Cells[], shrink = false): Sized | null {
   for (const c of list) {
+    spendFit();
     let s = place(spec, c);
     let lim = bbPrismLimits(s as RobotSpec);
     if (shrink) {

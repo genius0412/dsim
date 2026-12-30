@@ -39,6 +39,7 @@ import { coerceCaps, decodeClientMsg, encodeMsg, type ClientMsg, type ServerMsg 
 import { importAdmission, importIdOf, isImportedSpec } from '../net/imported';
 import { isSandboxSpec } from '../net/sandbox';
 import { sanitizePlayer } from '../net/sanitize';
+import { admitPlayer, ROBOT_UNFIT } from '../net/fitDoor';
 import { initPhysics } from '../sim/physicsEngine';
 import { initPhysics3d } from '../games/biobuzz/sim3d/engine';
 import { coerceGameId, serverPhysics, type GameId } from '../games/types';
@@ -199,6 +200,11 @@ self.addEventListener('message', (e: MessageEvent) => {
     });
     if (refusal) {
       post({ k: 'refused', id: m.id, message: refusal });
+      return;
+    }
+    // ...and a robot that does not fit, as at the cloud's doors: this thread runs everyone's match
+    if (!admitPlayer(m.player, room.gameId)) {
+      post({ k: 'refused', id: m.id, message: ROBOT_UNFIT });
       return;
     }
     room.add(seat(m.id, m, room.gameId));

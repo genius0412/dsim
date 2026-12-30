@@ -19975,6 +19975,9 @@ const recordDrive: CommandSource = (tick) => {
   check(`seat: a custom room carries ${CUSTOM_ROOM_WATCHERS} watchers, refused with a code the client can read`,
     /if \(isCustomRoom\(r\) && r\.spectatorCount\(\) >= MAX_SPECTATORS_CUSTOM\) \{\s*send\(\{ t: 'error', message: WATCHERS_FULL, code: 'spectators_full' \}\);/.test(idx));
   check('seat: a watcher is named by what it sent, or Guest', /name: coerceName\(msg\.name, 'Guest'\)/.test(idx));
+  check('seat: a join takes its room in the same step it takes its seat, and only if no other frame got there first',
+    /if \(closed \|\| room\) \{\s*abandon\(\);\s*return;\s*\}\s*room = r;\s*room\.add\(client\);/.test(idx) && (idx.match(/\n    room = r;\n/g) ?? []).length === 1,
+    String((idx.match(/\n    room = r;\n/g) ?? []).length));
 }
 
 /** THE RECORDS FEED (`server/recentRecords.ts`): a run's rank is replayed from the board's history. */
@@ -34528,6 +34531,95 @@ check('server: a socket has a limit on what is queued for it',
     /<Menu settings=\{settings\} onChange=\{onBuilderChange\} standardOnly \/>/.test(ms) && /\{!standardOnly && <RobotKindRow /.test(menu) && /const importRow = importerOn && !standardOnly && \(/.test(menu) && /savedRobots\.map\(\(r, i\) => canLoad\(r\) && \(/.test(menu));
   check('robot refused: ...and a robot leaves the window from one place, after the check that it is a standard one',
     (ms.match(/lobby\.update\(\{ spec/g) ?? []).length === 1 && /const pickSpec = \(spec: RobotSpec\): void => \{\s*if \(isUnrankedSpec\(spec\)\) return;/.test(ms) && /const onBuilderChange = [\s\S]{0,260}?if \(isUnrankedSpec\(next\.spec\)\) return /.test(ms));
+}
+
+/**
+ * A ROBOT THAT DOES NOT FIT IS REFUSED AT THE SERVER'S DOORS (`src/net/fitDoor.ts`), after a few tries at the search the
+ * builder makes in full.
+ */
+{
+  const { admitPlayer, admitCalled, admitPatch, ROBOT_UNFIT } = await import('../src/net/fitDoor');
+  const { isRobotRefusal, ROBOT_REFUSED_CODE } = await import('../src/net/unranked');
+  const { SANDBOX_CAP } = await import('../src/net/sandbox');
+  const { BB_DEFAULT_SPEC } = await import('../src/games/biobuzz/robotConfig');
+  const { BB_PRESET_LIST } = await import('../src/games/biobuzz/presets');
+  const { decodeClientMsg } = await import('../src/net/protocol');
+  // (each its own height, so an answer the search keeps for one is never another's)
+  const odd = (heightIn: number): RobotSpec => ({
+    ...BB_DEFAULT_SPEC, name: `Odd ${heightIn}`, length: 8, width: 8, heightIn, intakeMount: 'frontback',
+    bbMech: { launcher: { kind: 'twinturret', mount: 'frontleft', mount2: 'back', hoodDeg: 75 }, lift: { kind: 'vslide', mount: 'frontright' }, intake: { kind: 'siderollers' } } as RobotSpec['bbMech'],
+  });
+  const J = (x: unknown): string => JSON.stringify(x);
+
+  check('robot doors: a robot that does not fit is refused at the join and queue doors, and asking again changes nothing',
+    admitPlayer({ name: 'a', spec: odd(14) }, 'biobuzz') === null && admitPlayer({ name: 'a', spec: odd(14) }, 'biobuzz') === null);
+  check('robot doors: ...and an uploaded replay of one is refused too, where the same replay of a robot that fits is kept', (() => {
+    const up = (spec: RobotSpec) => sanitizeReplay({ format: 2, balanceVersion: 1, sim: 2, game: 'biobuzz', mode: 'match', seed: 1, ticks: 60, tracks: {}, setups: [{ id: 0, alliance: 'red', startIndex: 0, spec, assists: DEFAULT_ASSISTS }] });
+    return up(odd(15)) === null && up(BB_DEFAULT_SPEC) !== null;
+  })());
+  check('robot doors: no robot sent is the game’s own, never a refusal', [undefined, null, {}, { spec: null }].every((raw) => admitPlayer(raw, 'biobuzz')?.spec.bbMech));
+
+  // everything a current client sends has been fitted already, and is taken as it always was
+  const cards = BB_PRESET_LIST.map((p) => sanitizePlayer({ spec: p }, 'biobuzz').spec);
+  const seat = { ...sanitizePlayer({ spec: BB_DEFAULT_SPEC }, 'biobuzz'), clientId: 'x' };
+  check('robot doors: a fitted robot is the same robot through them',
+    cards.length > 10 && cards.every((spec) => J(admitPlayer({ spec }, 'biobuzz')?.spec) === J(spec) && J(admitPatch({ spec }, seat, 'biobuzz')) === J(sanitizePlayerPatch({ spec }, seat, 'biobuzz'))));
+
+  // a driver called to a match: in full once, and that answer for any later one
+  const fitted = new Map<string, RobotSpec>();
+  const first = admitCalled({ name: 'a', spec: odd(16) }, 'biobuzz', fitted, 'u-a');
+  const second = admitCalled({ name: 'a', spec: odd(17), ready: true }, 'biobuzz', fitted, 'u-a');
+  check('robot doors: a driver called to a match gets the nearest robot that fits, and any later odd one is answered with it',
+    J(first.spec) === J(sanitizePlayer({ spec: odd(16) }, 'biobuzz').spec) && second.spec === first.spec && second.teamName === first.teamName && second.ready && fitted.size === 1);
+
+  // in the room: the seat keeps its robot, and the rest of the message still applies
+  const seated = (staged: boolean, caps: string[]) => {
+    const got: ServerMsg[] = [];
+    const room = new Room(staged ? 'iad-doors' : 'doors1', () => {}, { kind: 'versus', game: 'biobuzz' });
+    if (staged) {
+      room.applyPending({
+        code: 'iad-doors', hostRegion: 'iad', mode: '1v1', seed: 9, ranked: true, game: 'biobuzz',
+        roster: ['a', 'b'].map((n, i) => ({ userId: 'u-' + n, name: n, teamName: 'T', teamNumber: 1, spec: BB_DEFAULT_SPEC, assists: { ...DEFAULT_ASSISTS }, startIndex: 0, alliance: i ? 'blue' as const : 'red' as const, introElo: 1200 })),
+      });
+    }
+    for (const n of staged ? ['a', 'b'] : ['a']) {
+      room.add({ id: n, send: (m) => void (n === 'a' && got.push(m)), connected: true, disconnectAt: 0, caps, ...(staged ? { userId: 'u-' + n } : {}), player: { ...seat, clientId: n, name: n } });
+    }
+    room.maybeStartRanked();
+    const before = J((room as unknown as { clients: Map<string, Client> }).clients.get('a')!.player.spec);
+    room.onMessage('a', { t: 'update', patch: { name: 'New', startRole: 'far', spec: odd(18), teamName: 'Odd team' } });
+    const p = (room as unknown as { clients: Map<string, Client> }).clients.get('a')!.player;
+    room.stop();
+    return { kept: J(p.spec) === before && p.teamName === seat.teamName, name: p.name, role: p.startRole, errs: got.filter((m) => m.t === 'error') as Extract<ServerMsg, { t: 'error' }>[] };
+  };
+  const lobby = seated(false, [...CLIENT_CAPS]);
+  check('robot doors: a lobby seat keeps the robot it has, is told once, and the rest of the message applies',
+    lobby.kept && lobby.name === 'New' && lobby.role === 'far' && lobby.errs.length === 1 && lobby.errs[0].code === ROBOT_REFUSED_CODE && lobby.errs[0].message === ROBOT_UNFIT && isRobotRefusal(lobby.errs[0].message, lobby.errs[0].code), J(lobby));
+  const now = seated(true, [...CLIENT_CAPS]);
+  const old = seated(true, CLIENT_CAPS.filter((c) => c !== SANDBOX_CAP));
+  check('robot doors: ...and in a called match, where a build that would take the sentence for a cancellation is not sent it',
+    now.kept && now.errs.length === 1 && now.errs[0].code === ROBOT_REFUSED_CODE && old.kept && old.role === 'far' && old.errs.length === 0, J([now, old]));
+
+  const idx = readFileSync('server/index.ts', 'utf8').replace(/\r\n/g, '\n');
+  check('robot doors: the join refuses with the code, and never a driver on the staged roster',
+    /let player = admitPlayer\(msg\.player, r\.gameId\);\s*if \(!player && user && r\.stagedFor\(user\.userId\)\) \{[\s\S]{0,300}?player = admitCalled\(msg\.player, r\.gameId, fitted, user\.userId\);\s*\}\s*if \(!player\) \{\s*send\(\{ t: 'error', code: ROBOT_REFUSED_CODE, message: ROBOT_UNFIT \}\);\s*abandon\(\);\s*return;/.test(idx));
+  check('robot doors: ...and so does the queue, before anything is paired',
+    /const queuedPlayer = admitPlayer\([\s\S]{0,200}?if \(!queuedPlayer\) \{\s*send\(\{ t: 'error', code: ROBOT_REFUSED_CODE, message: ROBOT_UNFIT \}\);\s*return;/.test(idx) && !/sanitizePlayer\(msg\.player/.test(idx));
+  check('robot doors: ...and the tab that hosts a LAN room', /if \(!admitPlayer\(m\.player, room\.gameId\)\) \{\s*post\(\{ k: 'refused', id: m\.id, message: ROBOT_UNFIT \}\);\s*return;/.test(readFileSync('src/lan/hostWorker.ts', 'utf8').replace(/\r\n/g, '\n')));
+
+  // WHAT IS NOT A MESSAGE OR AN ADDRESS (the same front door)
+  const reads = (f: string): boolean => {
+    try {
+      return !!decodeClientMsg(f);
+    } catch {
+      return false;
+    }
+  };
+  check('front door: a frame that is not an object is not a message, and one that is still reads',
+    ['null', '[]', '1', '"x"', 'true', '{'].every((f) => !reads(f)) && reads('{"t":"ping","ts":1}'));
+  const http = idx.slice(idx.indexOf('const httpServer = createServer('));
+  check('front door: an address that cannot be read is answered 400 before anything reads it',
+    /^const httpServer = createServer\(\(req, res\) => \{\s*(?:\/\/[^\n]*\s*)*if \(!URL\.canParse\(req\.url \?\? '\/', 'http:\/\/x'\)\) \{\s*res\.writeHead\(400\)\.end\(\);\s*return;/.test(http) && !URL.canParse('//', 'http://x') && URL.canParse('/health', 'http://x'));
 }
 
 // A LOADED ROBOT GOES THROUGH THE LIVE DOOR, and sandbox numbers stay with the robot they were set on
