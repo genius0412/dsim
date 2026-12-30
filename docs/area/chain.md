@@ -291,8 +291,8 @@ Only the runtime CONTACT rules are modeled, and all are **MAJOR**, awarded to th
 
 - **G06** — during AUTO, contacting an opponent COMPLETELY within its own Alliance Section (its
   half, EXCLUDING the neutral Particle Zone diamond) → MAJOR on the aggressor. Nobody pays when BOTH are at
-  home. Otherwise a robot pays only if its own stick drives at the other, or its centre is in the other's
-  half outside the diamond (`SIM_PATCH` 30).
+  home. Otherwise a robot pays only if its own stick drives at the other, if its own momentum or spin carries it into
+  one that is not driving at it (`runsInto`), or if its centre is in the other's half outside the diamond (`SIM_PATCH` 30).
 - **G05** — during ENDGAME, contacting an ASCENDING opponent → MAJOR.
 
 One contact is one foul, the same discipline as DECODE: it ends only once the two have been apart for

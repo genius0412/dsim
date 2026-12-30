@@ -86,10 +86,15 @@ export const foulEventText = (
 /**
  * How a card line NAMES its robot: the team number, else the robot's name, else its seat. The
  * one formula, so the HUD's card signal can find the line for the robot it is drawing (the world
- * keeps a card's colour and nothing else). Unchanged from what `awardCard` always wrote.
+ * keeps a card's colour and nothing else).
+ *
+ * A robot's name is typed by a player: line breaks and other control characters, and the ones that turn the text
+ * around, are taken out, or a line could not be read back. `clean` false is a card line from before `SIM_PATCH` 30.
  */
-export const cardSubject = (spec: { teamNumber?: number | string | null; name?: string }, id: number): string =>
-  spec.teamNumber ? `#${spec.teamNumber}` : spec.name || `robot ${id}`;
+export const cardSubject = (spec: { teamNumber?: number | string | null; name?: string }, id: number, clean = true): string =>
+  spec.teamNumber ? `#${spec.teamNumber}` : (clean ? spec.name?.replace(UNPRINTABLE, '').trim() : spec.name) || `robot ${id}`;
+// eslint-disable-next-line no-control-regex
+const UNPRINTABLE = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g;
 
 /** `YELLOW CARD - RED #4239 (G408 excessive control)` */
 export const cardEventText = (

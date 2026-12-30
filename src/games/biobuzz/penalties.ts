@@ -166,8 +166,8 @@ export const BB_G409_KEEP_S = 1.5;
  * bot matches, 5 were kept. Kept is in the hopper, or riding on or under the frame (`bbAboard`), within `BB_G409_KEEP_S`
  * of the touch. Practice dummies draw nothing, and neither does anyone while robots are off.
  *
- * The recommended answer, awaiting the owner's OK (the manual says "catch or deflect"): drop the patch test in
- * `contacts3d.ts` that calls `bbTouchSpill` and every first touch warns again.
+ * The recommended answer, awaiting the owner's OK (the manual says "catch or deflect"): in `bbSpillKept`,
+ * delete `st`, `kept` and the test of `kept`, and every first touch warns again, dummies and robots that are off aside.
  */
 export function bbTouchSpill(world: World, id: number, from: Alliance, by: number): void {
   if (!robotsEnabled(world) || world.robots.find((r) => r.id === by)?.passive) return;
@@ -1315,8 +1315,9 @@ export function updateBiobuzzPenalties(
          * likely not be penalized", and the subject of the rule is a TEAM disrupting AUTO — a
          * robot bulldozed into the opponent's half by the opponent disrupted nothing. It is
          * asked here rather than above so the window records CROSSINGS only: an excused tick
-         * must not refresh the clock, or a shove that turns into a genuine drive-in a second
-         * later is swallowed by the shove.
+         * must not START the clock, or a shove that turns into a genuine drive-in a second
+         * later is swallowed by the shove. From `SIM_PATCH` 30 it does keep one that is running:
+         * it is still the contact that was billed.
          *
          * Measured before this: blue driving a parked, command-less red 30 in into blue's
          * own half billed RED a MAJOR at tick 51, on top of blue's own (correct) one.
@@ -1324,10 +1325,12 @@ export function updateBiobuzzPenalties(
          * `bbShovedAcross` asks about this tick's stick alone, so letting go of the victim handed it the
          * foul. From `SIM_PATCH` 30 `putThere` remembers the shove.
          */
-        if (put.has(x.id) && !ramsAcross(world, x, y, { x: x.alliance === 'red' ? -1 : 1, y: 0 }, commands)) continue;
-        if (bbShovedAcross(x, y, commands)) continue;
         const key = `g402-${x.id}-${y.id}`;
         const last = pen.episodes[key];
+        if ((put.has(x.id) && !ramsAcross(world, x, y, { x: x.alliance === 'red' ? -1 : 1, y: 0 }, commands)) || bbShovedAcross(x, y, commands)) {
+          if (v30 && last !== undefined && world.time - last <= BB_G402_REARM_S) pen.episodes[key] = world.time;
+          continue;
+        }
         // ONE CROSSING INTO TWO ROBOTS IS ONE FOUL (`SIM_PATCH` 30): this crosser paid within the window. The
         // recommended answer, awaiting the owner's OK: `const paid = undefined` bills one for each robot it hits.
         const paid = v30 ? pen.episodes[`g402-${x.id}`] : undefined;

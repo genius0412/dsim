@@ -91,7 +91,7 @@ import { actionMode, effectiveBindings, type ControlBindings } from './input/bin
 import { Renderer } from './render/renderer';
 import { MatchAudio } from './audio';
 import { CardLedger, PenaltyCuePlayer, heldLine, overLine, pinViews, type FedEvent, type PinView } from './penaltyFeed';
-import { ToastFeed, type Toast } from './toastFeed';
+import { selfIn, ToastFeed, type Toast } from './toastFeed';
 import { cardSubject } from './sim/penaltyLog';
 import type { MatchResultInfo, NetSession, NetStatus, Snapshot } from './net/session';
 import { fromSeat, localizeCommand } from './net/protocol';
@@ -1936,7 +1936,7 @@ export class GameController {
     for (const r of w.robots) {
       const colour = r.alliance === a ? w.penalties?.carded[r.id] : undefined;
       if (!colour) continue;
-      const who = cardSubject(r.spec, r.id);
+      const who = cardSubject(r.spec, r.id, C.simPatchAtLeast(w, 30));
       const mine = !this.spectator && r.id === this.localRobotId;
       const card: HudCard = { colour, who, rule: this.cardLedger.ruleFor(r.alliance, who, colour), mine };
       if (mine) out.unshift(card);
@@ -2063,12 +2063,7 @@ export class GameController {
     // authoritative tail collected at reconcile), ignoring prediction/replay events.
     const drain = this.session ? this.netEvents : this.world.events;
     if (drain.length) {
-      // two robots one name fits: neither reads as YOU
-      const names = this.world.robots.filter((r) => r.alliance === this.penaltyViewer()).map((r) => cardSubject(r.spec, r.id));
-      const me = this.world.robots.find((r) => r.id === this.localRobotId);
-      const name = me && cardSubject(me.spec, me.id);
-      const self = names.filter((n) => n === name).length === 1 ? name : '';
-      for (const e of drain) this.toasts.push(e, this.penaltyViewer(), performance.now(), self);
+      for (const e of drain) this.toasts.push(e, this.penaltyViewer(), performance.now(), selfIn(e, this.world, this.localRobotId));
     }
     drain.length = 0;
   }

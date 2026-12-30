@@ -1,5 +1,6 @@
-import type { Alliance } from './types';
-import { parsePenaltyEvent, type PenaltyLine } from './sim/penaltyLog';
+import type { Alliance, RobotState, World } from './types';
+import { simPatchAtLeast } from './config';
+import { cardSubject, parsePenaltyEvent, type PenaltyLine } from './sim/penaltyLog';
 import { ruleCode } from './penaltyFeed';
 
 /**
@@ -70,6 +71,22 @@ function describe(line: PenaltyLine, viewer: Alliance | null, self: string | und
     text: `${who} ${major ? 'MAJOR' : 'FOUL'} ${act}${times} · +${points} ${to.toUpperCase()}`,
     said: `${by} ${line.severity} foul, ${rule}, ${line.points} points to ${to}`,
   };
+}
+
+/**
+ * THE VIEWER'S ROBOT AS THIS LINE NAMES IT, or '' when the line is not about it. A line carries a name and no id, so when a
+ * partner has the same name a card is settled by who holds one (`carded`); a foul cannot be, and reads as the viewer's.
+ */
+export function selfIn(text: string, world: World, id: number): string | undefined {
+  const me = world.robots.find((r) => r.id === id);
+  if (!me) return undefined;
+  const line = parsePenaltyEvent(text);
+  if (line?.kind === 'card' && line.alliance === me.alliance) {
+    const name = (r: RobotState): string => cardSubject(r.spec, r.id, simPatchAtLeast(world, 30));
+    const held = world.robots.filter((r) => r.alliance === me.alliance && name(r) === line.who && world.penalties.carded[r.id] === line.colour);
+    return held.length === 0 || held.includes(me) ? name(me) : '';
+  }
+  return cardSubject(me.spec, me.id);
 }
 
 export class ToastFeed {

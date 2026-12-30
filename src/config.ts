@@ -419,14 +419,16 @@ export const SIM_VERSION = 7;
  *      · THE AUTO-TO-TELEOP BREAK, both games: a foul already billed at the buzzer is not billed again for the same
  *        contact, and a count still running at the buzzer starts over (`holdEpisodes`).
  *      · SHOVED THERE, both games: a robot an opponent shoved over the AUTO line pays no G402, and one shoved onto a
- *        DECODE gate no G417 or G418, until it goes on that way itself (`putThere`).
+ *        DECODE gate no G417 or G418, until it goes on that way itself, its partner moves it that way, or it stops short
+ *        (`putThere`).
  *      · DECODE G418: nothing is billed while the gate's owner is pushing its own gate open.
  *      · BIOBUZZ: G421 sees the HIVE frame bars (`bbPinPath`); G402 bills one crossing once however many robots it hits;
  *        3D warns G409 for a spilled element a robot keeps, not one that bounces off it, and never a practice dummy or
  *        a robot that is off (`bbSpillKept`).
  *      · CHAIN REACTION G05 and G06: one contact is one MAJOR until the two have been apart for `PENALTY_CLEAR`, and a
  *        robot that keeps driving at the other is billed again every `CHAIN_FOUL_REPEAT_S`. G06 bills nobody when both
- *        are at home, and otherwise only a robot that drives at the other or stands in its half.
+ *        are at home, and otherwise only a robot that goes for the other or stands in its half.
+ *      · THE FOUL LINE names the robot, without the control characters a typed name may hold (`cardSubject`).
  *
  *  LEDGER NOTES (comment only; the next patch is 31).
  *  · THE IMPORT FOOT FIRST SHIPPED UNDER 14 (013dbfe3, 2026-12-09) and moved under 15. An import
@@ -810,6 +812,8 @@ export const SHOVED_COAST_S = 0.5;
 export const SHOVED_STILL = 3;
 /** how far from the line or the gate a robot's centre may be and still be watched (in) */
 export const SHOVED_NEAR = 36;
+/** a robot pushing within about 78 degrees of straight there is moving the other one there */
+export const SHOVED_ALONG_COS = 0.2;
 /** a robot shoved over the line may drive into an opponent on its way home: one within 45 degrees of straight back */
 export const SHOVED_HOME_COS = 0.7;
 /**

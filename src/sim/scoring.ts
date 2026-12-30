@@ -89,7 +89,7 @@ export function awardCard(world: World, robot: RobotState, rule: string): CardCo
     tally.yellow += 1;
   }
   // `cardSubject` is the one formula, so the HUD's card signal can find this line again
-  const who = cardSubject(robot.spec, robot.id);
+  const who = cardSubject(robot.spec, robot.id, C.simPatchAtLeast(world, 30));
   world.events.push(cardEventText(colour, robot.alliance, who, rule));
   return colour;
 }

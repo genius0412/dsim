@@ -2854,8 +2854,8 @@ penalties." Both per-robot latches are gone from `penalties.ts`.
 - **G409 warns for a spilled element the robot KEEPS**: in its hopper, or riding on its frame, within `BB_G409_KEEP_S`
   (1.5 s) of touching it first (`bbTouchSpill`, `bbSpillKept`, `bb.caught`). One that bounces off is free: four 3D bot matches drew 51
   warnings before and 5 after. Never for a practice dummy, nor while robots are off. ⚠️ The recommended answer, awaiting the
-  owner's OK: the manual says "catch or deflect", and it was once PER ELEMENT touched. The `bbTouchSpill` branch in
-  `contacts3d.ts` is the line to take out.
+  owner's OK: the manual says "catch or deflect", and it was once PER ELEMENT touched. `st`, `kept` and the test of
+  `kept` in `bbSpillKept` are what to take out.
 
 ## 2026-12-30 — LET ONE GO: A BUMP IS FREE, TAKING A FIFTH WITH YOU IS NOT (`SIM_PATCH` 30)
 

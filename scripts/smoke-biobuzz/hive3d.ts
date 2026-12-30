@@ -25,7 +25,7 @@ import {
   newSettleClock,
   settleStep,
 } from '../../src/sim/settle';
-import { BALL_REST_SPEED, GRAVITY, SIM_DT } from '../../src/config';
+import { BALL_REST_SPEED, GRAVITY, POSSESSION_CONFIRM, SIM_DT } from '../../src/config';
 import {
   BB3_CELL_SEAT_DEPTH,
   BB3_HIVE_BALLAST,
@@ -1016,6 +1016,12 @@ export function hive3dChecks(check: Check): void {
     };
     const two = tipWithRobot(true, 871, undefined, keeps(2));
     check('G409: a robot is billed once for each spilled element it keeps', two.g409 === 2, `${two.g409} lines`);
+    /** the first one it touches is set down on its frame, still loose, and rides there */
+    const riding = tipWithRobot(true, 871, undefined, (w) => {
+      const id = Object.keys(w.biobuzz!.caught ?? {}).map(Number).sort((a, b) => a - b)[0];
+      if (id !== undefined) (w.biobuzz!.aboard ??= {})[`0:${id}`] = POSSESSION_CONFIRM;
+    });
+    check('G409: ...and for one that rides on its frame without going into the hopper', riding.g409 > 0, `${riding.g409} lines`);
     const dummy = tipWithRobot(true, 871, (w) => (w.robots[0].passive = true), keeps(2));
     check('G409: a practice dummy draws no warning', dummy.g409 === 0, `${dummy.g409} lines`);
     for (const phase of ['transition', 'post'] as const) {

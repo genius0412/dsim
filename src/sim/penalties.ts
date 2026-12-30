@@ -12,6 +12,7 @@ import {
   inRect, goalSide,
 } from './field';
 import type { Rect } from './field';
+import { activeDrive } from './drivetrain';
 import {
   closestPointOnRobot,
   driveIntent,
@@ -126,6 +127,53 @@ function shoves(world: World, r: RobotState, by: Alliance, commands: Map<number,
   return out;
 }
 
+/** `a` up against `b`: the way from `a` into `b` where they touch, and how fast (in/s) `a`'s motion, with its spin if
+ *  `spin`, is taking it there (0 when `b` is coming at `a` faster). Null when they are apart. */
+function closing(a: RobotState, b: RobotState, spin: boolean): { n: Vec2; v: number } | null {
+  const pa = robotHullWorld(a);
+  const pb = robotHullWorld(b);
+  const { gap, nx, ny } = polySatGap(pa, pb);
+  if (gap > C.POSSESSION_SHOVED_GAP) return null;
+  const near = (r: RobotState, p: Vec2): boolean => {
+    const q = closestPointOnRobot(r, p);
+    return hyp(q.x - p.x, q.y - p.y) <= C.POSSESSION_SHOVED_GAP;
+  };
+  const touch = [
+    ...pa.filter((p) => near(b, p)),
+    ...pb.filter((p) => near(a, p)),
+  ];
+  let v = 0;
+  for (const p of touch) {
+    const va = spin ? robotPointVelocity(a, p) : a.vel;
+    const vb = robotPointVelocity(b, p);
+    const own = va.x * nx + va.y * ny;
+    if (own >= -(vb.x * nx + vb.y * ny)) v = Math.max(v, own);
+  }
+  return { n: { x: nx, y: ny }, v };
+}
+
+/**
+ * IS `a` RUNNING INTO `b` on its own momentum or spin, with none of `b`'s side shoving it there? A spin is its own only
+ * while its driver is turning it that way: an off-centre hit spins the robot that was hit too.
+ */
+export function runsInto(world: World, a: RobotState, b: RobotState, commands: Map<number, RobotCommand>): boolean {
+  const cmd = commands.get(a.id);
+  const tank = activeDrive(a.spec, a.butterflyTank).p.saturation === 'tank';
+  const turn = tank ? (cmd?.rightDrive ?? 0) - (cmd?.leftDrive ?? 0) : (cmd?.rotate ?? 0);
+  return (closing(a, b, turn * a.angVel > 0)?.v ?? 0) > C.SHOVED_STILL && shoves(world, a, b.alliance, commands).length === 0;
+}
+
+/** is a robot of alliance `by` up against this one and moving it along `d`? However gently, and on momentum too. */
+function movedBy(world: World, r: RobotState, by: Alliance, d: Vec2, commands: Map<number, RobotCommand>): boolean {
+  return world.robots.some((y) => {
+    if (y.alliance !== by || y.id === r.id || y.passive) return false;
+    const c = closing(y, r, true);
+    if (!c || c.n.x * d.x + c.n.y * d.y < C.SHOVED_ALONG_COS) return false;
+    const s = driveIntent(y, commands.get(y.id));
+    return s.x * c.n.x + s.y * c.n.y > 0.01 || (c.v > 0.5 && r.vel.x * d.x + r.vel.y * d.y > 0.5);
+  });
+}
+
 /** `PenaltyState.put`: an opponent's shove is what moved this robot there */
 const PUT = -1;
 
@@ -135,9 +183,10 @@ const PUT = -1;
  *
  * `there` is being where the foul is, and `d` the unit direction that leads to it. The answer outlives the shove, so an
  * attacker that lets go does not hand its victim the foul. It ends when the robot goes on that way itself: with more
- * than a resting stick (`SHOVED_OWN_STICK`) while it is being shoved, with any stick at all once it is not, or pushed by
- * its own partner. A robot that took itself there, or was still rolling there on its own drive (`SHOVED_COAST_S`), is
- * never excused by a shove that comes after. One on an AUTO path counts as driving itself.
+ * than a resting stick (`SHOVED_OWN_STICK`) while it is being shoved, with any stick at all once it is not, or moved by
+ * its own partner (`movedBy`); and when it stops short of the place with nobody shoving it. A robot that took itself
+ * there, or was still rolling there on its own drive (`SHOVED_COAST_S`), is never excused by a shove that comes after. One
+ * on an AUTO path counts as driving itself. An opponent that moves it gently is still what put it there.
  *
  * Call it every tick, `there` or not. A robot that is not `near` the place, or has no opponent on the field, has nothing
  * kept: `put` rides every snapshot.
@@ -156,12 +205,12 @@ export function putThere(
   let now: number | undefined;
   if (near && world.robots.some((y) => y.alliance !== r.alliance && !y.passive)) {
     const along = (v: Vec2): number => v.x * d.x + v.y * d.y;
-    const by = (a: Alliance): boolean => shoves(world, r, a, commands).some((s) => along(s) > C.POSSESSION_SHOVED_STICK);
-    const shoved = by(other(r.alliance));
+    const shoved = shoves(world, r, other(r.alliance), commands).some((s) => along(s) > C.POSSESSION_SHOVED_STICK);
+    const pushed = shoved || movedBy(world, r, other(r.alliance), d, commands);
     const rolling = was !== undefined && was !== PUT && world.time - was <= C.SHOVED_COAST_S && along(r.vel) > C.SHOVED_STILL;
-    if (r.autoPathActive || along(driveIntent(r, commands.get(r.id))) > (shoved ? C.SHOVED_OWN_STICK : 0.01) || by(r.alliance)) {
+    if (r.autoPathActive || along(driveIntent(r, commands.get(r.id))) > (shoved ? C.SHOVED_OWN_STICK : 0.01) || movedBy(world, r, r.alliance, d, commands)) {
       now = Math.round(world.time * 100) / 100;
-    } else if (was === PUT || (shoved && !there && !rolling)) now = PUT;
+    } else if (was === PUT ? there || pushed || along(r.vel) > C.SHOVED_STILL : pushed && !there && !rolling) now = PUT;
     else if (rolling) now = was;
   }
   if (now !== undefined) (pen.put ??= {})[key] = now;
@@ -175,14 +224,13 @@ export function putThere(
 /**
  * IS A ROBOT THAT WAS SHOVED OVER THE AUTO LINE RAMMING `y`? `home` is the unit way back to its own side. Only an
  * opponent between it and home may be driven into: that is the way out. Any other one it drives at, or runs into on
- * its own momentum, is a robot it went for.
+ * its own momentum or spin (`runsInto`), is a robot it went for.
  */
 export function ramsAcross(world: World, r: RobotState, y: RobotState, home: Vec2, commands: Map<number, RobotCommand>): boolean {
   const e = escapeDir(r, y);
   if (!e || e.x * home.x + e.y * home.y >= C.SHOVED_HOME_COS) return false;
   const v = driveIntent(r, commands.get(r.id));
-  if (v.x * e.x + v.y * e.y > C.SHOVED_OWN_STICK) return true;
-  return r.vel.x * e.x + r.vel.y * e.y > C.SHOVED_STILL && shoves(world, r, y.alliance, commands).length === 0;
+  return v.x * e.x + v.y * e.y > C.SHOVED_OWN_STICK || runsInto(world, r, y, commands);
 }
 
 export function updatePenalties(
@@ -286,6 +334,8 @@ export function updatePenalties(
       const put = C.simPatchAtLeast(world, 30) && putThere(world, r, `G402:${r.id}`, g * r.pos.x < C.SHOVED_NEAR, across, { x: -g, y: 0 }, commands);
       if (across && touchingOpponent(world, r, (y) => !put || ramsAcross(world, r, y, { x: g, y: 0 }, commands))) {
         fire(`G402:${r.id}`, r.alliance, 'major', 'G402 auto interference', r);
+      } else if (across && put && world.time - (pen.episodes[`G402:${r.id}`] ?? -Infinity) <= C.PENALTY_CLEAR && touchingOpponent(world, r, () => true)) {
+        pen.episodes[`G402:${r.id}`] = world.time; // excused, but still the contact that was billed
       }
     }
   }
@@ -1272,7 +1322,8 @@ function updateGateFouls(
       const to = { x: (arm.x0 + arm.x1) / 2 - r.pos.x, y: (arm.y0 + arm.y1) / 2 - r.pos.y };
       const d = hyp(to.x, to.y);
       // Shoved onto it: G424 only, and no episode key, which would award the PATTERN RP. The recommended answer,
-      // awaiting the owner's OK: delete this line and touching it is a foul however the robot got there.
+      // awaiting the owner's OK: delete this line, and the `to` and `d` above it, and touching it is a foul however the
+      // robot got there.
       if (v30 && putThere(world, r, `G417:${a}:${r.id}`, d < C.SHOVED_NEAR, at, at ? { x: g, y: 0 } : { x: to.x / d, y: to.y / d }, commands)) continue;
       if (!at) continue;
       fire(`G417:${a}:${r.id}`, r.alliance, 'major', v30 ? 'G417 touching an opponent gate' : 'G417 opponent gate', r);

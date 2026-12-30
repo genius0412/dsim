@@ -3,6 +3,7 @@ import { PENALTY_CLEAR, simPatchAtLeast } from '../../config';
 import { hyp } from '../../math';
 import { driveIntent, robotCorners, robotHullWorld } from '../../sim/physics';
 import { polySatGap } from '../../sim/imported';
+import { runsInto } from '../../sim/penalties';
 import { awardFoul } from '../../sim/scoring';
 import { accelSide } from './state';
 import { CHAIN_DIAMOND_R, CHAIN_ENDGAME_S, CHAIN_FOUL_REPEAT_S, CHAIN_FOUL_SLOP } from './config';
@@ -13,7 +14,7 @@ import { CHAIN_DIAMOND_R, CHAIN_ENDGAME_S, CHAIN_FOUL_REPEAT_S, CHAIN_FOUL_SLOP 
  * awarded to the VICTIM alliance via `awardFoul`:
  *  • G06 — during AUTONOMOUS, contacting an opponent that is COMPLETELY within its own Alliance
  *    Section (its half, excluding the neutral Particle Zone) → MAJOR on the aggressor. Nobody pays when both
- *    are at home, and a robot that neither drives at the other nor stands in its half did nothing.
+ *    are at home, and a robot that neither goes for the other (its stick, its momentum or its spin) nor stands in its half did nothing.
  *  • G05 — during END GAME, contacting an opponent that is ASCENDING (on a Ring Stand) → MAJOR.
  * One contact is one foul, and it ends once the two have been apart for `PENALTY_CLEAR`. A robot that keeps driving at
  * the other is billed again every `CHAIN_FOUL_REPEAT_S`. (Before `SIM_PATCH` 30 a foul fired on each false→true edge
@@ -36,11 +37,14 @@ export function updateChainPenalties(world: World, commands: Map<number, RobotCo
   const v30 = simPatchAtLeast(world, 30);
   const eps = world.penalties.episodes; // `key`: last contact. `key:billed`: last foul
   const inContact = (key: string): boolean => world.time - (eps[key] ?? -Infinity) <= PENALTY_CLEAR;
+  /** does it drive at the other, or run into it on its own momentum or spin while the other is not driving at it? */
+  const wentFor = (by: RobotState, victim: RobotState): boolean =>
+    drivesAt(by, victim, commands) || (!drivesAt(victim, by, commands) && runsInto(world, by, victim, commands));
   const seen: Record<string, boolean> = {};
   const fire = (rule: 'g05' | 'g06', by: RobotState, victim: RobotState, text: string): void => {
     const key = `${rule}-${by.id}-${victim.id}`;
     if (v30) {
-      const again = drivesAt(by, victim, commands) && world.time - (eps[`${key}:billed`] ?? -Infinity) >= CHAIN_FOUL_REPEAT_S;
+      const again = wentFor(by, victim) && world.time - (eps[`${key}:billed`] ?? -Infinity) >= CHAIN_FOUL_REPEAT_S;
       if (!inContact(key) || again) {
         awardFoul(world, by.alliance, 'major', text, by);
         eps[`${key}:billed`] = world.time;
@@ -59,18 +63,20 @@ export function updateChainPenalties(world: World, commands: Map<number, RobotCo
       const B = world.robots[j];
       if (A.alliance === B.alliance) continue;
       if (!robotsContact(A, B)) continue;
+      // a billed contact is the same one until they part, whoever is driving now (G06), and though the hit knocks the
+      // robot out of 'ascended' for a moment (G05)
+      const rule = isAuto ? 'g06' : 'g05';
+      for (const key of [`${rule}-${A.id}-${B.id}`, `${rule}-${B.id}-${A.id}`]) if (v30 && inContact(key)) eps[key] = world.time;
       if (isAuto) {
         // G06: whoever contacts a protected (fully-in-own-section) opponent is the offender
         const homeA = protectedInAuto(A);
         const homeB = protectedInAuto(B);
         const pays = (by: RobotState, victim: RobotState): boolean =>
-          !v30 || (!(homeA && homeB) && (inOpponentSection(by) || drivesAt(by, victim, commands)));
+          !v30 || (!(homeA && homeB) && (inOpponentSection(by) || wentFor(by, victim)));
         if (homeB && pays(A, B)) fire('g06', A, B, 'G06 contact in the opponent’s section');
         if (homeA && pays(B, A)) fire('g06', B, A, 'G06 contact in the opponent’s section');
       }
       if (isEndgame) {
-        // a hit knocks the robot out of 'ascended' for a moment: it is still the same contact
-        for (const key of [`g05-${A.id}-${B.id}`, `g05-${B.id}-${A.id}`]) if (v30 && inContact(key)) eps[key] = world.time;
         if (chain.endgame[B.id] === 'ascended') fire('g05', A, B, 'G05 contact with an ascending robot');
         if (chain.endgame[A.id] === 'ascended') fire('g05', B, A, 'G05 contact with an ascending robot');
       }

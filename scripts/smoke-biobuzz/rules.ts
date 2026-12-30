@@ -1235,6 +1235,16 @@ function shovedAndBarChecks(check: Check): void {
       check(`G402 ${p}: a robot tapped on its own side that creeps over the line pays`, x < -10 && paid(w).red === BB_PTS.foulMajor, `tapped to ${x.toFixed(0)}, paid ${paid(w).red}`);
     }
 
+    {
+      // red, across, backs into blue and pays; blue then pushes it deeper, and it backs into blue again
+      const w = scene('auto', [['blue', 10, -45], ['red', 32, -45]]);
+      drive(w, 0.6, { 1: [-0.6, 0] });
+      const one = paid(w).red;
+      drive(w, 1.5, { 0: [0.3, 0], 1: [-0.1, 0] });
+      drive(w, 0.5, { 1: [-0.6, 0] });
+      check(`G402 ${p}: one contact that never breaks is billed once, though the robot that crossed is pushed for a while`, one === BB_PTS.foulMajor && paid(w).red === BB_PTS.foulMajor, `${one} then ${paid(w).red}`);
+    }
+
     // pinned by blue on the inside of the +x bar
     const bar = (red: Stick | ((tick: number) => Stick), patch?: number): World =>
       drive(scene('teleop', [['blue', -12, 0], ['red', 10, 0, 180]], patch), 10, { 0: [1, 0], 1: red });
