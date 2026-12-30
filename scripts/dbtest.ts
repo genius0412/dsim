@@ -9071,6 +9071,7 @@ async function main(): Promise<void> {
     // ---- the same, at random
     {
       const { bad, ...sums } = await fuzzCompetitions((t, q) => db.query(t, q), 30, 7);
+      setPoolForTests(adapt(db)); // the fuzz leaves its own
       check('comp fuzz: 30 random events with players leaving at every stage all end, nobody in two matches, no champion who left', bad.length === 0 && sums.events === 30, `${J(sums)} ${bad.slice(0, 3).join(' | ')}`);
     }
   }
