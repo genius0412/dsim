@@ -4285,6 +4285,9 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
       abandon();
       return;
     }
+    // THE ROOM THIS JOIN FOUND MAY BE GONE: another player's join opened it and was refused, or it emptied.
+    // A seat in it could not be reached by its code, so the join is made again on whatever the code names now.
+    if (rooms.get(code) !== theRoom) return joinRoom(msg);
     room = r;
     room.add(client);
     conn = client.conn ?? 0; // remember which socket-generation owns our slot
@@ -4296,6 +4299,20 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
     // but every older client does not, which is how an accepted challenge outlived its match.
     // Fire-and-forget, after `add` per the no-await rule above; a miss leaves the row to its TTL.
     if (dbEnabled && client.userId) void clearRoomInvitesTo(code, client.userId).catch(() => {});
+  };
+
+  /** joins this socket has under way: until they end, it may not also queue, watch or rejoin */
+  let joining = 0;
+  const enterRoom = (msg: Extract<ClientMsg, { t: 'join' }>, sorry: string): void => {
+    joining++;
+    void joinRoom(msg)
+      .catch((e) => {
+        console.error(`[server] join error from ${id}:`, e);
+        // A join that throws used to answer nothing at all, and every waiting screen waits
+        // for an answer: a ranked client sat on "Match found" with nothing coming.
+        if (!room && !closed) send({ t: 'error', message: sorry });
+      })
+      .finally(() => joining--);
   };
 
   /** attach this socket to a live room as a watcher (the `spectate` message, once any gate has passed) */
@@ -4452,10 +4469,7 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
     room = null;
     conn = 0;
     const player = { ...((msg.player ?? {}) as Omit<LobbyPlayer, 'clientId'>), alliance: msg.to };
-    void joinRoom({ t: 'join', room: code, player, config: msg.config, authToken: msg.authToken, caps: msg.caps, channel: msg.channel, group: msg.group }).catch((e) => {
-      console.error(`[server] seat error from ${id}:`, e);
-      if (!room && !closed) send({ t: 'error', message: 'Couldn’t take that seat. Try again.' });
-    });
+    enterRoom({ t: 'join', room: code, player, config: msg.config, authToken: msg.authToken, caps: msg.caps, channel: msg.channel, group: msg.group }, 'Couldn’t take that seat. Try again.');
   };
 
   // inbound rate bucket for this socket — see MSG_RATE_LIMIT
@@ -4501,14 +4515,9 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
       }
       if (msg.t === 'join') {
         if (room) return; // already in a room on this connection
-        void joinRoom(msg).catch((e) => {
-          console.error(`[server] join error from ${id}:`, e);
-          // A join that throws used to answer nothing at all, and every waiting screen waits
-          // for an answer: a ranked client sat on "Match found" with nothing coming.
-          if (!room && !closed) send({ t: 'error', message: 'Couldn’t join that room. Try again.' });
-        });
+        enterRoom(msg, 'Couldn’t join that room. Try again.');
       } else if (msg.t === 'spectate') {
-        if (room) return;
+        if (room || joining) return;
         /* A CLOSED SITE CLOSES WATCHING TOO. Asked only while a site lockdown is armed, so the
            common path stays synchronous. */
         if (currentLockdown().active && currentLockdown().scope === 'site') {
@@ -4516,7 +4525,7 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
           void (async () => {
             const u = await verifyAuthToken(m.authToken).catch(() => null);
             const refusal = await lockdownRefusal(u?.userId, 'site');
-            if (closed || room) return;
+            if (closed || room || joining) return;
             if (refusal) send({ t: 'error', message: refusal });
             else attachSpectator(m);
           })();
@@ -4526,7 +4535,7 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
       } else if (msg.t === 'seat') {
         handleSeat(msg);
       } else if (msg.t === 'rejoin') {
-        if (room || rejoining) return;
+        if (room || rejoining || joining) return;
         const r = rooms.get(msg.room.toLowerCase());
         // THE THIRD DOOR. A seat in a `'3d'` room can only have been taken by a client that
         // passed the gate on `join`, so this refuses almost nothing — but it refuses it with
@@ -4673,7 +4682,7 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
         else fileReport(found);
         send({ t: 'reported', ok: true });
       } else if (msg.t === 'queue') {
-        if (room) return; // already in a room/match
+        if (room || joining) return; // already in a room/match, or on the way into one
         // a mode the matchmaker has no pool for used to throw inside `enqueue` AFTER it had
         // already evicted this account's other queue entries, leaving a silent dead search
         if (!isQueueMode(msg.mode)) {
@@ -4723,8 +4732,8 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
         }
         const gen = ++queueGen;
         /** has this queue attempt been overtaken — cancelled, closed, re-issued, or already
-         *  seated in a room — while one of its awaits was outstanding? */
-        const stale = (): boolean => closed || room !== null || gen !== queueGen;
+         *  seated in a room or joining one — while one of its awaits was outstanding? */
+        const stale = (): boolean => closed || room !== null || joining > 0 || gen !== queueGen;
         /** a queue step that THREW (a database error mid-chain). It used to surface only as an
          *  unhandledRejection line while the player sat on a search that did not exist. */
         const queueFailed = (e: unknown): void => {
@@ -4928,7 +4937,7 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
         matchmaker.expand(id);
       } else if (msg.t === 'leaveQueue') {
         queueGen++; // cancels an attempt still working through its awaits
-        matchmaker.remove(id);
+        matchmaker.cancel(id);
       } else if (room) {
         /* A NEW MATCH INSIDE A ROOM THAT ALREADY EXISTS (a lobby's start, a host restart, a
            rematch vote) is refused under a lockdown like a join is, or a lobby formed before

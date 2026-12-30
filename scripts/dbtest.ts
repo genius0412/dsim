@@ -49,9 +49,10 @@ process.env.MODERATION_API_KEY = 'dbtest';
 process.env.MODERATION_API_URL = 'http://moderation.invalid/v1/moderations';
 // the local list too, in a made-up vocabulary (never a real word: server/blocklist.ts)
 process.env.MODERATION_BLOCKLIST = '*quaffle, -quafflebury';
-// `server/auth.ts` reads this once, at whichever import first reaches it; only the claim check signs a token
-process.env.NEON_AUTH_JWKS_URL = 'http://jwks.invalid/keys';
-globalThis.fetch = (async (_url: unknown, init: { body: string }) => ({
+// ...and accounts that can sign in: the last block signs its own tokens, and plays the provider a link goes to
+process.env.NEON_AUTH_JWKS_URL = 'http://auth.invalid/jwks.json';
+const answers = new Map<string, unknown>();
+globalThis.fetch = (async (url: unknown, init: { body: string }) => answers.has(String(url)) ? { ok: true, status: 200, json: async () => answers.get(String(url)) } : ({
   ok: true,
   json: async () => ({
     results: [{ flagged: String((JSON.parse(init.body) as { input: string }).input).includes('SLUR') }],
@@ -75,8 +76,15 @@ function check(name: string, ok: boolean, detail = ''): void {
  * `on conflict` / `where claimed_by is null` clauses are what make that safe, and
  * the tests below at least prove those clauses do what they claim in sequence.
  */
+/** one query to answer late: the first that `match` accepts waits for `until` */
+let slow: { match: (text: string, params: unknown[]) => boolean; until: Promise<void> } | null = null;
 function adapt(db: PGlite): DbPool {
   const query = async (text: string, params: unknown[] = []) => {
+    if (slow?.match(text, params)) {
+      const { until } = slow;
+      slow = null;
+      await until;
+    }
     // PGlite's `query` is the extended (prepared-statement) protocol, which
     // refuses more than one command per call — and a migration file is dozens.
     // `exec` is the simple protocol and takes the whole script; it cannot bind
@@ -9057,6 +9065,124 @@ async function main(): Promise<void> {
     await db.exec(`delete from schema_migrations where name >= '0067'`);
     await migrate();
     check('migrations: ...and through migrate()', (await count()) === was && (await db.query(`select 1 from schema_migrations where name >= '0067'`)).rows.length === files.length);
+  }
+
+  // ---------------------------------------------------------------- the real server's doors, on this database
+  {
+    const { exportJWK, generateKeyPair, SignJWT } = await import('jose');
+    const { createServer, request } = await import('node:http');
+    const { WebSocket } = await import('ws');
+    const { CLIENT_CAPS } = await import('../src/net/protocol');
+    const { BB_DEFAULT_SPEC } = await import('../src/games/biobuzz/robotConfig');
+    const { publicKey, privateKey } = await generateKeyPair('RS256');
+    answers.set('http://auth.invalid/jwks.json', { keys: [{ ...(await exportJWK(publicKey)), alg: 'RS256', use: 'sig', kid: 'k' }] });
+    const token = (sub: string) => new SignJWT({ name: sub, email_verified: true }).setProtectedHeader({ alg: 'RS256', kid: 'k' }).setSubject(sub).setIssuedAt().setExpirationTime('1h').sign(privateKey);
+    const probe = createServer().listen(0);
+    const port = (probe.address() as { port: number }).port;
+    await new Promise((r) => probe.close(r));
+    process.env.PORT = String(port);
+    process.env.GITHUB_OAUTH_CLIENT_ID = 'id';
+    process.env.GITHUB_OAUTH_CLIENT_SECRET = 'secret';
+    await import('../server/index');
+    const until = async (ok: () => boolean, ms = 8000): Promise<boolean> => {
+      for (const end = Date.now() + ms; !ok() && Date.now() < end; ) await new Promise((r) => setTimeout(r, 10));
+      return ok();
+    };
+    type Msg = { t: string; code?: string; players?: { name: string }[] };
+    const socket = async () => {
+      const ws = new WebSocket(`ws://127.0.0.1:${port}`);
+      const log: Msg[] = [];
+      ws.on('message', (d) => void log.push(JSON.parse(String(d)) as Msg));
+      await new Promise((ok, no) => ws.once('open', ok).once('error', no));
+      return { ws, log, got: (t: string) => log.some((m) => m.t === t), send: (m: object) => ws.send(JSON.stringify(m)), roster: () => log.filter((m) => m.t === 'roster').at(-1)?.players?.map((p) => p.name).sort().join() };
+    };
+    const join = async (s: Awaited<ReturnType<typeof socket>>, room: string, name: string, spec: object = BB_DEFAULT_SPEC, user?: string) =>
+      s.send({ t: 'join', room, config: { kind: 'versus', game: 'biobuzz' }, caps: CLIENT_CAPS, player: { name, alliance: 'red', spec }, ...(user ? { authToken: await token(user) } : {}) });
+    /** the next read of this account's profile waits until `go` */
+    const hold = (user: string) => {
+      let go = (): void => {};
+      let reached = false;
+      slow = { match: (text, params) => /^select handle, username, role/.test(text.trim()) && params[0] === user && (reached = true), until: new Promise<void>((r) => (go = r)) };
+      return { go: () => go(), reached: () => reached };
+    };
+    await repo.ensureProfile('door-b', 'Bea');
+    await repo.ensureProfile('door-d', 'Dee');
+
+    // a refused robot does not take the room away from a player who is still joining it
+    {
+      const [a, b, c] = [await socket(), await socket(), await socket()];
+      const odd = { ...BB_DEFAULT_SPEC, length: 8, width: 8, intakeMount: 'frontback', bbMech: { launcher: { kind: 'twinturret', mount: 'frontleft', mount2: 'back', hoodDeg: 75 }, lift: { kind: 'vslide', mount: 'frontright' }, intake: { kind: 'siderollers' } } };
+      // the first player's own join waits too, so the second one finds its room
+      let open = (): void => {};
+      let opened = false;
+      slow = { match: (text, params) => /pending_matches/.test(text) && params[0] === 'doorsplit' && (opened = true), until: new Promise<void>((r) => (open = r)) };
+      await join(a, 'doorsplit', 'Ann', odd);
+      await until(() => opened);
+      const read = hold('door-b');
+      await join(b, 'doorsplit', 'Bea', undefined, 'door-b');
+      const waiting = await until(read.reached);
+      open();
+      const refused = await until(() => a.log.some((m) => m.code === 'robot_refused'));
+      await join(c, 'doorsplit', 'Cal');
+      const third = await until(() => c.got('roster'));
+      read.go();
+      check('⚠️ rooms: a refused player does not split the room others are joining', waiting && refused && third && (await until(() => b.roster() === 'Bea,Cal')) && c.roster() === 'Bea,Cal', JSON.stringify([waiting, refused, third, b.roster(), c.roster()]));
+      for (const s of [b, c]) s.ws.close(1000);
+      await until(() => b.ws.readyState === 3 && c.ws.readyState === 3);
+      a.send({ t: 'spectate', room: 'doorsplit', caps: CLIENT_CAPS });
+      check('rooms: ...and no room is left behind when they go', (await until(() => a.log.filter((m) => m.t === 'error').length > 1)) && !a.got('welcome'), JSON.stringify(a.log.map((m) => m.t)));
+      a.ws.close();
+    }
+
+    // one role a socket: what arrives while a join is under way does not give it a second
+    {
+      const [host, d, e] = [await socket(), await socket(), await socket()];
+      await join(host, 'doorother', 'Hal');
+      await until(() => host.got('roster'));
+      const authToken = await token('door-d');
+      const read = hold('door-d');
+      await join(d, 'doorrole', 'Dee', undefined, 'door-d');
+      const waiting = await until(read.reached);
+      d.send({ t: 'queue', mode: '1v1', game: 'decode', caps: CLIENT_CAPS, authToken, player: { name: 'Dee' } });
+      const queued = await until(() => d.got('queued'), 700);
+      read.go();
+      check('⚠️ doors: a socket that is joining a room is not also put in the ranked queue', waiting && !queued && (await until(() => d.roster() === 'Dee')), JSON.stringify([waiting, d.log.map((m) => m.t)]));
+      d.ws.close(1000);
+      await until(() => d.ws.readyState === 3);
+      const again = hold('door-d');
+      await join(e, 'doorrole', 'Dee', undefined, 'door-d');
+      const waiting2 = await until(again.reached);
+      e.send({ t: 'spectate', room: 'doorother', caps: CLIENT_CAPS });
+      await new Promise((r) => setTimeout(r, 200));
+      again.go();
+      check('⚠️ doors: ...nor made a watcher of another room: it gets the seat it asked for', waiting2 && (await until(() => e.roster() === 'Dee')), JSON.stringify([waiting2, e.log.map((m) => m.t), e.roster()]));
+      for (const s of [host, e]) s.ws.close(1000);
+    }
+
+    // linking an outside account, over HTTP
+    {
+      const { makeState } = await import('../server/oauthLink');
+      answers.set('https://github.com/login/oauth/access_token', { access_token: 't' });
+      answers.set('https://api.github.com/user', { id: 7001 });
+      const http = (path: string, user?: string, body?: object) => // not fetch: this suite stubs it
+        (user ? token(user) : Promise.resolve('')).then((t) => new Promise<{ status: number; to: string }>((ok) => {
+          const rq = request(`http://127.0.0.1:${port}/api/link/github/${path}`, { method: body ? 'POST' : 'GET', headers: t ? { authorization: `Bearer ${t}` } : {} }, (rs) => { rs.resume(); ok({ status: rs.statusCode ?? 0, to: rs.headers.location ?? '' }); });
+          rq.end(body && JSON.stringify(body));
+        }));
+      const links = async () => (await db.query<{ user_id: string }>(`select user_id from provider_links where provider = 'github' and provider_user_id = '7001'`)).rows.map((r) => r.user_id).join();
+      const state = makeState('github', 'door-b');
+      const other = await http('finish', 'door-d', { code: 'c', state });
+      check('⚠️ link: another account cannot finish a link: 403, and nothing is linked', other.status === 403 && (await links()) === '', JSON.stringify([other, await links()]));
+      const own = await http('finish', 'door-b', { code: 'c', state });
+      check('link: ...and the account that started it can', own.status === 200 && (await links()) === 'door-b', JSON.stringify([own, await links()]));
+      delete process.env.APP_ORIGIN;
+      const lost = await http(`callback?code=c0de&state=${state}`);
+      check('link: with no site configured the return carries no code and no state', lost.status === 302 && lost.to === '/account?link=error', lost.to);
+      process.env.APP_ORIGIN = 'https://site.invalid';
+      const back = await http(`callback?code=c0de&state=${state}`);
+      check('link: ...and with one it takes them there, in the fragment', back.status === 302 && back.to.startsWith('https://site.invalid/account?link=error#link=github&code=c0de&state='), back.to);
+      delete process.env.APP_ORIGIN;
+    }
   }
 
   await db.close();

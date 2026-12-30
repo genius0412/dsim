@@ -11207,7 +11207,7 @@ function pushContest(A: Partial<RobotSpec>, B: Partial<RobotSpec>, seconds = 3):
     );
     check(
       'match gone: a join that throws still answers an unseated socket',
-      /void joinRoom\(msg\)\.catch\(\(e\) => \{[\s\S]{0,400}?if \(!room && !closed\) send\(\{ t: 'error'/.test(idx),
+      /void joinRoom\(msg\)\s*\.catch\(\(e\) => \{[\s\S]{0,400}?if \(!room && !closed\) send\(\{ t: 'error'/.test(idx),
     );
 
     // the client half: a staged room that never answers is given up on
@@ -19971,12 +19971,12 @@ const recordDrive: CommandSource = (tick) => {
     /if \(msg\.to === 'watch'\) \{[\s\S]*?if \(r\.spectatorCount\(\) >= MAX_SPECTATORS_CUSTOM\) \{[\s\S]*?return;\s*\}\s*r\.detach\(id, conn \|\| undefined, true\);/.test(idx) &&
       /if \(!r\.canJoin\(\)\) \{[\s\S]*?code: 'room_full'[\s\S]*?return;\s*\}\s*const code = r\.code;\s*r\.detach\(id, conn \|\| undefined, true\);\s*leaveWatching\(\);/.test(idx));
   check('seat: lobby only, and it goes through the same two doors a fresh socket does',
-    /if \(state !== 'lobby' && state !== 'full'\) \{/.test(idx) && /attachSpectator\(\{ t: 'spectate', room: r\.code/.test(idx) && /void joinRoom\(\{ t: 'join', room: code, player/.test(idx));
+    /if \(state !== 'lobby' && state !== 'full'\) \{/.test(idx) && /attachSpectator\(\{ t: 'spectate', room: r\.code/.test(idx) && /enterRoom\(\{ t: 'join', room: code, player/.test(idx));
   check(`seat: a custom room carries ${CUSTOM_ROOM_WATCHERS} watchers, refused with a code the client can read`,
     /if \(isCustomRoom\(r\) && r\.spectatorCount\(\) >= MAX_SPECTATORS_CUSTOM\) \{\s*send\(\{ t: 'error', message: WATCHERS_FULL, code: 'spectators_full' \}\);/.test(idx));
   check('seat: a watcher is named by what it sent, or Guest', /name: coerceName\(msg\.name, 'Guest'\)/.test(idx));
   check('seat: a join takes its room in the same step it takes its seat, and only if no other frame got there first',
-    /if \(closed \|\| room\) \{\s*abandon\(\);\s*return;\s*\}\s*room = r;\s*room\.add\(client\);/.test(idx) && (idx.match(/\n    room = r;\n/g) ?? []).length === 1,
+    /if \(closed \|\| room\) \{\s*abandon\(\);\s*return;\s*\}\s*(?:\/\/.*\s*)*if \(rooms\.get\(code\) !== theRoom\) return joinRoom\(msg\);\s*room = r;\s*room\.add\(client\);/.test(idx) && (idx.match(/\n    room = r;\n/g) ?? []).length === 1,
     String((idx.match(/\n    room = r;\n/g) ?? []).length));
 }
 
@@ -31802,7 +31802,7 @@ check('server: a socket has a limit on what is queued for it',
   );
   check(
     'lobby: an in-room refusal is shown in the room, and the next roster clears it',
-    /error: error \|\| null,/.test(lobby) && /\{props\.bar\.error \? `⚠ \$\{props\.bar\.error\}`/.test(readFileSync('src/ui/RoomScreen.tsx', 'utf8')) &&
+    /error: error \|\| robotRefused\?\.msg \|\| null,/.test(lobby) && /\{props\.bar\.error \? `⚠ \$\{props\.bar\.error\}`/.test(readFileSync('src/ui/RoomScreen.tsx', 'utf8')) &&
       /lobby\.on\('roster', \(list, host, set, ws\) => \{[\s\S]{0,500}?setError\(''\);/.test(lobby),
   );
   check(
@@ -32390,6 +32390,17 @@ check('server: a socket has a limit on what is queued for it',
   const kept = ['TeamName', 'Équipe 東京', '👨‍👩‍👧 fam', '❤️', 'می‌خواهم', 'عربي ١', 'สมชาย ใจดี', 'न', 'क्षत्रिय', 'क्‍ष', 'Nguyễn Thị Hằng',
     'Nguyễn'.normalize('NFD'), '🇻🇳 Linh', '🏴\u{e0067}\u{e0062}\u{e0065}\u{e006e}\u{e0067}\u{e007f} Tom', '👩🏾‍🚀 Ada', '👍🏽', '1️⃣ Robot', '🏳️‍🌈'];
   check('names: emoji, flags and every script are left as typed', wrong(kept.map((k) => [k, k])) === '', wrong(kept.map((k) => [k, k])));
+  const [J, N, VS, TEXT] = ['\u200d', '\u200c', '\ufe0f', '\ufe0e'];
+  const lone = wrong([
+    [`Gra${J}ce`, 'Grace'], [`Gra${N}ce`, 'Grace'], [`Grace${VS}`, 'Grace'], [`Gr${TEXT}ace`, 'Grace'], ['Gra\ufff9c\ufffae\ufffb', 'Grace'], [`Bot 1${VS}`, 'Bot 1'],
+    [`❤${VS}${VS}`, `❤${VS}`], [`❤${VS}${J}`, `❤${VS}`], [`😀${J}Ada`, '😀Ada'], [`${J}ب`, 'ب'], [`ب${N}${N}ب`, `ب${N}ب`],
+  ]);
+  check('names: a joiner or an emoji selector is kept only where it does something', lone === '', lone);
+  const used = [`❤${VS}${J}🔥`, `☎${TEXT}`, `#${VS}\u20e3 one`, `👩🏽${J}⚕${VS}`, `ه${J}`, `न्${N}`, `ന്${N}`, `ᠠ${J}`];
+  check('names: ...and there it is', wrong(used.map((k) => [k, k])) === '', wrong(used.map((k) => [k, k])));
+  const list = parseBlocklist('quaffle, *snitch');
+  check('names: the word list reads a name without the characters nobody sees',
+    [VS, TEXT, J, N, '\u3164', '\ufff9', '\u{e0100}'].every((h) => blocklistHit(list, `qua${h}ffle`) && blocklistHit(list, `a sni${h}tch`)) && !blocklistHit(list, `Ada ❤${VS}`));
   check('names: the length is measured after cleaning, and a cut never leaves half a character',
     cleanName('\u200b'.repeat(30) + 'Ada', 24) === 'Ada' && cleanName('a'.repeat(23) + '😀', 24) === 'a'.repeat(23));
   // the doors a socket has: join, update and watch, with the robot and team names on the spec
@@ -34590,16 +34601,37 @@ check('server: a socket has a limit on what is queued for it',
   });
   const J = (x: unknown): string => JSON.stringify(x);
 
+  const cards0 = BB_PRESET_LIST.map((p) => sanitizePlayer({ spec: p }, 'biobuzz').spec);
   check('robot doors: a robot that does not fit is refused at the join and queue doors, and asking again changes nothing',
     admitPlayer({ name: 'a', spec: odd(14) }, 'biobuzz') === null && admitPlayer({ name: 'a', spec: odd(14) }, 'biobuzz') === null);
-  check('robot doors: ...and an uploaded replay of one is refused too, where the same replay of a robot that fits is kept', (() => {
-    const up = (spec: RobotSpec) => sanitizeReplay({ format: 2, balanceVersion: 1, sim: 2, game: 'biobuzz', mode: 'match', seed: 1, ticks: 60, tracks: {}, setups: [{ id: 0, alliance: 'red', startIndex: 0, spec, assists: DEFAULT_ASSISTS }] });
-    return up(odd(15)) === null && up(BB_DEFAULT_SPEC) !== null;
-  })());
+  // an uploaded replay is never refused over its robot: kept as recorded, and fitted by whoever plays it
+  {
+    // the robots an older build could save, in the shapes its coercer left them: any launcher, mount and size
+    const { coerceSetup } = await import('../src/sim/spawn');
+    const { BB_MOUNT_POSITIONS } = await import('../src/games/biobuzz/mounts');
+    const pick = <T>(a: readonly T[], i: number): T => a[i % a.length];
+    const old = (i: number): RobotSpec => ({
+      ...BB_DEFAULT_SPEC, name: `Old ${i}`, length: 12 + ((i * 7) % 11) / 2, width: 12 + ((i * 5) % 11) / 2, heightIn: 14 + (i % 5), massLb: 18 + (i % 20), ballStorage: 1 + (i % 8),
+      intake: pick(['sloped', 'vector', 'triangle'] as const, i), intakeMount: pick(['front', 'back', 'side', 'frontback'] as const, i >> 1),
+      bbMech: { launcher: { kind: 'twinturret', mount: pick(BB_MOUNT_POSITIONS, i), mount2: pick(BB_MOUNT_POSITIONS, i * 4 + 3), hoodDeg: 70 }, lift: { kind: 'vslide', mount: pick(BB_MOUNT_POSITIONS, i * 2 + 1) }, intake: { kind: pick(['sweeper', 'siderollers', 'ramp'] as const, i) } } as RobotSpec['bbMech'],
+    });
+    const setup = (spec: RobotSpec): RobotSetup => ({ id: 0, alliance: 'red', startIndex: 0, spec, assists: DEFAULT_ASSISTS });
+    const up = (spec: RobotSpec) => sanitizeReplay({ format: 2, balanceVersion: 1, sim: 2, patch: 8, game: 'biobuzz', mode: 'match', seed: 1, ticks: 60, tracks: {}, setups: [setup(spec)] });
+    const robots = Array.from({ length: 800 }, (_, i) => old(i));
+    const stored = robots.map(up);
+    check('robot doors: an uploaded replay is kept, however long its robot takes to fit', stored.every(Boolean) && up(odd(15)) !== null, String(stored.filter((r) => !r).length));
+    const played = (spec: RobotSpec): string => J(coerceSetup(setup(spec), 'biobuzz').spec);
+    const wrong = [...robots.slice(0, 40), odd(15), BB_DEFAULT_SPEC, ...cards0].filter((s) => played(up(s)!.setups[0].spec) !== played({ ...s, name: up(s)!.setups[0].spec.name }));
+    check('robot doors: ...and plays back as the robot it would have been without the upload', wrong.length === 0, J(wrong.slice(0, 2)));
+    check('robot doors: ...with numbers no robot has cut to size', (() => {
+      const s = up({ ...odd(15), length: 1e9, width: -4, massLb: 1e300, ballStorage: Infinity })!.setups[0].spec;
+      return [s.length, s.width, s.massLb, s.ballStorage!].every((n) => n >= 0 && n <= 150);
+    })());
+  }
   check('robot doors: no robot sent is the game’s own, never a refusal', [undefined, null, {}, { spec: null }].every((raw) => admitPlayer(raw, 'biobuzz')?.spec.bbMech));
 
   // everything a current client sends has been fitted already, and is taken as it always was
-  const cards = BB_PRESET_LIST.map((p) => sanitizePlayer({ spec: p }, 'biobuzz').spec);
+  const cards = cards0;
   const seat = { ...sanitizePlayer({ spec: BB_DEFAULT_SPEC }, 'biobuzz'), clientId: 'x' };
   check('robot doors: a fitted robot is the same robot through them',
     cards.length > 10 && cards.every((spec) => J(admitPlayer({ spec }, 'biobuzz')?.spec) === J(spec) && J(admitPatch({ spec }, seat, 'biobuzz')) === J(sanitizePlayerPatch({ spec }, seat, 'biobuzz'))));
@@ -34645,6 +34677,15 @@ check('server: a socket has a limit on what is queued for it',
   check('robot doors: ...and so does the queue, before anything is paired',
     /const queuedPlayer = admitPlayer\([\s\S]{0,200}?if \(!queuedPlayer\) \{\s*send\(\{ t: 'error', code: ROBOT_REFUSED_CODE, message: ROBOT_UNFIT \}\);\s*return;/.test(idx) && !/sanitizePlayer\(msg\.player/.test(idx));
   check('robot doors: ...and the tab that hosts a LAN room', /if \(!admitPlayer\(m\.player, room\.gameId\)\) \{\s*post\(\{ k: 'refused', id: m\.id, message: ROBOT_UNFIT \}\);\s*return;/.test(readFileSync('src/lan/hostWorker.ts', 'utf8').replace(/\r\n/g, '\n')));
+
+  // the lobby says so until the next pick: the roster that follows the refusal clears `error`, not this
+  const lob = readFileSync('src/ui/Lobby.tsx', 'utf8').replace(/\r\n/g, '\n');
+  const roster = lob.slice(lob.indexOf("lobby.on('roster'"), lob.indexOf("lobby.on('react'"));
+  check('robot doors: a custom room says a robot was refused and which one the seat has, and no roster clears it',
+    /if \(lobby\.clientId && phaseRef\.current === 'room' && isRobotRefusal\(msg, code\)\) \{\s*setRobotRefused\(\{ msg \}\);\s*return;/.test(lob) && roster.length > 0 && !/setRobotRefused/.test(roster) &&
+      /\{robotRefused\.msg\} You still have \{mySpec\.name\}\./.test(lob) && (lob.match(/\{refusedLine\}/g) ?? []).length === 2 && /error: error \|\| robotRefused\?\.msg \|\| null/.test(lob));
+  check('robot doors: ...in its strategy window too, and the next pick clears it',
+    /ranked=\{false\}\s*robotRefused=\{robotRefused\}/.test(lob) && /const pickSpec = [\s\S]{0,40}?setRobotRefused\(null\);/.test(lob) && /const onBuilderChange = [\s\S]{0,40}?setRobotRefused\(null\);/.test(lob));
 
   // WHAT IS NOT A MESSAGE OR AN ADDRESS (the same front door)
   const reads = (f: string): boolean => {

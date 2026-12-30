@@ -4360,9 +4360,8 @@ export class Room {
    * In a matchmade room the rematch is UNRATED (`maybeRematch` clears `this.ranked`): it was a
    * second rated match that skipped the matchmaker, and its standing was judged like the first.
    *
-   * ⚠️ AND IT OPENS WHEN THE RATED MATCH IS FINAL, not before: a vote in the middle restarted the
-   * match unrated, so its result and every penalty in it were never recorded. No tally is sent until
-   * then, and a client with no tally draws no button (`GameController.rematchTally`).
+   * ⚠️ THE VOTE OPENS ONCE THE RATED MATCH IS FINAL. Until then no tally is sent, and a client with
+   * no tally draws no button (`GameController.rematchTally`).
    */
   private rematchClosed(): boolean {
     return !!this.pendingMatch?.competition || (this.ranked && !this.finalized);

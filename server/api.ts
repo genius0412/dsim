@@ -1119,9 +1119,9 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse): Prom
        * the SPA is on Vercel at a different origin, and the only path that serves the client
        * from here is the LAN self-host (`SERVE_CLIENT`).
        *
-       * So the bounce goes to `APP_ORIGIN` when it is set, and stays relative when it is not
-       * — which is right for the LAN case and for `npm run dev`, where the two ARE the same
-       * origin. It is an env var rather than something the client hands to `/start`: the
+       * So the bounce goes to `APP_ORIGIN`. Unset, there is no known site to finish on, so it stays
+       * relative and carries NO code or state: nothing is linked, and neither is left in an
+       * address. It is an env var rather than something the client hands to `/start`: the
        * client could name any origin, and a server that redirects wherever it is told is an
        * open redirect whatever else is signed around it.
        *
@@ -1131,7 +1131,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse): Prom
        */
       const appOrigin = (process.env.APP_ORIGIN ?? '').replace(/\/$/, '');
       const who = state ? readState(state) : null;
-      const finish = code && state && who?.provider === provider ? `#${new URLSearchParams({ link: provider, code, state })}` : '';
+      if (!appOrigin) console.error('[link] APP_ORIGIN is not set, so no account link can finish');
+      const finish = appOrigin && code && state && who?.provider === provider ? `#${new URLSearchParams({ link: provider, code, state })}` : '';
       res.writeHead(302, { location: `${appOrigin}/account?link=error${finish}`, 'cache-control': 'no-store' });
       res.end();
       return true;

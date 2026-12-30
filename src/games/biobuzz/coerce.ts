@@ -62,6 +62,7 @@ import {
 } from './mounts';
 
 import { bbFitBuild } from './deck';
+import { fitSkipped } from '../../sim/fitBudget';
 import { bbAutoIntakeArm, bbIntakeArmFits, bbIntakeArmMatters } from './intakeStage';
 
 /**
@@ -352,6 +353,9 @@ export function coerceBiobuzzSpec(raw: RobotSpec, base: RobotSpec = BB_DEFAULT_S
     out.bbMech = { ...out.bbMech!, intake: { ...out.bbMech!.intake!, arm } };
   }
 
+  // A REPLAY BEING STORED (`withoutFit`): what the search starts from stays as it was recorded, so that the
+  // replay, fitted when it is played, comes out as the robot it would have been without the upload
+  if (fitSkipped()) for (const k of ['length', 'width', 'massLb', 'ballStorage'] as const) out[k] = clampFinite(raw[k]!, 0, 150, out[k]!);
   return out;
 }
 
