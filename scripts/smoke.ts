@@ -60622,6 +60622,11 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
     check('⚠️ phone Controller page: the controller half alone, a tab of its own, and Controls everywhere else',
       cs.includes('{!padOnly && (\n            <div className="ds-bind-col">\n              <h3>Keyboard</h3>') && 
         text('src/ui/Configure.tsx').includes("if ((section === 'controller' || section === 'about') && !phone) section = 'controls';"));
+    check('⚠️ controls: every key button says its action to a screen reader, armed and unbound ones too',
+      cs.includes('? `${action}: waiting for a press`') && cs.includes('? `${action}: unbound, press to bind`') && cs.includes(': `${action}: ${spoken}') && cs.includes('`${action}: add another ${what}`') &&
+        (cs.match(/(?:keycap|addcap)\(\s*ACTION_LABELS\[a\],/g) ?? []).length === 6);
+    check('⚠️ links: a stray % in a profile or replay link is read as it stands, not thrown on',
+      text('src/ui/App.tsx').includes('at(\'profile\', { username: decodePart(profile[1]) })') && text('src/ui/App.tsx').includes('replayId: decodePart(replay[1])'));
   }
   check('⚠️ clock: the last-ten blink fades the ink, never opacity (an iPhone left the old digits up)',
     /@keyframes blink \{\n  50% \{\n    color: [^}]*\}/.test(text('src/ui/styles.css')));

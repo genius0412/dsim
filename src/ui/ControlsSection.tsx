@@ -579,6 +579,7 @@ export function ControlsSection({ bindings, onChange, onEditTouchControls, onTut
    * what to press and shows a pad combo as it builds.
    */
   const keycap = (
+    action: string,
     label: string,
     active: boolean,
     unbound: boolean,
@@ -591,13 +592,13 @@ export function ControlsSection({ bindings, onChange, onEditTouchControls, onTut
     <button
       key={key}
       className={`ds-key ${active ? 'capturing' : ''} ${unbound ? 'unbound' : ''} ${clash ? 'conflict' : ''} ${paused ? 'paused' : ''}`}
-      // the glyph alone is a poor name ("leftwards arrow"); while armed the status line speaks
+      // the glyph alone is a poor name ("leftwards arrow"), and says nothing of the action
       aria-label={
         active
-          ? undefined
+          ? `${action}: waiting for a press`
           : unbound
-            ? 'Unbound, press to bind'
-            : `${spoken}${paused ? `, ${PAUSED_TITLE.toLowerCase()}` : ''}, press to rebind`
+            ? `${action}: unbound, press to bind`
+            : `${action}: ${spoken}${paused ? `, ${PAUSED_TITLE.toLowerCase()}` : ''}, press to rebind`
       }
       title={paused ? PAUSED_TITLE : undefined}
       onClick={onClick}
@@ -607,11 +608,11 @@ export function ControlsSection({ bindings, onChange, onEditTouchControls, onTut
   );
   /** the ADD slot: one past the end of a list that has something in it (an empty list shows
    *  UNBOUND instead, which already captures into slot 0) */
-  const addcap = (active: boolean, onClick: () => void, what: string) => (
+  const addcap = (action: string, active: boolean, onClick: () => void, what: string) => (
     <button
       key="add"
       className={`ds-key add ${active ? 'capturing' : ''}`}
-      aria-label={`Add another ${what}`}
+      aria-label={active ? `${action}: waiting for a press` : `${action}: add another ${what}`}
       title={`Add another ${what}`}
       onClick={onClick}
     >
@@ -741,13 +742,13 @@ export function ControlsSection({ bindings, onChange, onEditTouchControls, onTut
     return (
       <div className="ds-bind-row" key={a}>
         <span className="ds-bind-label">{ACTION_LABELS[a]}</span>
-        {/* a keycap's own name is only its key ("W"), so the group carries the action */}
         <span className="ds-keys" role="group" aria-label={`${ACTION_LABELS[a]}, keyboard`}>
           {game &&
             keyDesynced(bindings, game, a) &&
             syncBtn(ACTION_LABELS[a], () => onChange(syncKeyInGame(bindings, game, a)))}
           {list.map((k, i) =>
             keycap(
+              ACTION_LABELS[a],
               keyLabel(k),
               armed?.slot === i,
               false,
@@ -758,11 +759,11 @@ export function ControlsSection({ bindings, onChange, onEditTouchControls, onTut
             ),
           )}
           {list.length === 0
-            ? keycap('UNBOUND', !!armed, true, () => begin({ kind: 'key', action: a, slot: 0, game }))
+            ? keycap(ACTION_LABELS[a], 'UNBOUND', !!armed, true, () => begin({ kind: 'key', action: a, slot: 0, game }))
             : armed && armed.slot < list.length
               ? removecap(armed, `${keyName(list[armed.slot])} from ${ACTION_LABELS[a]}`)
               : list.length < BIND_SLOTS_MAX &&
-              addcap(!!armed && armed.slot >= list.length, () => begin({ kind: 'key', action: a, slot: list.length, game }), 'key')}
+              addcap(ACTION_LABELS[a], !!armed && armed.slot >= list.length, () => begin({ kind: 'key', action: a, slot: list.length, game }), 'key')}
         </span>
       </div>
     );
@@ -780,6 +781,7 @@ export function ControlsSection({ bindings, onChange, onEditTouchControls, onTut
             syncBtn(ACTION_LABELS[a], () => onChange(syncPadInGame(bindings, game, a)))}
           {binds.map((c, i) =>
             keycap(
+              ACTION_LABELS[a],
               padBindLabel(c),
               armed?.slot === i,
               false,
@@ -791,11 +793,12 @@ export function ControlsSection({ bindings, onChange, onEditTouchControls, onTut
             ),
           )}
           {binds.length === 0
-            ? keycap('UNBOUND', !!armed, true, () => begin({ kind: 'pad', action: a, slot: 0, game }))
+            ? keycap(ACTION_LABELS[a], 'UNBOUND', !!armed, true, () => begin({ kind: 'pad', action: a, slot: 0, game }))
             : armed && armed.slot < binds.length
               ? removecap(armed, `${padBindLabel(binds[armed.slot])} from ${ACTION_LABELS[a]}`)
               : binds.length < BIND_SLOTS_MAX &&
                 addcap(
+                  ACTION_LABELS[a],
                   !!armed && armed.slot >= binds.length,
                   () => begin({ kind: 'pad', action: a, slot: binds.length, game }),
                   'button or combo',

@@ -395,6 +395,15 @@ function pathFor(screen: Screen, a: RouteArgs, game: GameId): string {
   return `/${game}${screenSuffix(screen, a)}`;
 }
 
+/** a link's own part, decoded; as it stands when a stray % makes it no encoding at all */
+function decodePart(part: string): string {
+  try {
+    return decodeURIComponent(part);
+  } catch {
+    return part;
+  }
+}
+
 /** parse the screen (no game prefix) from a game-stripped path.
  *
  * ⚠️ A NEW UNPREFIXED ROUTE (or a new game id) NEEDS A REWRITE in vercel.json, or its links are a real
@@ -410,9 +419,9 @@ function parseScreen(rest: string): { screen: Screen } & RouteArgs {
   });
 
   const replay = rest.match(/^\/replay\/(.+)$/);
-  if (replay) return at('replay', { replayId: decodeURIComponent(replay[1]) });
+  if (replay) return at('replay', { replayId: decodePart(replay[1]) });
   const profile = rest.match(/^\/profile\/(.+)$/);
-  if (profile) return at('profile', { username: decodeURIComponent(profile[1]) });
+  if (profile) return at('profile', { username: decodePart(profile[1]) });
   // competitions: the play screen first, it is the more specific of the two
   const compPlay = rest.match(/^\/competitions\/([a-z0-9-]{3,48})\/play\/?$/);
   if (compPlay) return at('compmatch', { sub: compPlay[1] });
