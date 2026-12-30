@@ -433,7 +433,8 @@ export function DeleteAccount() {
           too. The <a className="md-link" href={appUrl('/privacy')} target="_blank" rel="noopener noreferrer">
             privacy policy
           </a> lists everything that is kept, and for how long. Your sign-in identity
-          itself lives with our authentication provider. Delete it there too if you want it gone.
+          itself lives with our authentication provider. If you want it gone too, email{' '}
+          {LEGAL_CONTACT} and we will remove it.
         </p>
         <div className="ds-claim-row">
           <input

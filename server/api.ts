@@ -6,7 +6,7 @@ import { simModuleFor } from '../src/games/sim';
 import { authorizeUrl, exchangeForId, linkConfigured, readState } from './oauthLink';
 import { runStarSweep } from './stargazers';
 import { BALANCE_VERSION, SIM_DT } from '../src/config';
-import { monthsFor, policyFromEnv, whyNoMonths } from './kofi';
+import { looksLikeKofiId, monthsFor, policyFromEnv, whyNoMonths } from './kofi';
 import { coerceWindow, windowBounds } from './boardWindow';
 import { CHALLENGE_FORMATS, RETIRED_FORMATS, type AccessGroup } from '../src/net/protocol';
 import { coerceName, sanitizeReplay } from '../src/net/sanitize';
@@ -1482,7 +1482,9 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse): Prom
       if (r.outcome === 'not-found') {
         return (
           json(404, {
-            error: "We can’t find that transaction. Ko-fi payments can take a minute to arrive. Try again shortly.",
+            error: looksLikeKofiId(txn.trim())
+              ? 'We can’t find that transaction. Ko-fi payments can take a minute to arrive. Try again shortly.'
+              : 'We can’t find that transaction. Check the ID on your receipt.',
           }),
           true
         );

@@ -148,6 +148,13 @@ const MESSAGES: Record<AuthFlowFailure, string> = {
   unknown: 'Couldn’t complete that. Try again in a moment.',
 };
 
+/** a dead link says this: the set-password form and the request form that replaces it */
+export const EXPIRED_LINK = MESSAGES['invalid-token'];
+
+/** Better Auth's `EMAIL_NOT_VERIFIED`, or the adapter's `email_not_confirmed`: a right password, refused */
+export const isUnverifiedEmail = (e: unknown): boolean =>
+  /NOT_(CONFIRMED|VERIFIED)/.test((thrownAsSdkError(e)?.code ?? '').toUpperCase());
+
 /**
  * The site's bare host, for copy that tells somebody where to go ('playdsim.com').
  *
@@ -279,6 +286,8 @@ export function describeAuthError(e: unknown, fallback: string): string {
   if (code.includes('PASSWORD_TOO_SHORT') || code.includes('WEAK_PASSWORD')) {
     return MESSAGES['weak-password'];
   }
+  // before the EMAIL rule: `email_not_confirmed` carries EMAIL and no VERIF
+  if (isUnverifiedEmail(e)) return 'Your email isn’t verified yet.';
   if (code.includes('EMAIL') && !code.includes('VERIF') && !code.includes('EXIST')) {
     return MESSAGES['invalid-email'];
   }

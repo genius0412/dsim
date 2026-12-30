@@ -92,3 +92,9 @@ export function whyNoMonths(p: KofiPayment, policy: KofiPolicy = DEFAULT_POLICY)
   }
   return `Thank you for the tip! It’s below the ${policy.currency} ${policy.monthlyPrice.toFixed(2)} monthly tier, so it doesn’t start a membership.`;
 }
+
+/**
+ * Whether typed text could be a transaction id. Ko-fi does not publish the shape, so this only
+ * words the "not found" answer: it must never refuse a claim before the lookup.
+ */
+export const looksLikeKofiId = (s: string): boolean => /^(?=.*\d)[A-Za-z0-9-]{8,}$/.test(s);

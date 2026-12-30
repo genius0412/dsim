@@ -59921,5 +59921,46 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
   check('part colors: a deleted part keeps its colour for Restore all; nothing of a colour names a body after a new file is read', J(em.deleteBodies(c1, [2], false).setup.colors) === J(red) && em.readSetup(c1.setup, {}).colors === undefined);
 }
 
+{
+  // ── account wording ───────────────────────────────────────────────────────
+  const src = (f: string): string => readFileSync(f, 'utf8').replace(/\r\n/g, '\n');
+  /* eslint-disable @typescript-eslint/no-explicit-any */
+  const { createElement } = await import('react');
+  const { renderToStaticMarkup } = await import('react-dom/server');
+
+  const admin = src('src/ui/AdminLive.tsx');
+  const words = ((await import('../src/notices')) as any).exactDurationWords;
+  check('ACCT-2: a lockdown’s length is said in full',
+    [words?.(45), words?.(60), words?.(145), words?.(1440)].join('|') === '45 minutes|1 hour|2 hours 25 minutes|1 day', String(words?.(145)));
+  check('ACCT-2: both lockdown boxes hold the typed text until blur, and any lockdown asks first',
+    (admin.match(/<NumberField /g) ?? []).length === 2 && admin.includes("\n    if (!confirmed('Lock down', when,") && !admin.includes('Number(e.target.value) || 1'));
+  const { NumberField } = await import('../src/robotImport/ui/NumberField');
+  const box = renderToStaticMarkup(createElement(NumberField as never, { label: 'Lasting, minutes', value: 30, min: 1, max: 1440, step: 1, disabled: true, onCommit: () => {} } as never));
+  check('ACCT-8: the length box is named, and still goes off with "Until lifted"',
+    admin.includes('label="Lasting, minutes"') && /<input[^>]*disabled/.test(box), box);
+
+  const flows = (await import('../src/lib/authFlows')) as any;
+  const refused = [{ code: 'email_not_confirmed', status: 403 }, { code: 'EMAIL_NOT_VERIFIED', status: 403 }];
+  check('ACCT-3: an unverified address is not called a bad address',
+    refused.every((e) => flows.describeAuthError(e, 'x') === 'Your email isn’t verified yet.' && flows.isUnverifiedEmail?.(e)) &&
+      !flows.isUnverifiedEmail?.({ code: 'email_address_invalid', status: 400 }), flows.describeAuthError(refused[0], 'x'));
+  check('ACCT-3: ...the sign-in form sends a new code and opens the code step',
+    /mode === 'in' && isUnverifiedEmail\(err\)\) \{\s*const sent = await requestEmailVerification\(email\);\s*setUnverified\(true\);\s*setMode\('verify'\);/.test(src('src/ui/AuthPanel.tsx')));
+
+  const page = src('src/ui/Account.tsx');
+  check('ACCT-6: deleting says to email us for the sign-in identity', page.includes('we will remove it.') && !page.includes('Delete it there too'));
+
+  const failedLink = ((await import('../src/ui/entryToken')) as any).resetLinkFailed;
+  check('ACCT-13: a reset link sent back with an error counts as expired, a plain visit does not',
+    failedLink?.('/account/reset', '?error=INVALID_TOKEN') === true && failedLink('/account/reset', '') === false && failedLink('/', '?error=x') === false);
+  check('ACCT-13: ...and the request form says so above itself',
+    /\{ENTRY_RESET_FAILED && <p className="ds-hint err">\{EXPIRED_LINK\}<\/p>\}\s*<label>/.test(src('src/ui/AccountReset.tsx')));
+
+  const shaped = ((await import('../server/kofi')) as any).looksLikeKofiId;
+  check('ACCT-12: only text that cannot be an id is told to check it',
+    shaped?.('x') === false && shaped('hello there') === false && shaped('00000000-1111-2222-3333-444444444444') === true && shaped('9AB12345CD678901E') === true);
+  /* eslint-enable @typescript-eslint/no-explicit-any */
+}
+
 console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAILURES`);
 process.exit(failures === 0 ? 0 : 1);

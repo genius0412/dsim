@@ -198,6 +198,10 @@ export function durationWords(min: number): string {
   return `${d} day${d === 1 ? '' : 's'}`;
 }
 
+/** `durationWords` rounds to one unit; a lockdown's confirm names every minute of it */
+export const exactDurationWords = (min: number): string =>
+  [min >= 60 ? durationWords(min - (min % 60)) : '', min % 60 ? durationWords(min % 60) : ''].filter(Boolean).join(' ');
+
 const gameName = (id: string | null): string | null => SEASONS.find((s) => s.key === id)?.name ?? null;
 const scoreWords = (s: Score2): string => `Red ${s.red}, Blue ${s.blue}`;
 const reasonWords = (reasons: string[]): string =>

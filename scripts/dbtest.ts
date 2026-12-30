@@ -49,6 +49,8 @@ process.env.MODERATION_API_KEY = 'dbtest';
 process.env.MODERATION_API_URL = 'http://moderation.invalid/v1/moderations';
 // the local list too, in a made-up vocabulary (never a real word: server/blocklist.ts)
 process.env.MODERATION_BLOCKLIST = '*quaffle, -quafflebury';
+// `server/auth.ts` reads this once, at whichever import first reaches it; only the claim check signs a token
+process.env.NEON_AUTH_JWKS_URL = 'http://jwks.invalid/keys';
 globalThis.fetch = (async (_url: unknown, init: { body: string }) => ({
   ok: true,
   json: async () => ({
@@ -8867,6 +8869,35 @@ async function main(): Promise<void> {
     check('stand-in: it carries the points a charge took and nothing else about it',
       charge.length === 1 && Number(charge[0].rating_charge) === ch.before - ch.after && charge[0].kind === 'charge' && charge[0].room_code === null && charge[0].note === null && Number(charge[0].points) === 0,
       JSON.stringify(charge));
+
+    // ---- a claim that finds nothing says what to do about it (with a real token)
+    {
+      // `request`, not `fetch`: earlier sections leave their own stub there
+      const { createServer, request } = await import('node:http');
+      const { generateKeyPair, exportJWK, SignJWT } = await import('jose');
+      const { publicKey, privateKey } = await generateKeyPair('RS256');
+      const jwk = { ...(await exportJWK(publicKey)), alg: 'RS256', kid: 'dbtest' };
+      const realFetch = globalThis.fetch;
+      globalThis.fetch = (async () => new Response(JSON.stringify({ keys: [jwk] }), { headers: { 'content-type': 'application/json' } })) as typeof fetch;
+      const { handleApi } = await import('../server/api');
+      const http = createServer((rq, rs) => void handleApi(rq, rs, new URL(rq.url ?? '/', 'http://x')));
+      await new Promise<void>((r) => http.listen(0, '127.0.0.1', r));
+      const token = await new SignJWT({ name: 'dk-a' }).setProtectedHeader({ alg: 'RS256', kid: 'dbtest' }).setSubject('dk-a').setExpirationTime('5m').sign(privateKey);
+      const claim = (transactionId: string) => new Promise<string>((ok) => {
+        const to = { port: (http.address() as { port: number }).port, host: '127.0.0.1', method: 'POST', path: '/api/user/claim-kofi', headers: { authorization: `Bearer ${token}` } };
+        request(to, (rs) => {
+          let body = '';
+          rs.on('data', (c) => (body += c));
+          rs.on('end', () => ok(`${rs.statusCode} ${(JSON.parse(body) as { error: string }).error}`));
+        }).end(JSON.stringify({ transactionId }));
+      });
+      const typo = await claim('x');
+      const late = await claim('00000000-1111-2222-3333-444444444444');
+      check('claim: text that cannot be an id is told to check the receipt', typo === '404 We can’t find that transaction. Check the ID on your receipt.', typo);
+      check('claim: an id not arrived yet is still told to try again', late.startsWith('404 ') && late.includes('Try again shortly.'), late);
+      http.close();
+      globalThis.fetch = realFetch;
+    }
 
     // ---- the route: a stand-in's page is a 404
     {
