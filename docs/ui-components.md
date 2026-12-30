@@ -81,14 +81,14 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-comp` | src/ui/competitions.css:3 | 79 |
+| `.ds-comp` | src/ui/competitions.css:3 | 81 |
 | `.ds-comp-acts` | src/ui/competitions.css:68 | 7 |
 | `.ds-comp-alliance` | src/ui/competitions.css:373 | 4 |
 | `.ds-comp-bracket` | src/ui/competitions.css:247 | 1 |
-| `.ds-comp-call` | src/ui/competitions.css:90 | 2 |
+| `.ds-comp-call` | src/ui/competitions.css:90 | 3 |
 | `.ds-comp-deskcell` | src/ui/competitions.css:413 | 1 |
 | `.ds-comp-facts` | src/ui/competitions.css:422 | 1 |
-| `.ds-comp-grid` | src/ui/competitions.css:398 | 7 |
+| `.ds-comp-grid` | src/ui/competitions.css:398 | 8 |
 | `.ds-comp-head` | src/ui/competitions.css:45 | 2 |
 | `.ds-comp-list` | src/ui/competitions.css:76 | 1 |
 | `.ds-comp-matchscroll` | src/ui/competitions.css:408 | 1 |
@@ -365,7 +365,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-form` | src/ui/phone-start.css:152 | 56 |
+| `.ds-form` | src/ui/phone-start.css:152 | 57 |
 | `.ds-form-alt` | src/ui/shell.css:4863 | 2 |
 | `.ds-form-aside` | src/ui/shell.css:4926 | 1 |
 | `.ds-form-err` | src/ui/shell.css:4848 | 19 |
@@ -792,7 +792,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-actions` | src/ui/phone-lobby.css:478 | 44 |
+| `.ds-actions` | src/ui/phone-lobby.css:478 | 45 |
 
 ## `ds-app` — 1
 
@@ -846,7 +846,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-btn` | src/ui/importer.css:468 | 539 |
+| `.ds-btn` | src/ui/importer.css:468 | 541 |
 
 ## `ds-checkline` — 1
 
@@ -960,7 +960,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-input` | src/ui/importer.css:548 | 110 |
+| `.ds-input` | src/ui/importer.css:548 | 111 |
 
 ## `ds-key` — 1
 

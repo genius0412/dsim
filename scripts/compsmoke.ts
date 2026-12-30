@@ -1360,6 +1360,12 @@ check(
   check('comp selection FEAT-5: an alliance left with nobody dissolves and the next seed is captain', at(gone) === J([[1, 5], [2, 6], [4]]) && gone.turn === 2, at(gone));
   const back = selectionState([1, 2, 3, 4], 2, [{ kind: 'leave', entry: 1 }, { kind: 'return', entry: 1 }]);
   check('comp selection FEAT-5: one who comes back can be picked, last', J(back.available) === J([3, 4, 1]) && at(back) === J([[2], [3]]), J([back.available, at(back)]));
+  const stored = selectionState([1, 2, 3, 4, 5, 6, 7, 8], 3, [...picked, { kind: 'leave', entry: -1 }]);
+  check('comp selection: a stored leave line (minus the id) reads the same, and picking that id is refused, which is how an older server skips it',
+    at(stored) === at(left) && 'error' in applySelection(stored, { kind: 'pick', entry: -1 }), at(stored));
+  check('comp selection: a captain picking again is not offered an alliance that is already full', !left.available.includes(2) && 'error' in applySelection(left, { kind: 'pick', entry: 2 }), J(left.available));
+  check('comp serpentine: with too few entries the lowest seeds go without a partner',
+    J([7, 5].map((k, i) => serpentineAlliances([1, 2, 3, 4, 5, 6, 7].slice(0, k), 4 - i, 2).map((a) => a.entries))) === J([[[1, 7], [2, 6], [3, 5], [4]], [[1, 5], [2, 4], [3]]]));
   const none = selectionState([1, 2], 2, [{ kind: 'leave', entry: 1 }, { kind: 'leave', entry: 2 }]);
   check('comp selection FEAT-5: everyone leaving is stuck, not a throw, and its bracket is complete with no champion',
     !!none.stuck && none.turn === null && bracketState(buildBracket(2, 'single', 1, 1), none.alliances, []).complete && bracketState(buildBracket(2, 'single', 1, 1), none.alliances, []).champion === null);
@@ -1369,12 +1375,19 @@ check(
   check('comp page ACCT-5: during qualifications the Playoffs tab says "If qualifications ended now", and "Alliances" once they are real',
     /<Alliances title=\{c\.status === 'qualification' \? 'If qualifications ended now' : 'Alliances'\}/.test(src('src/ui/CompBracket.tsx')) && /<h2 className="ds-panel-title">\{title\}<\/h2>/.test(src('src/ui/CompBracket.tsx')));
   check('comp page ACCT-9: a phone’s rail says "Events", and the page’s own Back is hidden beside it',
-    /screen === 'competitions'\n\s*\? [^\n]*\n\s*\{ title: 'Events'/.test(src('src/ui/App.tsx')) && /\.ph-frame-body > \.ds-comp > \.ds-back \{\n\s*display: none;/.test(src('src/ui/competitions.css')));
+    /\{ title: screen === 'competitions' \? 'Events' : [^\n]*, onBack: phoneBack \}/.test(src('src/ui/App.tsx')) && /\.ph-frame-body > \.ds-comp > \.ds-back \{\n\s*display: none;/.test(src('src/ui/competitions.css')));
   const detail = src('src/ui/CompDetail.tsx');
-  check('comp page FEAT-8: Reinstate is offered for a withdrawn entry too, until the event is over', /manager && !over && \(e\.status === 'disqualified' \|\| e\.status === 'withdrawn'\)/.test(detail));
+  check('comp page FEAT-8: Reinstate is offered for a withdrawn entry too, until the event is over', /manager && !over && !e\.neverDrawn && \(e\.status === 'disqualified' \|\| e\.status === 'withdrawn'\)/.test(detail));
   check('comp page FEAT-9: disqualifying a 2v2 solo entry says the partner plays on alone', /partnerLeft = c\.format === '2v2' && c\.teamMode === 'solo'/.test(detail) && /partnerLeft \? 'Their partner plays the remaining matches alone\.'/.test(detail));
   const manage = src('src/ui/CompManage.tsx');
   check('comp page FEAT-11: ending qualifications with Swiss rounds left to draw asks, then sends the override', /force: open > 0 \|\| early/.test(manage));
+  check('comp page: before the start the match desk is there and offers the note alone', /referee=\{referee\}/.test(detail) && /if \(before\) \{\n\s*return \(\n\s*<form[\s\S]{0,200}act\('note'\)/.test(manage));
+  check('comp page: a match that waits for staff is not "next up" to its players', /myNext = mineLeft\.find\(\(m\) => !m\.held\)/.test(detail) && /waiting for the event’s staff/.test(detail));
+  check('comp page: removing somebody during selection says when their place is lost', /lastPlace = c\.status === 'selection'/.test(detail) && detail.split('${lastPlace}').length === 3);
+  const { noticeView } = await import('../src/notices');
+  const told = (partner?: boolean): string => noticeView({ kind: 'competition.removed', game: null, message: null, data: { slug: 's', name: 'S', how: 'disqualified', ...(partner ? { partner } : {}) } } as unknown as Parameters<typeof noticeView>[0], () => '')?.lines.join(' ') ?? '';
+  check('comp notice: a disqualified 2v2 player is told the partners play on, a 1v1 player that the opponents win', /partners play/.test(told(true)) && /opponents/.test(told()), `${told(true)} | ${told()}`);
+  check('comp selection: too few entries does not ask for more beside "The playoffs can start"', !!none.stuck && !/Needs at least/.test(none.stuck), none.stuck);
   check('comp page FEAT-1: the referee is shown the matches that need a decision', /waiting\.map\(\(m\) => m\.label\)/.test(manage));
   const { HOST_REGIONS } = await import('../server/regions');
   const names = /const REGION_LABELS[^{]*\{([^}]*)\}/.exec(src('src/net/env.ts'))?.[1] ?? '';

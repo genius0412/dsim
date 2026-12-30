@@ -55,7 +55,7 @@ export function CompManage({
   const decided = stageMatches.filter((m) => m.status === 'done' || m.status === 'void').length;
   const called = stageMatches.filter((m) => m.status === 'called');
   // a call that failed waits for a referee under "The referee decides", so the next one is offered first
-  const waiting = stageMatches.filter((m) => m.status === 'scheduled' && m.callNote);
+  const waiting = stageMatches.filter((m) => m.held);
   const nextUp = stageMatches.filter((m) => m.status === 'scheduled').sort((a, b) => Number(!!a.callNote) - Number(!!b.callNote) || a.number - b.number)[0] ?? null;
   const registered = data.entries.filter((e) => e.status === 'registered');
   const checkedIn = registered.filter((e) => e.checkedIn).length;
@@ -375,7 +375,9 @@ export function MatchDesk({
   const [blue, setBlue] = useState(m.result?.blue != null ? String(m.result.blue) : '');
   const [redFoul, setRedFoul] = useState(String(m.result?.redFoul ?? 0));
   const [blueFoul, setBlueFoul] = useState(String(m.result?.blueFoul ?? 0));
-  const [note, setNote] = useState('');
+  // before the start the server takes nothing but a note
+  const before = data.competition.status === 'draft' || data.competition.status === 'published';
+  const [note, setNote] = useState(before ? (m.note ?? '') : '');
   // entries to disqualify with a forfeit (no-shows): R7, qualification matches only
   const [absent, setAbsent] = useState<number[]>([]);
   const act = (action: string, extra: Record<string, unknown> = {}) =>
@@ -396,6 +398,30 @@ export function MatchDesk({
   };
   // what disqualifies each entry here, cards and their escalation included (`effectiveDq`)
   const out = dqOf(m);
+  if (before) {
+    return (
+      <form
+        className="ds-form ds-comp-grid"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void act('note');
+        }}
+      >
+        <label className="wide">
+          <span>Note (shown on the match)</span>
+          <input className="ds-input" maxLength={200} value={note} onChange={(e) => setNote(e.target.value)} />
+        </label>
+        <div className="ds-actions wide">
+          <button className="ds-btn" type="submit" disabled={busy}>
+            Save note
+          </button>
+          <button className="ds-btn ghost" type="button" onClick={onClose}>
+            Close
+          </button>
+        </div>
+      </form>
+    );
+  }
   return (
     <div className="ds-comp-stack">
       <div className="ds-actions">

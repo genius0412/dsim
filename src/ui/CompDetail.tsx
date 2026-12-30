@@ -152,8 +152,10 @@ export function CompDetail({
   const mine = v.entryId !== null ? (entries.get(v.entryId) ?? null) : null;
   const myCalled = data.matches.find((m) => m.status === 'called' && inMatch(m, v.entryId)) ?? null;
   const upcoming = data.matches.filter((m) => m.status === 'scheduled' || m.status === 'called');
-  const myNext = v.entryId !== null ? (upcoming.find((m) => m.status === 'scheduled' && inMatch(m, v.entryId)) ?? null) : null;
-  const ahead = myNext ? upcoming.filter((m) => m.stage === myNext.stage && m.number < myNext.number && m.status === 'scheduled').length : 0;
+  const mineLeft = v.entryId !== null ? upcoming.filter((m) => m.status === 'scheduled' && inMatch(m, v.entryId)) : [];
+  const myHeld = mineLeft.find((m) => m.held) ?? null;
+  const myNext = mineLeft.find((m) => !m.held) ?? null;
+  const ahead = myNext ? upcoming.filter((m) => !m.held && m.stage === myNext.stage && m.number < myNext.number && m.status === 'scheduled').length : 0;
   const hasPlayoffs = !!(data.bracket || data.selection || data.alliances) && c.settings.playoffs.enabled;
   const tabs: { id: CompTab; label: string }[] = [
     { id: 'overview', label: 'Overview' },
@@ -206,6 +208,13 @@ export function CompDetail({
           <button className="ds-btn primary" onClick={() => onPlay(slug)}>
             {myCalled.live ? 'Rejoin match' : 'Join match'}
           </button>
+        </div>
+      )}
+      {!myCalled && myHeld && (
+        <div className="ds-comp-call quiet">
+          <span>
+            Your match <b>{myHeld.label}</b> did not start and is waiting for the event’s staff to decide it. You don’t need to do anything.
+          </span>
         </div>
       )}
       {!myCalled && myNext && (
@@ -566,6 +575,7 @@ function Entrants({
   const c = data.competition;
   const before = c.status === 'draft' || c.status === 'published';
   const over = c.status === 'completed' || c.status === 'cancelled';
+  const lastPlace = c.status === 'selection' ? ' If you put them back after the next pick, they go to the end of the order.' : '';
   const partnerLeft = c.format === '2v2' && c.teamMode === 'solo';
   const order: Record<string, number> = { registered: 0, pending: 1, waitlist: 2, disqualified: 3, withdrawn: 4 };
   const rows = [...data.entries].sort((a, b) => order[a.status] - order[b.status] || a.registeredAt - b.registeredAt);
@@ -678,7 +688,7 @@ function Entrants({
                               Rename
                             </button>
                           )}
-                          {manager && !over && (e.status === 'disqualified' || e.status === 'withdrawn') && (
+                          {manager && !over && !e.neverDrawn && (e.status === 'disqualified' || e.status === 'withdrawn') && (
                             <button className="ds-btn ghost small" disabled={busy} onClick={() => act(e.id, 'reinstate')}>
                               Reinstate
                             </button>
@@ -688,7 +698,7 @@ function Entrants({
                               className="ds-btn ghost small danger"
                               disabled={busy}
                               onClick={() => {
-                                const why = window.prompt(`Disqualify ${e.name}? ${partnerLeft ? 'Their partner plays the remaining matches alone.' : 'Their remaining matches go to their opponents.'} Reason (shown to them):`, '');
+                                const why = window.prompt(`Disqualify ${e.name}? ${partnerLeft ? 'Their partner plays the remaining matches alone.' : 'Their remaining matches go to their opponents.'}${lastPlace} Reason (shown to them):`, '');
                                 if (why !== null) act(e.id, 'disqualify', { note: why });
                               }}
                             >
@@ -700,7 +710,7 @@ function Entrants({
                               className="ds-btn ghost small danger"
                               disabled={busy}
                               onClick={() => {
-                                if (window.confirm(`Remove ${e.name}?\n\n${before ? 'Their place goes to the waitlist.' : 'They are withdrawn; matches they played stay.'}`)) act(e.id, 'remove');
+                                if (window.confirm(`Remove ${e.name}?\n\n${before ? 'Their place goes to the waitlist.' : `They are withdrawn; matches they played stay.${lastPlace}`}`)) act(e.id, 'remove');
                               }}
                             >
                               Remove
@@ -824,7 +834,7 @@ function Matches({
                   m={m}
                   entries={entries}
                   mine={v.entryId}
-                  referee={referee && data.competition.status !== 'draft' && data.competition.status !== 'published'}
+                  referee={referee}
                   open={desk === m.id}
                   onDesk={() => setDesk(desk === m.id ? null : m.id)}
                   onWatch={onWatch}
