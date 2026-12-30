@@ -143,14 +143,18 @@ canonicalizes `pathname + search` on mount, so anything put there is stripped.
   only when there is a sanction to carry, `getSuspension` / `getStanding` answer from it while
   no profile exists, and `ensureProfile` re-applies and deletes it when the profile is re-created.
   The same row carries a supporter's UNUSED PAID MONTHS (0067): the end date and which payments pay for
-  it, so a payment refunded after the deletion gives none back. `clearSpentTombstones` drops both once
+  it, so a payment refunded after the deletion gives none back. `clearSpentRows` drops both once
   the date passes (boot, and hourly while anybody is on).
 - ⚠️ **A DELETED PLAYER'S MATCHES BELONG TO A STAND-IN, AND A STAND-IN IS NOBODY.** `deleteAccount` moves
   the seats (and the rating charges and refunds, stripped to the points) to a `profiles` row
   `deleted:<random>`, "Deleted player", no username, one per deletion. The opponent keeps "300 – 250" and
   the act still recalculates. **Any new read that lists, counts, finds or opens players off `profiles` or
   `match_participants` leaves it out with `isStandIn` / `NOT_STAND_IN`**, and a read that prints a match
-  shows `shownId`, never the row's own id. A duo record goes to the partner. What is kept is listed in
+  shows `shownId`, never the row's own id. ⚠️ **It locks in the order every other writer does** (one
+  deletion at a time, the recalculation's tables, the rating rows, the standing row, the profile), so a new
+  transaction that writes a rating and a row pointing at the profile takes the rating row first. A save it
+  overtakes is refused by its foreign key and run again (`onProfiles`, `server/persist.ts`). `scripts/dbrace.ts` runs them against each other on a
+  local Postgres. A duo record goes to the partner. What is kept is listed in
   `src/legalText.ts` and the delete panel: change them together.
 - **The other four things a moderator can now do**, all on the account panel, all audited:
   **clear an abusive @username** (`clearUsername` — CLEARED, not set, so the account goes back
@@ -950,9 +954,10 @@ unmitigated (as chess.com), except that a rated 1v1 challenge takes no margin mu
 **FRIEND REQUESTS HAVE A LIMIT (0070).** 50 waiting at once per sender (`FRIEND_REQUESTS_MAX`), and a
 declined one cannot reach the same player again for 30 days (`friend_declines`). ⚠️ **The sender must not
 be able to tell**: a declined request stays in their Sent list, answers "Request already sent.", can be
-cancelled and sent again, and counts towards the 50, like one nobody has answered. So anything that
+cancelled and sent again, and counts towards the 50, like one nobody has answered, for as long as they
+leave it there. `clearSpentRows` deletes one that is 30 days old AND cancelled. So anything that
 shows or counts a sender's requests reads `OUTGOING_SQL`, never `friend_requests` alone. If the player
-who declined adds the sender within the 30 days, they are friends at once.
+who declined adds the sender while it is there, they are friends at once.
 
 **RATING ADJUSTMENTS AND 2v2 BALANCE (2026-09-27, owner-approved, NO ranked reset).** Plain
 Glicko-2 with one game per rating period had three measured failures, and each fix is applied

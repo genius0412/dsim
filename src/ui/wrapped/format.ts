@@ -2,6 +2,7 @@ import type { GameId } from '../../games/types';
 import { SEASON_ORDER, seasonFor } from '../../seasons';
 import { DRIVETRAIN_LABELS } from '../labelData';
 import type { WrappedData, PublicName } from '../../wrapped';
+import { winLossText } from '../../playtime';
 
 /**
  * THE WORDS AND NUMBERS OF A WRAPPED YEAR, shared by the cards and the share image so the two never
@@ -47,6 +48,8 @@ export const gameName = (g: GameId): string => seasonFor(g).name;
 export const drivetrainName = (d: string): string => (DRIVETRAIN_LABELS as Record<string, string>)[d] ?? d;
 export const modeName = (m: 'solo' | 'duo' | '1v1' | '2v2'): string => (m === 'solo' ? 'Solo' : m === 'duo' ? 'Duo' : m);
 export const winLoss = (w: number, l: number): string => `${w}–${l}`;
+/** a record over `matches`: the ties are what is left of them */
+export const winLossTie = (r: { matches: number; wins: number; losses: number }): string => winLossText({ played: r.matches, wins: r.wins, losses: r.losses });
 export const at = (p: PublicName): string => `@${p.username}`;
 
 /** the games in registry order with their share of the year, largest first; games with none left out */
@@ -80,7 +83,7 @@ export function headlines(d: WrappedData): Headline[] {
   if (d.top) out.push({ label: 'Top game', value: gameName(d.top.game) });
   const best = d.best[0];
   if (best) out.push({ label: `Best · ${gameName(best.game)}`, value: fmtInt(best.score) });
-  if (d.ranked.matches > 0) out.push({ label: 'Ranked', value: winLoss(d.ranked.wins, d.ranked.losses) });
+  if (d.ranked.matches > 0) out.push({ label: 'Ranked', value: winLossTie(d.ranked) });
   if (d.standing) out.push({ label: 'Standing', value: `Top ${d.standing.top}%` });
   if (d.totals.practice > 0) out.push({ label: 'Practice runs', value: fmtInt(d.totals.practice) });
   if (d.rhythm.activeDays > 0) out.push({ label: 'Active days', value: fmtInt(d.rhythm.activeDays) });

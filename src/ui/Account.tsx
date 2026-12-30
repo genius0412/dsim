@@ -427,7 +427,8 @@ export function DeleteAccount() {
         </p>
         <p className="ds-hint">
           Matches you played stay in other players’ history as “Deleted player”, with the score and
-          ratings. A duo record stays with your partner, without your name or robot. Payment records
+          ratings. A duo record stays with your partner, without your name or robot, but the replay of
+          a run they started stays and still shows your robot. Payment records
           are kept without your email. Paid months you have not used come back if you sign in again
           before they run out, unless the payment was refunded. A suspension or ranked lock stays
           too. The <a className="md-link" href={appUrl('/privacy')} target="_blank" rel="noopener noreferrer">

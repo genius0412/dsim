@@ -3705,44 +3705,17 @@ export async function searchProfiles(
  *
  * Returns false if there was no such profile.
  */
-export async function deleteAccount(userId: string): Promise<boolean> {
+export async function deleteAccount(userId: string, tries = 3): Promise<boolean> {
   return tx(async (query) => {
     if (isStandIn(userId)) return false;
+    // one deletion at a time: two duo partners' would each wait for the other's profile
+    await query(`select pg_advisory_xact_lock(hashtext('account-delete'))`);
     const exists = await query<{ user_id: string }>(
       `select user_id from profiles where user_id = $1`,
       [userId],
     );
     if (!exists[0]) return false;
 
-    // replays first — see the note above about the missing back-reference. PRACTICE runs are
-    // in this list for the same reason: `practice_runs` cascades away with the profile, which
-    // would strand the logs it pointed at. So does `lan_runs`, keyed on the HOST who uploaded
-    // it — a self-hosted match belongs to whoever ran it, and leaves with them.
-    await query(
-      `delete from replays
-        where id in (select replay_id from records
-                      where user_id = $1 and replay_id is not null
-                     union all
-                     select replay_id from practice_runs
-                      where user_id = $1 and replay_id is not null
-                     union all
-                     select replay_id from lan_runs
-                      where host_user_id = $1 and replay_id is not null
-                     union all
-                     /* VERSUS MATCHES. The only path from a person to a match replay is
-                        match_participants, and this is the arm that was missing: every
-                        versus replay the account ever played survived its own deletion,
-                        reachable by nothing but the season purge. It MUST stay inside this
-                        first statement -- match_participants.user_id is on delete cascade,
-                        so after the delete from profiles below the join row is gone and this
-                        subselect silently finds nothing. The matches row stays; see above. */
-                     select replay_id from matches
-                      where replay_id is not null
-                        and id in (select match_id from match_participants
-                                    where user_id = $1))`,
-      [userId],
-    );
-    await query(`delete from elo_history where user_id = $1`, [userId]);
     await query(
       `update kofi_payments set email = null where claimed_by = $1`,
       [userId],
@@ -3784,6 +3757,21 @@ export async function deleteAccount(userId: string): Promise<boolean> {
          restricted_until = greatest(account_tombstones.restricted_until, excluded.restricted_until),
          deleted_at = now()`,
       [userId, STANDING_MAX],
+    );
+    /* OTHER PLAYERS' NOTICES NAME THEM: the outcome of a report about them, an invitation from them.
+       Found by the id a notice carries (`about`), or, in one from before it did, by the name. */
+    await query(
+      `update player_notices n
+          set data = n.data - 'about' || jsonb_build_object(case n.kind when 'competition.invite' then 'from' else 'subject' end, 'Deleted player')
+         from profiles p
+        where p.user_id = $1
+          and ((n.kind in ('report.actioned', 'report.closed')
+                and n.user_id in (select reporter_id from player_reports where reported_id = $1)
+                and (n.data ->> 'about' = $1
+                     or not n.data ? 'about' and n.data ->> 'subject' in (p.handle, '@' || p.username)))
+            or (n.kind = 'competition.invite'
+                and (n.data ->> 'about' = $1 or not n.data ? 'about' and n.data ->> 'from' = '@' || p.username)))`,
+      [userId],
     );
     /* COMPETITION ENTRIES KEEP THEIR ROW, NOT THEIR NAME (0059). An entry's `user_id` is SET NULL
        by the cascade so a played schedule keeps both sides of every match, but the name is the
@@ -3873,13 +3861,52 @@ export async function deleteAccount(userId: string): Promise<boolean> {
       const entries = [...new Set(about.map((r) => r.entry))];
       for (const sql of scrubs) await query(sql, [comps, entries]);
     }
+    /* A MATCH THAT IS BEING SAVED FINISHES FIRST, AND NONE STARTS UNTIL THIS COMMITS: a seat written after
+       the move below would go with the profile. The save waits, finds no account, and is run again on
+       a new one (`onProfiles`, server/persist.ts). The order is the one the others take, so none of
+       them can hold what this waits for: the tables as a recalculation locks them, then the rating
+       rows (match save, refund), the standing row (charge), and the profile last. */
+    await query(`lock table elo_ratings, elo_history, match_participants in row exclusive mode`);
+    await query(`select 1 from elo_ratings where user_id = $1 order by game, mode, act for update`, [userId]);
+    await query(`select 1 from account_standing where user_id = $1 for update`, [userId]);
+    await query(`select 1 from profiles where user_id = $1 for update`, [userId]);
+    // replays before the profile — see the note above about the missing back-reference. PRACTICE runs are
+    // in this list for the same reason: `practice_runs` cascades away with the profile, which
+    // would strand the logs it pointed at. So does `lan_runs`, keyed on the HOST who uploaded
+    // it — a self-hosted match belongs to whoever ran it, and leaves with them.
+    await query(
+      `delete from replays
+        where id in (select replay_id from records
+                      where user_id = $1 and replay_id is not null
+                     union all
+                     select replay_id from practice_runs
+                      where user_id = $1 and replay_id is not null
+                     union all
+                     select replay_id from lan_runs
+                      where host_user_id = $1 and replay_id is not null
+                     union all
+                     /* VERSUS MATCHES. The only path from a person to a match replay is
+                        match_participants, and this is the arm that was missing: every
+                        versus replay the account ever played survived its own deletion,
+                        reachable by nothing but the season purge. It MUST stay inside this
+                        first statement -- match_participants.user_id is on delete cascade,
+                        so after the delete from profiles below the join row is gone and this
+                        subselect silently finds nothing. The matches row stays; see above. */
+                     select replay_id from matches
+                      where replay_id is not null
+                        and id in (select match_id from match_participants
+                                    where user_id = $1))`,
+      [userId],
+    );
+    await query(`delete from elo_history where user_id = $1`, [userId]);
     /* THE MATCHES KEEP BOTH SIDES. The seats go to a STAND-IN (`isStandIn`), one per deletion, so the
        opponent still reads "300 - 250" and a rating recalculation still has this side of every
        match. With them go the two things that moved this side's rating between matches, stripped to
        the points: without them the act stops reproducing. Nothing else of the account does. */
     const standIn = await query<{ id: string }>(
-      `insert into profiles (user_id, handle)
-       select '${STAND_IN}' || gen_random_uuid(), 'Deleted player'
+      // the same dates on every one: today's would be the deletion's own (`account_tombstones.deleted_at`)
+      `insert into profiles (user_id, handle, created_at, updated_at)
+       select '${STAND_IN}' || gen_random_uuid(), 'Deleted player', to_timestamp(0), to_timestamp(0)
         where exists (select 1 from match_participants where user_id = $1)
        returning user_id as id`,
       [userId],
@@ -3896,6 +3923,15 @@ export async function deleteAccount(userId: string): Promise<boolean> {
         ids,
       );
     }
+    /* THE BACKUPS OF A RECALCULATION PAIR MATCHES WITH ACCOUNT IDS. They name the stand-in now, so a restore
+       still finds the seat. Every id there is a whole JSON string, or the end of a `key`. */
+    await query(
+      `update rating_recalcs
+          set summary = replace(replace(summary::text, '"' || $1 || '"', '"' || $2 || '"'), '|' || $1 || '"', '|' || $2 || '"')::jsonb,
+              backup = replace(replace(backup::text, '"' || $1 || '"', '"' || $2 || '"'), '|' || $1 || '"', '|' || $2 || '"')::jsonb
+        where position($1 || '"' in summary::text || backup::text) > 0`,
+      [userId, standIn[0]?.id ?? `${STAND_IN}none`],
+    );
     /* A DUO RECORD IS THE PARTNER'S TOO: a run this account was seated first in becomes the
        partner's own, with the partner's build in front. Either way this account's build (its robot
        and team name) leaves the row. The replays of its own runs went at the top. */
@@ -3913,17 +3949,30 @@ export async function deleteAccount(userId: string): Promise<boolean> {
     await query(`update records set config = config - 'partnerSpec' - 'partnerAssists' where partner_id = $1`, [userId]);
     await query(`delete from profiles where user_id = $1`, [userId]);
     return true;
-  }).then((gone) => {
-    // this machine's memo would otherwise skip re-creating the row (see `PROFILE_MEMO_MS`)
-    profileEnsured.delete(userId);
-    return gone;
-  });
+  }).then(
+    (gone) => {
+      // this machine's memo would otherwise skip re-creating the row (see `PROFILE_MEMO_MS`)
+      profileEnsured.delete(userId);
+      return gone;
+    },
+    (e: unknown) => {
+      // it met a write that locks the other way round (a friend request being answered) and gave way
+      if ((e as { code?: string }).code === '40P01' && tries > 1) return deleteAccount(userId, tries - 1);
+      throw e;
+    },
+  );
 }
 
 
-/** forget the paid-until date of a deleted account once it has passed (0067) — and the whole row, when
- *  there was no sanction on it. At boot and hourly while anybody is on (`server/index.ts`). */
-export async function clearSpentTombstones(): Promise<void> {
+/**
+ * WHAT HAS RUN OUT IS FORGOTTEN, at boot and hourly while anybody is on (`server/index.ts`):
+ *  - the paid-until date of a deleted account once it has passed (0067), and the whole row when there
+ *    was no sanction on it;
+ *  - a declined friend request that is 30 days old and that its sender has cancelled (0070).
+ * And a tie a server from before 0068 saved as two losses, while the last of them were still running,
+ * is a tie: 0069's own statement over the last two days.
+ */
+export async function clearSpentRows(): Promise<void> {
   await q(
     `with spent as (
        update account_tombstones set supporter_until = null, supporter_payments = null
@@ -3933,6 +3982,13 @@ export async function clearSpentTombstones(): Promise<void> {
      delete from account_tombstones
       where supporter_until <= now()
         and suspended_until is null and standing_score is null and restricted_until is null`,
+  );
+  await q(`delete from friend_declines where withdrawn and not ${DECLINE_LIVE}`);
+  await q(
+    `update match_participants mp set won = null
+       from match_participants o, matches m
+      where m.created_at > now() - interval '2 days' and mp.match_id = m.id
+        and o.match_id = mp.match_id and o.alliance <> mp.alliance and o.score = mp.score and mp.won = false`,
   );
 }
 
@@ -4156,7 +4212,7 @@ export async function exportAccount(userId: string): Promise<AccountExport | nul
     ),
     // what moderators told this account (0057), including their own words
     q<Record<string, unknown>>(
-      `select kind, game, data, message, created_at, read_at
+      `select kind, game, data - 'about' as data, message, created_at, read_at
          from player_notices where user_id = $1 order by created_at desc`,
       [userId],
     ),
@@ -5257,7 +5313,7 @@ export async function matchScoreDetail(matchId: string): Promise<MatchScoreRow |
     })),
     corrections,
     original: first ? { red: first.redBefore, blue: first.blueBefore } : { red: sideOf('red'), blue: sideOf('blue') },
-    refunds: refunds.map((r) => ({ userId: r.user_id, points: Number(r.points), at: r.at })),
+    refunds: refunds.map((r) => ({ userId: shownId(r.user_id, parts.findIndex((x) => x.user_id === r.user_id)), points: Number(r.points), at: r.at })),
     liveBoard,
   };
 }
@@ -5297,6 +5353,8 @@ export async function refundMatchRatings(
   for (const r of want) {
     const points = Math.round(r.points);
     const ok = await tx(async (query) => {
+      // the rating row before the account's, the order a match save and `deleteAccount` take
+      await query(`select 1 from elo_ratings where user_id = $1 and mode = $2 and game = $3 and act = $4 for update`, [r.userId, m.mode, g(game), act]);
       const claimed = await query<{ user_id: string }>(
         `insert into rating_refunds (match_id, user_id, points, admin_id)
          select $1::uuid, $2, $3, $4 where exists (select 1 from profiles where user_id = $2)
@@ -5382,7 +5440,7 @@ export async function listNotices(userId: string, limit = 30): Promise<NoticeRow
     id: string; kind: string; game: string | null; data: Record<string, unknown> | null;
     message: string | null; created_at: string; read_at: string | null;
   }>(
-    `select id::text as id, kind, game, data, message, created_at, read_at
+    `select id::text as id, kind, game, data - 'about' as data, message, created_at, read_at
        from player_notices where user_id = $1
       order by created_at desc, id desc
       limit $2`,
@@ -7939,13 +7997,14 @@ export const FRIEND_REQUESTS_MAX = 50;
  * A DECLINE LASTS 30 DAYS, AND THE SENDER IS NOT TOLD (`friend_declines`, 0070). The request is gone
  * for the player who declined. For the sender it stays in Sent, answers "already sent", can be
  * cancelled and sent again, and counts towards the cap, exactly as one nobody has answered: any
- * difference would say it was declined.
+ * difference would say it was declined. So it stays until they cancel it, however long that is; the 30
+ * days are only how long one sent AGAIN does not arrive. Both over, the row goes (`clearSpentRows`).
  */
 const DECLINE_LIVE = `declined_at > now() - interval '30 days'`;
 /** the requests $1 has waiting, as $1 sees them */
 const OUTGOING_SQL = `select to_user_id, created_at from friend_requests where from_user_id = $1
   union all
-  select to_user_id, created_at from friend_declines where from_user_id = $1 and not withdrawn and ${DECLINE_LIVE}`;
+  select to_user_id, created_at from friend_declines where from_user_id = $1 and not withdrawn`;
 
 /**
  * Send a friend request. Returns an outcome instead of throwing so the handler
@@ -7994,7 +8053,7 @@ export async function sendFriendRequest(fromId: string, toId: string): Promise<R
     const reverse = await query(
       `with r as (delete from friend_requests where from_user_id = $1 and to_user_id = $2 returning 1),
             d as (delete from friend_declines where from_user_id = $1 and to_user_id = $2
-                  returning not withdrawn and ${DECLINE_LIVE} as waiting)
+                  returning not withdrawn as waiting)
        select 1 from r union all select 1 from d where waiting`,
       [toId, fromId],
     );
@@ -8077,7 +8136,7 @@ export async function cancelFriendRequest(callerId: string, toId: string): Promi
   const del = await q(
     `with gone as (delete from friend_requests where from_user_id = $1 and to_user_id = $2 returning 1),
           hid as (update friend_declines set withdrawn = true
-                   where from_user_id = $1 and to_user_id = $2 and not withdrawn and ${DECLINE_LIVE} returning 1)
+                   where from_user_id = $1 and to_user_id = $2 and not withdrawn returning 1)
      select 1 from gone union all select 1 from hid`,
     [callerId, toId],
   );

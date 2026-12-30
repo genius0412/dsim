@@ -8961,27 +8961,105 @@ async function main(): Promise<void> {
         !(await all(`select 1 from elo_ratings where user_id like 'deleted:%' union all select 1 from elo_history where user_id like 'deleted:%' union all select 1 from player_notices where user_id like 'deleted:%'`)).length,
       JSON.stringify({ o: other.validation, b: backAgain.validation }));
 
-    // ---- everybody else (an id in `rating_recalcs` is the backup the runs above wrote, which the policy names)
-    clean('a duo record’s remaining partner', await leave('dk-mate'), 'rating_recalcs');
+    // ---- everybody else. The backups the runs above wrote name the stand-in too, so nothing pairs the two
+    clean('a duo record’s remaining partner', await leave('dk-mate'), '');
     const compLeft = await leave('dk-comp');
-    clean('a competition’s organizer and entrant', compLeft, 'competitions,rating_recalcs');
+    clean('a competition’s organizer and entrant', compLeft, 'competitions');
     const entries = await all<{ name: string; user_id: string | null }>(`select name, user_id from competition_entries where competition_id = $1 order by id`, [compId]);
     check('deletion: ...the competition and both entries stay, one without a name', JSON.stringify(entries) === '[{"name":"Deleted account","user_id":null},{"name":"dk-a","user_id":"dk-a"}]', JSON.stringify(entries));
 
-    clean('a banned player', await leave('dk-ban'), 'account_tombstones,rating_recalcs');
+    clean('a banned player', await leave('dk-ban'), 'account_tombstones');
     check('deletion: ...still suspended with no account, and again once it is back', (await repo.getSuspension('dk-ban')).until !== null);
     await repo.ensureProfile('dk-ban', 'dk-ban');
     check('deletion: ...and the suspension is on the new one', (await repo.getSuspension('dk-ban')).until !== null && !(await all(`select 1 from account_tombstones where user_id = 'dk-ban'`)).length);
 
     // mid-match: the account goes, then the match it is in ends (`persistMatch` re-creates the profile first)
-    clean('somebody mid-match', await leave('dk-live'), 'rating_recalcs');
+    clean('somebody mid-match', await leave('dk-live'), '');
     await repo.ensureProfile('dk-live', 'dk-live', true);
     const live = await play(['dk-a'], ['dk-live'], 210, 90);
     const liveRe = await recalcAct({ game: G, apply: false, adminId: 't' });
     check('deletion: ...the match it was in is still saved for the opponent, and the act still reproduces',
       (await repo.userMatchHistory('dk-a', { balanceVersion: S, game: G })).rows.some((r) => r.id === live && r.redScore === 210 && r.blueScore === 90) && liveRe.validation.ok, JSON.stringify(liveRe.validation));
-    clean('...and leaving again', await leave('dk-live'), 'rating_recalcs');
+    clean('...and leaving again', await leave('dk-live'), '');
     check('deletion: ...two stand-ins, one for each time it left', (await recalcAct({ game: G, apply: false, adminId: 't' })).validation.ok);
+
+    const standInDates = await all<{ c: string; u: string }>(`select distinct created_at::text as c, updated_at::text as u from profiles where user_id like 'deleted:%'
+      and user_id in (select p.user_id from match_participants p join matches m on m.id = p.match_id where m.game = $1 and m.balance_version = $2)`, [G, S]);
+    check('stand-in: every one has the same dates, so none says when its account was deleted', standInDates.length === 1, JSON.stringify(standInDates));
+    const backups = (await all<{ backup: { participants: { matchId: string; userId: string }[]; boards: { userId: string }[]; history: object[] } }>(`select backup from rating_recalcs where game = $1`, [G])).map((r) => r.backup);
+    const seats = new Set((await all<{ k: string }>(`select match_id || '|' || user_id as k from match_participants`)).map((r) => r.k));
+    const pairs = backups.flatMap((b) => b.participants).map((p) => `${p.matchId}|${p.userId}`);
+    check('stand-in: ...and a recalculation’s backup still finds every seat, the moved ones too',
+      pairs.some((k) => k.includes('deleted:')) && pairs.every((k) => seats.has(k)), JSON.stringify(pairs.filter((k) => !seats.has(k)).slice(0, 3)));
+
+    // ---- a deletion that commits between a match's account check and its save
+    {
+      const { persistMatch } = await import('../server/persist');
+      const poolMod = await import('../server/db/pool');
+      const { DEFAULT_ASSISTS, DEFAULT_SPEC } = await import('../src/sim/spawn');
+      const base = poolMod.pool!;
+      const seat = (userId: string, alliance: 'red' | 'blue', score: number) => ({ clientId: userId, userId, handle: userId, alliance, drivetrain: 'mecanum', score, spec: DEFAULT_SPEC, assists: DEFAULT_ASSISTS });
+      await repo.ensureProfile('dk-late', 'dk-late', true);
+      let left = false;
+      setPoolForTests({ ...base, query: (async (sql: string, params?: unknown[]) => {
+        const r = await base.query(sql, params);
+        if (!left && /insert into replays/.test(sql)) { left = true; await repo.deleteAccount('dk-late'); }
+        return r;
+      }) as DbPool['query'] });
+      const quiet = console.error;
+      console.error = () => {};
+      const saved = await persistMatch({
+        ranked: true, game: G, config: { kind: 'versus', game: G },
+        participants: [seat('dk-a', 'red', 88), seat('dk-late', 'blue', 77)],
+        result: { score: { red: 88, blue: 77 }, foulPoints: { red: 0, blue: 0 }, hash: 0, ticks: 60 },
+        replay: { format: 2, balanceVersion: S, sim: 2, physics: '3d', game: G, mode: 'match', seed: 5, ticks: 60, tracks: { 0: [1, 2, 3, 4, 5, 6, 7] }, setups: [] },
+      } as unknown as Parameters<typeof persistMatch>[0]);
+      console.error = quiet;
+      setPoolForTests(base);
+      const sides = await all(`select 1 from match_participants where match_id = $1::uuid`, [saved.matchId ?? null]);
+      check('deletion: ...one that finishes while the match is being saved does not cost the opponent the match', left && !!saved.matchId && sides.length === 2, JSON.stringify(saved));
+      await db.query(`delete from matches where id = $1::uuid`, [saved.matchId ?? null]);
+      await db.query(`delete from elo_ratings where user_id = 'dk-late'`);
+    }
+
+    // ---- the name in other players' notices, and the id beside a refund
+    {
+      const { noticeReportTriage } = await import('../server/notices');
+      for (const u of ['nt-gone', 'nt-other', 'nt-me']) { await repo.ensureProfile(u, u); await db.query(`update profiles set username = replace($1, '-', '') where user_id = $1`, [u]); }
+      for (const u of ['nt-gone', 'nt-other']) {
+        await db.query(`insert into player_reports (reported_id, reporter_id, reason, game) values ($1, 'nt-me', 'other', $2)`, [u, G]);
+        await noticeReportTriage({ target: u, status: 'dismissed', closed: [{ reporterId: 'nt-me', reason: 'other', game: G }], verdict: null, reporterMessage: null, playerMessage: null });
+      }
+      // renamed since that notice; the next two are from before a notice carried the id
+      await db.query(`update profiles set username = 'ntnew' where user_id = 'nt-gone'`);
+      const add = (kind: string, data: object) => db.query(`insert into player_notices (user_id, kind, game, data) values ('nt-me', $1, $2, $3)`, [kind, G, JSON.stringify(data)]);
+      await add('report.actioned', { subject: '@ntnew', reasons: [] });
+      await add('competition.invite', { slug: 'x', name: 'X', from: '@ntnew' });
+      await add('competition.invite', { slug: 'x', name: 'X', from: '@ntold', about: 'nt-gone' });
+      await add('competition.invite', { slug: 'x', name: 'X', from: '@ntother', about: 'nt-other' });
+      check('notices: the id of the player a notice names stays on the server', !JSON.stringify(await repo.listNotices('nt-me')).includes('"about"'));
+      await repo.deleteAccount('nt-gone');
+      const names = (await all<{ d: { subject?: string; from?: string } }>(`select data as d from player_notices where user_id = 'nt-me' order by id`)).map((r) => r.d.subject ?? r.d.from).join();
+      check('deletion: the name leaves other players’ notices, and nobody else’s does', names === 'Deleted player,@ntother,Deleted player,Deleted player,Deleted player,@ntother', names);
+
+      await db.query(`insert into rating_refunds (match_id, user_id, points, admin_id) values ($1, $2, 3, 't')`, [goneWon, ghost]);
+      const d = (await repo.matchScoreDetail(goneWon))!;
+      check('stand-in: a refund carries the id its seat is shown under', d.refunds.length > 0 && d.refunds.every((r) => !r.userId.includes(ghost) && d.participants.some((p) => p.userId === r.userId)), JSON.stringify(d.refunds));
+      await db.query(`delete from rating_refunds where match_id = $1 and user_id = $2 and admin_id = 't'`, [goneWon, ghost]);
+    }
+
+    // ---- a tie an older server saved as two losses during the rollout
+    {
+      await repo.ensureProfile('dk-live', 'dk-live', true);
+      const tie = await play(['dk-a'], ['dk-live'], 120, 120);
+      const old = await play(['dk-a'], ['dk-live'], 121, 121);
+      await db.query(`update match_participants set won = false where match_id in ($1, $2)`, [tie, old]);
+      await db.query(`update matches set created_at = now() - interval '3 days' where id = $1`, [old]);
+      await repo.clearSpentRows();
+      const won = async (id: string) => (await all<{ won: boolean | null }>(`select won from match_participants where match_id = $1`, [id])).map((r) => r.won).join();
+      check('ties: the sweep corrects one saved as two losses in the last two days, and reads no further back', (await won(tie)) === ',' && (await won(old)) === 'false,false', `${await won(tie)} / ${await won(old)}`);
+      await db.query(`delete from matches where id in ($1, $2)`, [tie, old]);
+    }
 
     // ---- paid months
     const [paid0, both0] = [await until('dk-paid'), await until('dk-both')];
@@ -9016,10 +9094,10 @@ async function main(): Promise<void> {
     await repo.setSuspension('dk-paid', Date.now() + 86_400_000, null);
     await repo.grantSupporter('dk-paid', 1);
     await repo.deleteAccount('dk-paid');
-    await repo.clearSpentTombstones();
+    await repo.clearSpentRows();
     const waiting = (await all(`select 1 from account_tombstones where user_id in ('dk-both', 'dk-paid') and supporter_until is not null`)).length;
     await db.query(`update account_tombstones set supporter_until = now() - interval '1 second' where user_id in ('dk-both', 'dk-paid')`);
-    await repo.clearSpentTombstones();
+    await repo.clearSpentRows();
     const spent = await all<{ user_id: string; supporter_until: unknown; supporter_payments: unknown; suspended_until: unknown }>(`select * from account_tombstones where user_id in ('dk-both', 'dk-paid')`);
     check('months: the end date is kept until it passes, then cleared, and the row with it unless a sanction is on it',
       waiting === 2 && spent.length === 1 && spent[0].user_id === 'dk-paid' && spent[0].supporter_until === null && spent[0].supporter_payments === null && spent[0].suspended_until !== null, JSON.stringify(spent));
@@ -9052,7 +9130,12 @@ async function main(): Promise<void> {
     await repo.unblockUser(F[0], F[1]);
     check('friends: ...nor does blocking and unblocking them', (await lists(F[0])).out === '' && (await repo.sendFriendRequest(F[0], F[1])) === 'sent' && (await lists(F[1])).in === 0);
     await db.query(`update friend_declines set declined_at = now() - interval '31 days' where from_user_id = $1`, [F[0]]);
-    check('friends: 30 days later the request can be sent again', (await lists(F[0])).out === '' && (await repo.sendFriendRequest(F[0], F[1])) === 'sent' && (await lists(F[1])).in === 1);
+    await repo.clearSpentRows();
+    check('friends: 30 days later the sender still sees it waiting, as an unanswered one is, and the player who declined still does not',
+      (await lists(F[0])).out === F[1] && (await repo.sendFriendRequest(F[0], F[1])) === 'duplicate' && (await lists(F[1])).in === 0);
+    check('friends: ...cancelled, it can be sent again and arrives', (await repo.cancelFriendRequest(F[0], F[1])) && (await lists(F[0])).out === '' && (await repo.sendFriendRequest(F[0], F[1])) === 'sent' && (await lists(F[1])).in === 1);
+    await repo.clearSpentRows();
+    check('friends: ...and nothing is kept of the decline after that', !(await all(`select 1 from friend_declines where from_user_id = $1`, [F[0]])).length);
     await repo.declineFriendRequest(F[1], F[0]);
     check('friends: a player who declined and adds the sender after all is a friend at once', (await repo.sendFriendRequest(F[1], F[0])) === 'accepted' && (await lists(F[0])).friends === 1 && (await lists(F[0])).out === '');
     const sent: string[] = [];

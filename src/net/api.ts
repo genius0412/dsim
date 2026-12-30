@@ -960,6 +960,10 @@ export interface PracticeRun {
   runLength?: 'auto';
 }
 
+/** a run that is still going up after this is given up on and tried again later: a hung one would hold up
+ *  every other tab's. Long enough for a megabyte at 10 KB/s. */
+const UPLOAD_TIMEOUT_MS = 2 * 60_000;
+
 /**
  * Send a finished SOLO PRACTICE run to the account.
  *
@@ -998,6 +1002,7 @@ export async function uploadPracticeRun(
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ replay, score, view: getViewPref() }),
+      signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS),
     });
     if (!res.ok) {
       // the one refusal the player can fix: say so on Practice replays (`practiceRuns.ts`)

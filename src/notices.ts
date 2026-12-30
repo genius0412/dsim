@@ -128,6 +128,8 @@ export interface MisscoreData extends MatchRef {
 export interface ReportOutcomeData {
   /** the name the reported player had when the ruling was made */
   subject: string;
+  /** that player's id: their name leaves the notice with their account (`deleteAccount`) */
+  about?: string;
   reasons: string[];
 }
 
@@ -414,6 +416,8 @@ export interface CompNoticeData {
   name: string;
   /** competition.invite: who invited you */
   from?: string;
+  /** ...and their id: the name leaves the notice with their account (`deleteAccount`) */
+  about?: string;
   /** competition.removed: how */
   how?: 'removed' | 'disqualified';
   /** competition.result: the match and what happened to it */

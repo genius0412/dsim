@@ -219,7 +219,9 @@ Only if you create an account:
 - **Ranking**: your Glicko-2 rating, deviation, and match history.
 - **Social**: friend requests, friendships, blocks, room invites, and an online or
   last-seen status if you use those features. A friend request you decline is
-  remembered for 30 days, so that it cannot be sent to you again at once.
+  remembered, so that it does not reach you again for 30 days. The sender is not told: they
+  see it as unanswered. We delete it once the 30 days are over and the sender has cancelled
+  the request.
 - **Robot presets**: the names and specifications you save.
 
 Our game servers also process your IP address to route your connection, as any
@@ -512,14 +514,16 @@ request — by then there is nothing left that refers to you.
 ## What stays after you delete your account
 
 Some of what you did in DSIM also belongs to somebody else, and a few things have to
-outlast an account. This is all of it:
+outlast an account:
 
 - **Matches you played** stay in the other players’ history, with your side shown as
   “Deleted player”. What is kept for your side is the score, the result, the type of
-  drivetrain, your rating before and after, and any rating points you lost for leaving or
-  were given back. Your matches share one random number that is not linked to you, so
-  that other players’ ratings can still be checked. Nobody can open a page for it. It is
-  kept for as long as the matches are. The replays of those matches are deleted.
+  drivetrain, your rating before and after, whether you were in a party with the other
+  players, whether you left early or were away and for how long, and any rating points you
+  lost for leaving or were given back, and when. Your matches share one random number that is
+  not linked to you, so that other players’ ratings can still be checked. Nobody can open a
+  page for it. It is kept for as long as the matches are, and so is a copy of the ratings
+  from before an act was recalculated, under the same number. The replays of those matches are deleted.
 - **Duo records** stay with your partner, as their own record, for as long as records are
   kept. Your name and your robot are removed from it. If you were the first driver of the
   run, its replay is deleted. If your partner was, the replay is theirs and stays, and it
@@ -531,19 +535,19 @@ outlast an account. This is all of it:
   while anyone is using DSIM, and at once if you come back. A refunded payment gives no
   months back.
 - **A suspension, a lock on ranked play or a lowered standing score** is kept under your
-  account’s id until you sign in again, and then applies to the new account. Deleting an
-  account does not end them.
+  account’s id until you sign in again, and then applies to the new account. With it we keep
+  the time you deleted the account. Deleting an account does not end them.
 - **Competitions**: your entries stay in the results as “Deleted account”, and a
   competition you organised stays, for as long as the competition is kept. Its log keeps
   your account’s id, but not your name.
 - **Moderation**: the log of what our staff did about an account, which can
-  include the name it had, and the ratings held as a backup when an act was recalculated.
-  These have no end date. Email us to ask about them.
+  include the name it had. It has no end date. Email us to ask about it.
 - **Matches other people hosted and uploaded** from their own computer keep the names that
   were typed in them, until newer uploads replace them or that person deletes their account.
 
 A match that is still being played when you delete your account is saved when it ends, to
-a new, empty account under your sign-in. Delete that one too if you do not want it.
+a new account under your sign-in that holds only that match and its result. Delete that one
+too if you do not want it.
 
 If you are in the UK, EU, or a jurisdiction with comparable law, you have rights of
 access, correction, deletion, and portability. The delete button covers deletion and the

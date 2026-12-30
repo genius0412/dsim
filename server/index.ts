@@ -107,7 +107,7 @@ import {
   setSuspension,
   getSuspension,
   deleteAccount,
-  clearSpentTombstones,
+  clearSpentRows,
   createAnnouncement,
   deleteAnnouncement,
   upsertPresence,
@@ -5172,7 +5172,7 @@ migrateWithRetry()
     await runRewardJob()
       .then((paid) => console.log(`[rewards] boot award job: ${paid.grants} grant(s) over ${paid.periods} new period(s)`))
       .catch((e) => console.error('[rewards] boot award job failed; the next boot or roll retries it:', e));
-    await clearSpentTombstones().catch((e) => console.error('[server] tombstone sweep failed; the next one retries it:', e));
+    await clearSpentRows().catch((e) => console.error('[server] tombstone sweep failed; the next one retries it:', e));
     // the team badges follow the access groups (`syncTeamBadges`); a failure is retried next boot
     await syncTeamBadges()
       .then((t) => console.log(`[rewards] team badges synced: +${t.granted} -${t.revoked}`))
@@ -5306,10 +5306,10 @@ const boostSweeper = setInterval(() => {
 }, BOOST_SWEEP_MS);
 boostSweeper.unref();
 
-/** a deleted account's paid-until date goes once it has passed: the privacy policy says so */
+/** what the privacy policy says is deleted once it has run out (`clearSpentRows`) */
 const tombstoneSweeper = setInterval(() => {
   if (!dbEnabled || !sweepWanted('tombstone')) return;
-  void clearSpentTombstones().catch((e) => console.error('[server] tombstone sweep failed:', e));
+  void clearSpentRows().catch((e) => console.error('[server] tombstone sweep failed:', e));
 }, 60 * 60_000);
 tombstoneSweeper.unref();
 

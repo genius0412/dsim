@@ -20256,6 +20256,14 @@ const recordDrive: CommandSource = (tick) => {
     sense.includes("if (unit === 'gameh') return !isTouch() || tabletWide();") && sense.includes('return !isTouch();'));
 }
 
+/** a practice run's upload holds the lock the other tabs wait on, so it may not hang for ever */
+{
+  const { readFileSync } = await import('node:fs');
+  const api = readFileSync(new URL('../src/net/api.ts', import.meta.url), 'utf8');
+  const upload = api.slice(api.indexOf('export async function uploadPracticeRun('));
+  check('practice: an upload gives up after a while instead of holding every tab’s', /signal: AbortSignal\.timeout\(UPLOAD_TIMEOUT_MS\)/.test(upload.slice(0, upload.indexOf('\n}\n'))));
+}
+
 /** DSIM WRAPPED (`src/wrapped.ts`, `src/ui/wrapped/`): which cards a player sees, the helpers the
  *  server fills the year with, and the route that reaches it. */
 {
@@ -20281,6 +20289,14 @@ const recordDrive: CommandSource = (tick) => {
       games.reduce((n, g) => n + g.matches, 0) === d.totals.matches && games.reduce((n, g) => n + g.seconds, 0) === d.totals.seconds &&
         d.rhythm.byMonth.length === 12 && d.rhythm.byHour.length === 24 && d.rhythm.byMonth.reduce((n, x) => n + x, 0) === d.totals.matches);
   }
+  const { winLossText } = await import('../src/playtime');
+  check('ties: a record shows them when there are any, and only then',
+    winLossText({ played: 4, wins: 2, losses: 1 }) === '2–1–1' && winLossText({ played: 3, wins: 2, losses: 1 }) === '2–1' &&
+      F.winLossTie({ matches: 4, wins: 2, losses: 1 }) === '2–1–1' && F.winLossTie(SAMPLE_FULL.ranked) === `${SAMPLE_FULL.ranked.wins}–${SAMPLE_FULL.ranked.losses}`);
+  const { cardView } = await import('../src/ui/wrapped/cards');
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const first = renderToStaticMarkup(cardView('title', { ...SAMPLE_SHORT, totals: { ...SAMPLE_SHORT.totals, matches: 0 } }, null, 1).body as Parameters<typeof renderToStaticMarkup>[0]);
+  check('wrapped: a player with no matches is told so on the username’s own line', first.split('wr-user').length === 2 && first.includes(' · Play a match first'), first.slice(-200));
   check('wrapped: the full sample’s rating series is within the 60-point cap and peaks at its stated peak',
     SAMPLE_FULL.ranked.series.length <= 60 && Math.max(...SAMPLE_FULL.ranked.series) === SAMPLE_FULL.ranked.peak?.rating);
 
@@ -51218,14 +51234,14 @@ function fxImportFixed(): RobotSpec {
   check('deletion text: the policy lists every thing that stays, and no longer says there are two',
     !/Two things deliberately survive/.test(P) && ['Matches you played', 'Duo records', 'Payments', 'Paid months you have not used', 'A suspension, a lock on ranked play', 'Competitions', 'Moderation', 'Matches other people hosted'].every((t) => kept.includes(`**${t}`)));
   check('deletion text: ...the match side: “Deleted player”, what is kept of it, for how long, and that it shares a random number',
-    says(/shown as “Deleted player”/) && says(/the score, the result, the type of drivetrain, your rating before and after, and any rating points you lost for leaving/) && says(/one random number that is not linked to you/) && says(/for as long as the matches are/));
+    says(/shown as “Deleted player”/) && says(/the score, the result, the type of drivetrain, your rating before and after, whether you were in a party with the other players, whether you left early or were away and for how long, and any rating points you lost for leaving/) && says(/one random number that is not linked to you/) && says(/for as long as the matches are/));
   check('deletion text: ...the duo record goes to the partner without the name or robot, and which replay goes',
     says(/stay with your partner, as their own record/) && says(/Your name and your robot are removed/) && says(/first driver of the run, its replay is deleted/));
   check('deletion text: ...the paid months: what is kept, until when, and none for a refunded payment',
     says(/the date your membership ends and which payments paid for it/) && says(/deleted within an hour or so of that date passing/) && says(/refunded payment gives no months back/));
   const panel = flat(readFileSync('src/ui/Account.tsx', 'utf8'));
   check('deletion text: the delete panel says the same in short and links the policy',
-    /as “Deleted player”, with the score and ratings/.test(panel) && /A duo record stays with your partner, without your name or robot/.test(panel) && /unless the payment was refunded/.test(panel) && /href=\{appUrl\('\/privacy'\)\}/.test(panel));
+    /as “Deleted player”, with the score and ratings/.test(panel) && /A duo record stays with your partner, without your name or robot, but the replay of a run they started stays and still shows your robot/.test(panel) && /unless the payment was refunded/.test(panel) && /href=\{appUrl\('\/privacy'\)\}/.test(panel));
   check('deletion text: ...and so does the FAQ', /as “Deleted player”, and a duo record stays with your partner/.test(readFileSync('site/pages/faq.html', 'utf8')));
   const hist = readFileSync('src/ui/MatchHistory.tsx', 'utf8');
   check('tie text: a versus match with no winner reads TIE in the table and Tie on a phone', /r\.won == null \? \(\s*<span className="mh-result">TIE<\/span>/.test(hist) && /r\.won == null \? 'Tie'/.test(hist));

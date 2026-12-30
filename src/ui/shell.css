@@ -7045,7 +7045,7 @@ button.bb-cell:where(:not(:disabled)):active {
   }
   .contrib-name,
   .contrib-user,
-  .ds-hint a {
+  .ds-hint a:not(.md-link) {
     min-height: 32px;
     display: inline-flex;
     align-items: center;

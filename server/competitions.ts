@@ -1847,7 +1847,7 @@ async function registerRoute(comp: db.CompRow, user: AuthedUser, b: Record<strin
     if (await db.invitedRecently(partnerId, comp.slug, from, REGISTER_WINDOW_MIN)) {
       return { status, note: `${partnerName} already has your invitation. You’re entered once they accept.` };
     }
-    await notify([{ userId: partnerId, kind: 'competition.invite', game: comp.game, data: noticeData(comp, { from }) }]);
+    await notify([{ userId: partnerId, kind: 'competition.invite', game: comp.game, data: noticeData(comp, { from, about: user.userId }) }]);
     return { status, note: `Invitation sent to ${partnerName}. You’re entered once they accept.` };
   }
   return {
