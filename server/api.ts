@@ -1446,7 +1446,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse): Prom
       } catch {
         return json(400, { error: 'bad request' }), true;
       }
-      if (typeof txn !== 'string' || !txn.trim()) {
+      if (typeof txn !== 'string' || !txn.trim() || txn.includes('\0')) {
         return json(400, { error: 'transaction id required' }), true;
       }
       // `fresh`: the claim writes `claimed_by`, an FK — a stale memo must not fail a payment
