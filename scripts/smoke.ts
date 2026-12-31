@@ -20704,6 +20704,13 @@ const recordDrive: CommandSource = (tick) => {
     check('rooms3: the match finished', room.worldForTest()?.match.phase === 'post');
     check('⚠️ rooms3: a finished room of new clients counts down to its lobby, and says so to everyone',
       room.returnArmedForTest() && sink.g.some((m) => m.t === 'returnIn' && m.ms === 30000) && sink.w.some((m) => m.t === 'returnIn'));
+    {
+      const back: ServerMsg[] = [];
+      room.detach('g');
+      room.reattach('g', (m) => back.push(m), undefined, undefined, undefined, true);
+      check('rooms3: ...and to a driver who comes back while it runs, with what is left', back.some((m) => m.t === 'returnIn' && m.ms !== null && m.ms > 25000 && m.ms <= 30000), JSON.stringify(back.map((m) => m.t)));
+      sink.g = back;
+    }
     room.onMessage('g', { t: 'lobby' });
     check('⚠️ rooms3: a member who is not the host can take the room back', room.worldForTest() === null && !room.returnArmedForTest());
     const back = sink.w.find((m): m is Extract<ServerMsg, { t: 'lobby' }> => m.t === 'lobby');

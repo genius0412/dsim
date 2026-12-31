@@ -668,6 +668,8 @@ export function App() {
         return { ...p, query: routeQuery(p.screen, p.sub, window.location.search) };
       })()
     : { screen: 'home' as Screen, game: settings.game, ...NO_ARGS };
+  /** this device has the phone's own menu pages (`docs/area/ui.md`): never a tablet, a small window or Discord */
+  const phonePages = usePhonePages();
   /**
    * A PAGE LOAD WITH A RANKED MATCH STILL WAITING GOES STRAIGHT TO IT.
    *
@@ -681,7 +683,12 @@ export function App() {
    * with twenty seconds left on it. The path is rewritten to match below (the canonical
    * -path effect reads `screen`), so the address bar does not lie about where they are.
    */
-  const startScreen: Screen = loadStagedMatch() ? 'matchmaking' : start.screen;
+  const startScreen: Screen = loadStagedMatch()
+    ? 'matchmaking'
+    : // a reload in a match: Play has the way back in (a phone's Home is it), and the seat is held for 45 s
+      start.screen === 'home' && !phonePages && loadActiveGame()
+      ? 'modes'
+      : start.screen;
   const [screen, setScreen] = useState<Screen>(startScreen);
   /** the room in the address: this tab's own of a few minutes ago (a reload, Back, Forward) opens again;
    *  any other is asked about, and so is any while a match of this device's is still running */
@@ -1036,8 +1043,6 @@ export function App() {
    * code) read `discordGroupId`, and they degrade to "no party" rather than to "not embedded".
    */
   const inActivity = useMemo(() => inDiscordActivity(), []);
-  /** this device has the phone's own menu pages (`docs/area/ui.md`): never a tablet, a small window or Discord */
-  const phonePages = usePhonePages();
   /** where Play is: a page of its own, or on a phone the lobby */
   const playHome: Screen = phonePages ? 'home' : 'modes';
   const discordMainCode = useMemo(

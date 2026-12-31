@@ -713,6 +713,8 @@ export class Room {
   private resultWait: ReturnType<typeof setTimeout> | null = null;
   /** the finished room's own way back to its lobby (`armReturn`) */
   private returnTimer: ReturnType<typeof setTimeout> | null = null;
+  /** when it fires (epoch ms), for a driver who comes back while it runs */
+  private returnAt = 0;
   // set on the HOST machine when this room was staged by the designated matchmaker
   // (region-aware ranked). The roster is authoritative; the match starts once every
   // staged player has (re)connected here, or cancels after RANKED_JOIN_GRACE_MS.
@@ -2518,6 +2520,7 @@ export class Room {
     const rid = this.robotOf.get(id);
     if (lobby && this.world && rid !== undefined) send(this.matchStartMsg(rid));
     if (this.world) this.sendSnapshotTo(c); // immediate full resync (re-primes)
+    if (this.returnTimer) send({ t: 'returnIn', ms: Math.max(0, this.returnAt - Date.now()) }); // it was told while they were away
     // the room went back to its lobby while this socket's predecessor still read as connected, so its `lobby` frame
     // went nowhere: this session is holding a finished match (`trusted` came through `join`, and is a lobby already)
     else if (!lobby && !trusted) send({ t: 'lobby', clientId: id, seatToken: c.seatToken });
@@ -3232,6 +3235,7 @@ export class Room {
       this.returnTimer = null;
       if (this.clients.size > 0) this.returnToLobby();
     }, RETURN_AFTER_MS);
+    this.returnAt = Date.now() + RETURN_AFTER_MS;
     if (this.returnTimer.unref) this.returnTimer.unref();
     const frame: ServerMsg = { t: 'returnIn', ms: RETURN_AFTER_MS };
     for (const m of [...members, ...this.spectators.values()]) if (m.caps?.includes(ROOMS3_CAP)) m.send(frame);
