@@ -3,8 +3,8 @@ import type { HudSnapshot } from '../game';
 import type { FoulBanner } from '../toastFeed';
 
 /**
- * THE EVENT LOG: what just happened, on the quiet side of the field, and a FOUL in a banner at the top centre
- * (`.foul-banner`), which nobody could miss in the corner's small type.
+ * THE EVENT LOG: what just happened, on the quiet side of the field, and a FOUL in a banner beside the field, never
+ * over it (`.foul-banner`), which nobody could miss in the corner's small type.
  * polite: match events shouldn't interrupt, but they are the only non-visual channel for scoring/gate/penalty
  * state, so the REGION IS ALWAYS MOUNTED (design review C39: 05-11, 17-10). The "In-match messages" toggle hides
  * the fading TOASTS from the eye only — they go `.ds-sr`, still announced — and never the pinned lines, which
@@ -43,16 +43,49 @@ export function EventLog({ hud, show, Pinned, hint }: { hud: HudSnapshot; show: 
   );
 }
 
-/** who and the grade over the act, and the points in the colour of who got them. `.ds-sr` beside it is what is spoken */
+/** who and the grade, the act, and the points in the colour of who got them. `.ds-sr` beside it is what is spoken */
 function FoulFace({ who, grade, act, award, to, count }: FoulBanner & { act: string; count: number }) {
   return (
-    <div className="foul-face" aria-hidden="true">
+    // a new function each render, so the row is measured again as the buttons, the text and the window change
+    <div className="foul-face" aria-hidden="true" ref={(el) => el && fitRow(el.parentElement!)}>
       <span className="foul-who">
         <span className="foul-name">{who}</span> {grade}
         {count > 1 && ` ×${count}`}
       </span>
-      <span className={`foul-award ${to}`}>{award}</span>
       <span className="foul-act">{act}</span>
+      <span className={`foul-award ${to}`}>{award}</span>
     </div>
   );
+}
+
+/** px that hold a usual banner (`YOUR MAJOR FOUL ×2 | G421 PINNING | +40 RED` is 474), and the least for a grade and its points */
+const ROOMY = 600;
+const NARROWEST = 240;
+
+/** Gives the banner the free part of its row (`--foul-l`, `--foul-r`): the middle of the window if that is roomy
+ *  (not if the text fits: a count going up would move it), else the gap between the corners, over the sponsor if
+ *  there is none. */
+function fitRow(banner: HTMLElement): void {
+  const root = banner.closest('.game-root');
+  if (!root) return;
+  const { left, right } = root.getBoundingClientRect();
+  const { top, bottom } = banner.getBoundingClientRect();
+  const mid = (left + right) / 2;
+  const gap = (buttons: string): [number, number] => {
+    let l = left;
+    let r = right;
+    for (const el of root.querySelectorAll(`${buttons}, .status-wrap > *, .breakdown-row > *`)) {
+      const b = el.getBoundingClientRect();
+      if (!b.width || b.top >= bottom || b.bottom <= top) continue;
+      if (b.left + b.right < 2 * mid) l = Math.max(l, b.right);
+      else r = Math.min(r, b.left);
+    }
+    return [l + 8, r - 8];
+  };
+  let [l, r] = gap('.game-buttons > *');
+  if (r - l < NARROWEST) [l, r] = gap('.game-buttons > button');
+  const half = Math.min(mid - l, r - mid);
+  if (half >= ROOMY / 2) [l, r] = [mid - half, mid + half];
+  banner.style.setProperty('--foul-l', `${l}px`);
+  banner.style.setProperty('--foul-r', `${window.innerWidth - r}px`);
 }

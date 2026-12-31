@@ -277,7 +277,7 @@ Selection has one vocabulary, written down in the comment above `.ds-rail-btn.on
 ### HUD (game-screen chrome)
 
 - **Style:** semi-opaque `hud`/`hud-soft` panels (94%/86% alpha) over the field, edged with `hud-line` — never `line`, which is tuned against `panel` and drops below 3:1 on the translucent HUD card.
-- **Placement:** red|timer|blue bar pinned to the bottom, mirroring a real FTC field-control display; muted event log at the left edge; zone-status chips top-right. No popup toasts over the live field, except a foul's banner at the top centre (⚠️ awaiting the owner's OK).
+- **Placement:** red|timer|blue bar pinned to the bottom, mirroring a real FTC field-control display; muted event log at the left edge; zone-status chips top-right. No popup toasts over the live field. A foul's banner stands beside it: in the strip above, or in a phone's side gutter (Baron, 2026-12-30: it had stood over the field. ⚠️ Awaiting the owner's OK).
 - **Ghosted assists** (touch controls whose auto-assist is on) stay ghosted. The ghosting is carried by the fill, the ring and the glyph, never by opacity on the button, so the label keeps its full on-field ink.
 
 ## Do's and Don'ts

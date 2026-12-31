@@ -98,33 +98,68 @@
 }
 /* what just happened, top centre, where neither thumb is */
 .ph-match .eventlog {
-  top: var(--ds-s-3);
-  left: 50%;
-  transform: translateX(-50%);
+  top: var(--ds-s-1);
+  left: 0;
+  right: 0;
+  margin: 0 auto;
   align-items: center;
   text-align: center;
-  width: max-content;
   /* between the sponsor's button and the chips on the right */
   max-width: min(320px, 38vw);
 }
-/* the log is already top centre here */
-.ph-match :is(.eventlog-over, .foul-banner) {
+/* the log is already top centre here, and its first line is over the field's wall, not on the field */
+.ph-match .eventlog-over {
   position: static;
+  order: -1;
   transform: none;
 }
+/* A FOUL, stacked beside the score: this box is the gutter from the sponsor to the field, less the score, so the
+   container is the room there is. Too little of it (or the queue's chip or a friend's note there): over the sponsor. */
 .ph-match .foul-banner {
-  max-width: 100%;
-  padding: var(--ds-s-1) var(--ds-s-2);
+  top: var(--ds-s-1);
+  left: 68px;
+  right: calc(50vw + 42vh + var(--ds-s-1));
+  /* past the sponsor (44px) and the score (118px) */
+  padding: calc(44px + 2 * var(--ds-s-2)) 0 0 calc(var(--ph-l) + 118px + var(--ds-s-2) - 68px);
 }
-.ph-match :is(.foul-who, .foul-award) {
+.ph-match .foul-face {
+  position: absolute;
+  inset: 0 0 auto;
+  flex-direction: column;
+  gap: 0;
+  padding: var(--ds-s-0) var(--ds-s-1);
   font-size: var(--ds-t-lg);
+  text-align: center;
+  white-space: normal;
 }
-.ph-match .foul-act {
-  font-size: var(--ds-t-sm);
+/* and small enough to end above the score */
+@media (max-width: 640px) {
+  .ph-match .foul-face {
+    font-size: var(--ds-t-md);
+  }
 }
-/* it takes the room of the lines that pass */
-.ph-match .foul-banner ~ .eventlog-line {
+.ph-match :is(.foul-name, .foul-act) {
   display: none;
+}
+@container (min-width: 100px) {
+  body:not(:has(.ds-queuechip, .fr-toasts.in-match > .fr-toast)) .ph-match .foul-face {
+    position: static;
+    width: 100%;
+    max-width: 112px;
+    margin-right: auto;
+  }
+  body:not(:has(.ds-queuechip, .fr-toasts.in-match > .fr-toast)) .ph-match .foul-act {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    font-size: var(--ds-t-sm);
+  }
+}
+body:has(.ph-match) .fr-toasts.in-match {
+  top: 68px;
 }
 /* two lines at most here, pinned ones counted (see `.eventlog` in styles.css) */
 .ph-match .eventlog > :nth-child(n + 3 of .eventlog-line):not(.eventlog-pinned) {
@@ -346,10 +381,18 @@ body:has(.ph-match .ph-match-menu) .ds-padhint {
   font-size: var(--ds-t-md);
 }
 .tb-match .eventlog {
-  top: 116px;
+  top: 140px;
   left: var(--ds-s-3);
 }
-/* under the score, which is across the top here */
+/* between the score, which is across the top here, and the field */
 .tb-match .foul-banner {
-  top: 116px;
+  top: 98px;
+}
+/* a friend's note, under both */
+body:has(.tb-match) .fr-toasts.in-match {
+  top: 140px;
+}
+.tb-match .eventlog-over {
+  top: 132px;
+  padding-block: 0;
 }

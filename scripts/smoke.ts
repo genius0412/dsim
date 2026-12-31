@@ -28771,8 +28771,8 @@ const dumperSetup = (): RobotSetup => {
     const html = (toasts: Toast[], show = true): string =>
       renderToStaticMarkup(createElement(EventLog, { hud: { overLine: 'HOLDING 4 · LET ONE GO', toasts, phase: 'teleop' } as unknown as HudSnapshot, show }));
     const foul = html(f.shown(1100).slice(0, 1));
-    check('foul banner: in the colour of who fouled, the points in the colour of who got them, after LET ONE GO, spoken once without a count',
-      foul.includes('class="foul-banner red"') && foul.includes('class="foul-award blue">+15 BLUE<') && foul.indexOf('eventlog-over') < foul.indexOf('foul-banner') &&
+    check('foul banner: in the colour of who fouled, the act and then the points in the colour of who got them, after LET ONE GO, spoken once without a count',
+      foul.includes('class="foul-banner red"') && foul.includes('class="foul-award blue">+15 BLUE<') && foul.indexOf('eventlog-over') < foul.indexOf('foul-banner') && foul.indexOf('foul-act') < foul.indexOf('foul-award') &&
         foul.includes('<div class="foul-face" aria-hidden="true">') && foul.includes(`<span class="ds-sr">${shown[0].foul!.said}</span>`), foul);
     const g = new ToastFeed();
     g.push(theirs[2], 'red', 0);

@@ -1681,92 +1681,100 @@ button {
   font-size: var(--ds-t-lg);
 }
 
-/* A FOUL: a banner at the top centre, in the colour of the alliance that fouled, over a chip in the
-   colour of the one that got the points. No `data-hud-band`, so it never re-frames the 3D field. */
+/* A FOUL: one line in the strip above the field, never over it (Baron, 2026-12-30), in the colour of the alliance
+   that fouled, over a chip in the colour of the one that got the points. This box is the free part of the row
+   (`fitRow`, EventLog.tsx) and draws nothing. No `data-hud-band`, so it never re-frames the 3D field. */
 .foul-banner {
   position: fixed;
-  top: 52px;
-  left: 50%;
-  transform: translateX(-50%);
+  top: 12px;
+  left: var(--foul-l);
+  right: var(--foul-r);
   z-index: 10;
+  display: flex;
+  justify-content: center;
+  container-type: inline-size;
+  animation: log-out 0.5s ease-in 4s forwards;
+}
+.foul-banner.again {
+  animation-name: log-out-again;
+}
+/* over the sponsor, where a narrow screen has no gap; the HUD takes no pointer, so MENU still does */
+.game-root:has(.foul-banner) .game-buttons {
+  z-index: 9;
+}
+.foul-face {
   box-sizing: border-box;
-  max-width: min(480px, 46vw);
-  padding: var(--ds-s-2) var(--ds-s-3);
+  display: flex;
+  align-items: center;
+  gap: var(--ds-s-3);
+  max-width: 100%;
+  padding: var(--ds-s-0) var(--ds-s-1) var(--ds-s-0) var(--ds-s-3);
   border: 1px solid var(--ds-on-field-dim);
   border-radius: var(--ds-round);
   font-family: var(--ds-font-ui);
+  font-size: var(--ds-t-xl);
+  font-weight: 800;
   line-height: var(--ds-lh-heading);
-  animation:
-    foul-in var(--ds-dur-screen) var(--ds-ease),
-    log-out 0.5s ease-in 4s forwards;
+  white-space: nowrap;
+  animation: foul-in var(--ds-dur-screen) var(--ds-ease);
 }
-.foul-banner.again {
-  animation-name: foul-in, log-out-again;
-}
-/* under LET ONE GO, which has 1.5 s to be acted on, and under the ranked queue's chip */
-.eventlog-over ~ .foul-banner,
-:where(body:has(.ds-queuechip)) .foul-banner {
-  top: 96px;
-}
-/* Narrower than 1200 px the banner would run into the log's lines, so it stands under them, still centred. */
-@media (max-width: 1199px) and (orientation: landscape), (max-width: 1199px) and (pointer: fine) {
-  .game-root:not(.ph-match) .foul-banner {
-    position: relative;
-    order: 1;
-    /* from the log's own left edge (`.eventlog`, 14px) to the middle of the window */
-    left: calc(50vw - 14px);
-    top: 0;
-    width: max-content;
-  }
-  .game-root:not(.ph-match) .eventlog-over ~ .foul-banner,
-  :where(body:has(.ds-queuechip)) .game-root:not(.ph-match) .foul-banner {
-    top: 36px;
-  }
-}
-.foul-banner.red,
+.foul-banner.red .foul-face,
 .foul-award.red {
   background: var(--ds-red-chip);
   color: var(--ds-red-chip-ink);
 }
-.foul-banner.blue,
+.foul-banner.blue .foul-face,
 .foul-award.blue {
   background: var(--ds-blue-chip);
   color: var(--ds-blue-chip-ink);
 }
-.foul-face {
-  text-align: left;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 0 var(--ds-s-3);
-  align-items: center;
-}
 .foul-who {
   display: flex;
   gap: 0.3em;
-  font-size: var(--ds-t-h2);
-  font-weight: 800;
-  white-space: nowrap;
+  min-width: 0;
 }
-/* a robot's name is the player's own, up to 24 characters: it gives way, the grade never does */
-.foul-name {
+/* a robot's name is the player's own, up to 24 characters: it gives way after the act, the grade never does */
+.foul-name,
+.foul-act {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.foul-award {
-  grid-row: 1 / span 2;
-  grid-column: 2;
-  padding: var(--ds-s-1) var(--ds-s-2);
-  border: 1px solid var(--ds-on-field);
-  border-radius: var(--ds-round-sm);
-  font-size: var(--ds-t-h2);
-  font-weight: 800;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
+/* down to its rule's code */
 .foul-act {
+  flex-shrink: 999;
+  min-width: 5em;
+  padding-left: var(--ds-s-3);
+  border-left: 1px solid;
   font-size: var(--ds-t-control);
   font-weight: 600;
+}
+.foul-award {
+  flex: none;
+  padding: 0 var(--ds-s-2);
+  border: 1px solid var(--ds-on-field);
+  border-radius: var(--ds-round-sm);
+  font-variant-numeric: tabular-nums;
+}
+@container (max-width: 440px) {
+  .foul-act {
+    display: none;
+  }
+}
+@container (max-width: 340px) {
+  .foul-face {
+    gap: var(--ds-s-2);
+    padding-left: var(--ds-s-2);
+    font-size: var(--ds-t-lg);
+  }
+  .foul-award {
+    padding: 0 var(--ds-s-1);
+  }
+}
+@container (max-width: 270px) {
+  .foul-face {
+    font-size: var(--ds-t-control);
+  }
 }
 @keyframes foul-in {
   from {
@@ -1775,11 +1783,17 @@ button {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .foul-banner {
-    animation-name: none, log-out;
+  .foul-face {
+    animation: none;
   }
-  .foul-banner.again {
-    animation-name: none, log-out-again;
+}
+/* a short window's field is as tall as it is (`Camera.configure`): the gap right of it */
+@media (pointer: fine) and (max-height: 519px) {
+  .foul-banner {
+    left: max(var(--foul-l), 50vw + 42vh + var(--ds-s-1));
+  }
+  .eventlog-over {
+    top: var(--ds-s-1);
   }
 }
 
@@ -2688,15 +2702,9 @@ button {
        the DOM, so its longest lines painted over what stands here. The standing state wins. */
     z-index: 1;
   }
-  /* the foul banner under the status card, as wide as the screen: between the corners it had 180px */
+  /* its foot 4px over the field, which is as wide as the screen and stands in the middle (`Camera.configure`) */
   .eventlog .foul-banner {
-    top: calc(max(6px, env(safe-area-inset-top)) + 182px);
-    left: var(--ds-s-2);
-    right: var(--ds-s-2);
-    transform: none;
-    width: fit-content;
-    max-width: none;
-    margin: 0 auto;
+    top: calc(50dvh - 43vw - 72px);
   }
 }
 

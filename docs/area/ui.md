@@ -1625,14 +1625,20 @@ phone: `docs/mobile-ui-guidelines.md`.
   the opponent's +20. ⚠️ Awaiting the owner's OK). It says the act, not only the code, and names the robot unless it is
   yours. A repeat by the same robot counts up in place. Three
   lines in all, two on a phone, pinned ones included and never cut.
-  **A foul with points is a BANNER at the top centre** (`.foul-banner`, 2026-12-30, asked for by Baron: in the corner's 11px it
-  was hard to see. ⚠️ Awaiting the owner's OK): filled in the colour of the alliance that fouled, `YOUR MAJOR FOUL ×2` over
-  `G421 PINNING`, and a chip in the colour of the alliance that got the points, `+40 BLUE`. It stands `FOUL_TOAST_MS` (4.5 s,
-  over the 3 s of a continuing charge), a robot's name ellipsizes and the grade never does. It is under LET ONE GO
-  (`.eventlog-over ~ .foul-banner`), under the lines of the log and still centred in any landscape window or tablet narrower than 1200 px, under the status card on an upright phone, and in the
-  log's own top-centre column on a phone held sideways, where it takes the room of the passing lines. Not a
-  `data-hud-band`, so the 3D camera never moves for it. A plain warning stays a quiet line in the corner. A screen reader hears it once. The foul chip, the
-  results and the replay log still hold every foul.
+  **A foul with points is a BANNER that never covers the field** (`.foul-banner`, 2026-12-30, asked for by Baron: in the
+  corner's 11px it was hard to see, and over the field it "blocks the field during match". ⚠️ Awaiting the owner's OK):
+  filled in the colour of the alliance that fouled, `YOUR MAJOR FOUL ×2 | G421 PINNING`, and a chip in the colour of the
+  alliance that got the points, `+40 BLUE`. It stands `FOUL_TOAST_MS` (4.5 s, over the 3 s of a continuing charge). The act
+  ellipsizes first and goes in a narrow gap, then a robot's name; the grade and the points never do.
+  - **A mouse:** one line on the row of MENU and RESET, in the middle of the window where 600px fit there, else in the gap
+    between the corners (`fitRow`, EventLog.tsx). LET ONE GO stands under it, and the log under the buttons. A window
+    under 520px tall has the field at its full height, so there it is right of the field.
+  - **A phone sideways:** stacked between the score and the field, without the name. Under 100px of room (a narrow
+    phone, a notch on that side), or with the queue's chip or a friend's note there, it is over the sponsor.
+  - **A tablet** has it between the score and the field, **an upright phone** just above the field.
+  - ⚠️ These places are worked out from `Camera.configure`: change its bands and measure them again.
+  Not a `data-hud-band`, so the 3D camera never moves for it. A plain warning stays a quiet line in the corner. A screen
+  reader hears it once. The foul chip, the results and the replay log still hold every foul.
 - **The access banner** (you are in because you test or run the site) is on Home only (`BannerStack.tsx`).
 - **RESULTS ON A PHONE** are the last blocks of the `.resx-*` rules: 12px edges, the notch's side moved in, and
   sideways the board and the table take the height there is.

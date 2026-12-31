@@ -1660,17 +1660,6 @@ body:has(.rm-screen):has(.ds-queuebar:not(.over)) .fr-toasts:not(.in-match) {
   right: auto;
   bottom: auto;
 }
-/* clear of the foul banner, which reaches this side of a narrower window: under it, or beside it on a phone */
-@media (min-width: 700px) and (max-width: 1160px) and (min-height: 600px) {
-  .fr-toasts.in-match {
-    top: 200px;
-  }
-}
-@media (orientation: landscape) and (max-height: 599px) {
-  .fr-toasts.in-match {
-    width: 240px;
-  }
-}
 .fr-toast {
   pointer-events: auto;
   display: flex;
