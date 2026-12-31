@@ -60122,6 +60122,25 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
     room.abandonSlot('g', got.g.find((m) => m.t === 'welcome')!.seatToken);
   }
   {
+    // THE HOST RELOADS (1001): the crown waits for them, and goes on if they do not come back
+    const { room, got, add } = rm();
+    add('h', 1); add('g', 2);
+    const inside = room as unknown as { clients: Map<string, Client>; checkGrace(): void };
+    const token = got.h.find((m) => m.t === 'welcome')!.seatToken;
+    room.detach('h', undefined, false, false);
+    const kept = roster(got.g).hostId;
+    const back = room.reattach('h', () => {}, undefined, undefined, token, false, undefined, true) !== null && roster(got.g).hostId === 'h';
+    room.detach('h', undefined, false, false);
+    inside.clients.get('h')!.disconnectAt -= 11_000;
+    inside.checkGrace();
+    const after = roster(got.g).hostId;
+    check('⚠️ away: a host who reloads is still the host, and one who does not come back in 10 s is not', kept === 'h' && back && after === 'g', JSON.stringify([kept, back, after]));
+    add('n', 3);
+    room.detach('n', undefined, false, false);
+    check('away: anybody else who reloads leaves the lobby at once, as before', roster(got.g).players.length === 1);
+    room.detach('g', undefined, true);
+  }
+  {
     // in a match, the tag goes when nobody is coming back to that robot any more
     const { room, got, add } = rm();
     add('h', 1); add('g', 2);
