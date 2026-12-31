@@ -1506,16 +1506,11 @@ function g407DrivenChecks(check: Check): void {
         warn.length === 1, `${warn.length} :: ${s.lines().join(' | ')}`);
       check(`G407 DRIVEN (${physics}): ...and the line names the rule and the count`,
         warn[0] === `WARNING - BLUE (G407 CONTROL of ${BB_CONTROL_LIMIT + 1}+ elements)`, warn[0] ?? '(none)');
-      /**
-       * ...AND IT ESCALATES: a six-second shove outlasts `POSSESSION_REBILL_S` from its WARNING, once.
-       */
-      check(`G407 DRIVEN (${physics}): a shove kept up escalates to the MAJOR`,
-        major.length === 1 && s.w.match.fouls.blue.major === 1,
-        `${major.length} major, tally ${s.w.match.fouls.blue.major}`);
-      check(`G407 DRIVEN (${physics}): ...and the MAJOR moves ${BB_PTS.foulMajor} points to RED`,
-        s.w.match.scores.red.foulPoints === BB_PTS.foulMajor, String(s.w.match.scores.red.foulPoints));
+      check(`G407 DRIVEN (${physics}): a shove kept up is still that one WARNING`,
+        major.length === 0 && s.w.match.scores.red.foulPoints === 0,
+        `${major.length} major, ${s.w.match.scores.red.foulPoints} points`);
       check(`G407 DRIVEN (${physics}): the warning tally reaches the HUD slice`,
-        biobuzzFieldHud(s.w).warnings.blue === 2, String(biobuzzFieldHud(s.w).warnings.blue));
+        biobuzzFieldHud(s.w).warnings.blue === 1, String(biobuzzFieldHud(s.w).warnings.blue));
       // the per-element clock is what the 3D bug zeroed; assert the MECHANISM, not just the tally
       check(`G407 DRIVEN (${physics}): at least one element's hold clock actually latched`,
         Object.values(s.w.penalties.ballHold).some((t) => t >= 0.45),
@@ -1528,7 +1523,7 @@ function g407DrivenChecks(check: Check): void {
       const s = scene(physics, 'teleop', 6, { hopper: BB_CONTROL_LIMIT });
       s.drive(1, 6);
       check(`G407 DRIVEN (${physics}): a FULL hopper plowing a pile is billed too`,
-        s.lines().some((e) => e.startsWith('WARNING')) && s.w.match.fouls.blue.major === 1,
+        s.lines().filter((e) => e.startsWith('WARNING')).length === 1,
         s.lines().join(' | ') || '(none)');
     }
 
@@ -1583,7 +1578,7 @@ function g407DrivenChecks(check: Check): void {
     const s = scene(physics, 'freeplay', 6);
     s.drive(1, 6);
     check(`G407 FREE DRIVE (${physics}): practice bills what a match would`,
-      s.lines().some((e) => e.startsWith('WARNING')) && s.w.match.fouls.blue.major === 1,
+      s.lines().filter((e) => e.startsWith('WARNING')).length === 1,
       s.lines().join(' | ') || '(none)');
     const quiet = scene(physics, 'freeplay', 8);
     quiet.drive(1, 0.35);
@@ -2255,7 +2250,7 @@ function penaltyChecks(check: Check): void {
     const line = (id: number): string | null => overLine(w, id, simModuleFor('biobuzz').controlLimit);
     check('HUD: ...and its driver is told, but no other robot’s', line(0) === 'HOLDING 5 · LET ONE GO' && line(1) === null, `${line(0)} / ${line(1)}`);
     herd(five, POSSESSION_TAKE_S, 30);
-    check('HUD: ...and once it is called, what holding on costs', line(0) === 'HOLDING 5 · FOUL EVERY 3 S', String(line(0)));
+    check('HUD: ...and still is once it is called', line(0) === 'HOLDING 5 · LET ONE GO', String(line(0)));
     check('G407: a HERDED pile of five warns — and the hopper is EMPTY', warnings() === 1, String(warnings()));
     check('G407: ...and the line names the COUNT, which is now hopper + herded',
       w.events.some((e) => e === 'WARNING - BLUE (G407 CONTROL of 5+ elements)'),

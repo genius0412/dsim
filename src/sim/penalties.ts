@@ -114,12 +114,12 @@ export function holdEpisodes(world: World, dt: number): void {
   for (const r of world.robots) if (last?.[r.id] !== undefined) last[r.id] += dt;
 }
 
-/** Is `r`, over its limit, due an over-possession foul now (`SIM_PATCH` 30)? The first at once, then one every
- *  `POSSESSION_REBILL_S`, or sooner if it is over `again` after letting go. Notes the time when it is. */
-export function overFoulDue(world: World, r: RobotState, again = false): boolean {
+/** Is `r`, over DECODE's limit, due an over-possession foul now (`SIM_PATCH` 30)? The first at once, then one every
+ *  `POSSESSION_REBILL_S`. Notes the time when it is. */
+function overFoulDue(world: World, r: RobotState): boolean {
   const pen = world.penalties;
   const last = pen.overFoul?.[r.id];
-  if (last !== undefined && !again && world.time - last < C.POSSESSION_REBILL_S - 1e-6) return false; // (`time` is a sum of ticks)
+  if (last !== undefined && world.time - last < C.POSSESSION_REBILL_S - 1e-6) return false; // (`time` is a sum of ticks)
   (pen.overFoul ??= {})[r.id] = world.time;
   return true;
 }

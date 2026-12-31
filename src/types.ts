@@ -1063,7 +1063,7 @@ export interface PenaltyState {
    * much of `POSSESSION_CREEP_DIST` each one in its intake has come with it (`c`, 1 is all of it).
    * Absent unless a robot is over, or has more at its intake than it may take. */
   over?: Record<number, { t: number; n: number; c?: Record<number, number> }>;
-  /** `world.time` of each robot's last over-possession foul (`overFoulDue`, `SIM_PATCH` 30; G407's WARNING counts).
+  /** `world.time` of each robot's last over-possession foul (`overFoulDue`, `SIM_PATCH` 30); in BIOBUZZ, of its G407 WARNING.
    * Having one is what ends its time to let one go, for the match. Absent until the first; the AUTO-to-TELEOP
    * break moves it along, so that is not counted. */
   overFoul?: Record<number, number>;
