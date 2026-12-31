@@ -610,7 +610,7 @@ total. An older note here claimed the manual said 10/30; that was a PREVIOUS sea
 - **CARDS** (`awardCard` in scoring.ts) attach to a ROBOT (a team). A second card from ANY rule
   ESCALATES to a RED, and a RED sets `ScoreBreakdown.voided` so that alliance's `total` reads 0
   while the breakdown still shows everything earned — the loss the card is meant to be. Shown
-  as a HUD chip on the carded team and a forfeit line on the results screen.
+  with the results only, never during the match (`docs/area/ui.md`, "NO CARD IS SHOWN IN A MATCH").
 - **G422 pinning** — written against the rule's own clauses, which the sim had drifted a long way
   from. "A ROBOT is PINNING if it is PREVENTING the movement of an opponent ROBOT by contact,
   either direct or transitive (such as against a FIELD element) and the opponent ROBOT is

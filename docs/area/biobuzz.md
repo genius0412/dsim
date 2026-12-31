@@ -3803,7 +3803,7 @@ lighting rig drew in the LEFT EYE ONLY. It
 is 3 now, and the headset camera gets it like the other side-on cameras (`applyVenueLayers`).
 
 **Merge review fixes (2026-11-02):** the scoreboard draws `world.match.scores` (fouls in, a voided
-alliance 0), as the flat HUD does — it drew `bbScoreWorld`'s field points; the Enter VR button sits
+alliance 0 once the results are out), as the flat HUD does — it drew `bbScoreWorld`'s field points; the Enter VR button sits
 at the top centre (the bottom centre is now the score bar's clock); only an interactive scene probes
 for a headset; a session three cannot take is ended rather than left open; `exit` swallows the
 rejection of a session already ending.

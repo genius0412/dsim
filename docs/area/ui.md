@@ -1,4 +1,4 @@
-<!-- governs: src/ui/**, src/input/**, src/render/**, src/tutorial/**, src/settings.ts, src/theme.ts, src/winter.ts, src/audio.ts, src/penaltyFeed.ts, src/toastFeed.ts, src/matchMenu.ts, src/main.tsx, src/optionalChunks.ts, src/seo.ts, src/download.ts, src/contributors.ts, src/desktop.ts, src/perfStats.ts -->
+<!-- governs: src/ui/**, src/input/**, src/render/**, src/tutorial/**, src/settings.ts, src/theme.ts, src/winter.ts, src/audio.ts, src/penaltyFeed.ts, src/toastFeed.ts, src/liveScore.ts, src/matchMenu.ts, src/main.tsx, src/optionalChunks.ts, src/seo.ts, src/download.ts, src/contributors.ts, src/desktop.ts, src/perfStats.ts -->
 # UI — controls, settings, audio, HUD, and the copy rules
 
 Rebindable controls, assists, persisted settings, HUD product rules, and the UI COPY house rules — which were settled by a measured audit, so read them before writing any user-visible string. `docs/ui-standard.md` is the CSS half.
@@ -390,7 +390,7 @@ that season has none) — then the bind panels —
   reconcile that re-delivers a tick cannot sound it twice; pins are read off the snapshot BEFORE
   the replay re-steps the world, and latched per pair (gone for `PIN_CLEAR_HOLD_MS` before it
   counts as ended). Solo numbers its drained lines. One cue a frame (the strongest: a G408 tick
-  bills six MINORs and the card together), per-cue gaps (`CUE_GAP_MS`: warnings 2 s, fouls
+  bills six MINORs together), per-cue gaps (`CUE_GAP_MS`: warnings 2 s, fouls
   600 ms, cards never), and no weaker cue over a stronger one still sounding. A driver hears their
   own ALLIANCE's sanctions; a spectator, and a replay watched without a driver, hears both.
   Replays sound them on the frame playback steps past the line, at any speed; a seek is silent.
@@ -401,17 +401,16 @@ that season has none) — then the bind panels —
   against `GameSimModule.controlLimit`. So it is the same in 2D, 3D and on a phone, the "In-match messages"
   toggle does not hide it (no pinned line is hidden), the log's polite live region reads it out, and it is
   never a partner's or an opponent's. Watching a match shows none, and a replay has no event log.
-- **THE CARD SIGNAL** (`src/ui/CardSignal.tsx`, same day, owner: "The Y CARD UI looks very odd").
-  It was a 12×16 tile holding a "Y" beside the word CARD in the `.sub-hud`: it read "Y CARD", wore
-  the supporter gold and the alliance red, named no rule and no robot, showed only the local
-  robot's card, and on a landscape phone was a lone "Y". Now: its own HUD card directly under the
-  game's card, one row per carded robot on the viewed alliance (the driver's first, `YOU`), a 3:4
-  card glyph in `--ds-card-yellow` / `--ds-card-red` (category 2, its own tokens), the colour in
-  WORDS in the themed caution/danger inks, and `G408 · YOU` (the rule's CODE, `ruleCode`, and the
-  robot as the line names it, `cardSubject`). A red adds SCORE VOID. The rule comes from the card's
-  event line (`CardLedger`), since the world keeps only the colour; a mid-match joiner learns it
-  from the history it adopts. On a portrait phone `.status-wrap` is stacked above the event log, so
-  a toast no longer paints over the card the moment it lands.
+- **NO CARD IS SHOWN IN A MATCH** (2026-12-30, asked for by Baron; ⚠️ awaiting the owner's OK). At a real event a card
+  is shown with the match results, so until `resultFinal` or `resultLost` nothing says one was given, to a driver
+  or a watcher, solo or online, in 2D, 3D or VR. The CARD SIGNAL panel that stood in the status cluster is deleted; a
+  card has no line in the event log, no spoken text and no cue (`PenaltyCuePlayer(play, false)` drops it BEFORE it
+  picks the strongest, or it would silence the foul it came with). `HudSnapshot.cards` (from `CardLedger`, which
+  keeps the rule) and `cardCounts` are empty until then. A replay is a review tool and shows and sounds cards as before.
+  - ⚠️ **THE SCORE MUST NOT TELL EITHER.** The sim zeroes a voided total at once. Everything that shows a LIVE score reads
+    `earnedScore` (`src/liveScore.ts`): the HUD snapshot (so the score bars and the pace chip), the VR scoreboard and a
+    modeled venue's LED wall (`SceneFrame.holdCards`), and `Room.summary()` (Watch, admin and competition lists; a SERVER
+    change). The world, checksum, wire, replay and result keep the void. A new live score reads it too.
 
 ## Controller navigation — the pad drives the MENUS too
 
@@ -1621,12 +1620,18 @@ phone: `docs/mobile-ui-guidelines.md`.
   The pictures are `public/setup/<game>-game.webp` and one for each camera (`-auto`, `-driver`, `-chase`), from
   real matches: retake them when a field changes.
 - **THE EVENT LOG SHOWS ONE FOUL LINE, on every device** (`src/toastFeed.ts`, owner 2026-12-26: "foul/penalty
-  notifications flood the screen"): a foul or card before any plain warning, and in each of those your own side
+  notifications flood the screen"): a foul before any plain warning, and in each of those your own side
   first, then the most serious (narrowed 2026-12-30 from "your own side first": a warning of yours worth nothing hid
   the opponent's +20. ⚠️ Awaiting the owner's OK). It says the act, not only the code, and names the robot unless it is
-  yours: `YOUR MAJOR G421 PINNING · +20 BLUE`, `BLUE #4239 MAJOR G421 PINNING · +20 YOU`. A repeat by the same robot
-  counts up in place. Three
-  lines in all, two on a phone, pinned ones included and never cut. A screen reader hears it once. The foul chip, the
+  yours. A repeat by the same robot counts up in place. Three
+  lines in all, two on a phone, pinned ones included and never cut.
+  **A foul with points is a BANNER at the top centre** (`.foul-banner`, 2026-12-30, asked for by Baron: in the corner's 11px it
+  was hard to see. ⚠️ Awaiting the owner's OK): filled in the colour of the alliance that fouled, `YOUR MAJOR FOUL ×2` over
+  `G421 PINNING`, and a chip in the colour of the alliance that got the points, `+40 BLUE`. It stands `FOUL_TOAST_MS` (4.5 s,
+  over the 3 s of a continuing charge), a robot's name ellipsizes and the grade never does. It is under LET ONE GO
+  (`.eventlog-over ~ .foul-banner`), under the score on a tablet, under the status card on an upright phone, and in the
+  log's own top-centre column on a phone held sideways, where it takes the room of the passing lines. Not a
+  `data-hud-band`, so the 3D camera never moves for it. A plain warning stays a quiet line in the corner. A screen reader hears it once. The foul chip, the
   results and the replay log still hold every foul.
 - **The access banner** (you are in because you test or run the site) is on Home only (`BannerStack.tsx`).
 - **RESULTS ON A PHONE** are the last blocks of the `.resx-*` rules: 12px edges, the notch's side moved in, and
