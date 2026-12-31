@@ -2827,7 +2827,7 @@ penalties." Both per-robot latches are gone from `penalties.ts`.
 
 - **G407** bills every STRATEGIC instance: each 6+ streak sustained past `BB_MOMENTARY_S`, and
   each 5+ instance from the second onward. From `SIM_PATCH` 30 one instance draws one MAJOR at most,
-  and an unbroken hold is a new instance every 10 s: see "LET ONE GO" below. `bb.g407[robot]` counts them for the HUD's
+  and an unbroken hold is one instance however long: see "LET ONE GO" below. `bb.g407[robot]` counts them for the HUD's
   `controlMajor`; `bb.held[robot].g407billed` is still written, for a client from before the count.
 - **From `SIM_PATCH` 30 one crossing into two robots is ONE MAJOR**: a crosser that paid inside the window is not billed for
   a second victim, and a hit after it is a new one. ⚠️ The recommended answer, awaiting the owner's OK: it narrows "every
@@ -2901,12 +2901,14 @@ lowered mouths and its solids.
 
   Once warned there is no time to let one go (`overGrace` reads `pen.overFoul`; only the wall keeps its 2 s, and one that
   lands on the robot its 1.5 s). A YELLOW from G408 counts: the next step is then the RED.
-- **HOLDING ON COSTS NOTHING MORE.** A "time" lasts until the extra ones have been off the robot for `BB_CONTROL_REARM_S`
-  (`bbStillOn`: aboard, against it, or against one that is), so eight held all match is the WARNING alone. Stopping is not
-  letting go: the CONTROL count drops to the hopper when the robot stops, and by that count a push with two pauses in it was a RED.
+- **HOLDING ON COSTS NOTHING MORE.** A "time" lasts until the robot has let the extra ones go for `BB_CONTROL_REARM_S`, so
+  eight held all match is the WARNING alone. `bb.g407hold[robot].ids` remembers WHICH ones they are, and `bbStillWith` says
+  whether it still has them: against it, or rolled on up to `BB_ROLL_ON` ahead of it. Backing off or turning away from them is
+  letting go, stopping is not. The CONTROL count drops to the hopper when the robot stops, and by that count one push with
+  two pauses in it was a RED; counting whatever lies near the robot instead kept a time open beside an unrelated POLLEN.
 - **LAUNCHING WITH SIX OR MORE ON THE ROBOT** (`BB_G407_SHOT_N`, `bb.g407hold`) turns a time that drew only the WARNING into a
   MAJOR and a YELLOW CARD, once, however many are launched. This is the manual's (A): "CONTROLS 6 or more SCORING ELEMENTS,
-  moving them to a scoring location". With five it is nothing more: the manual names no price for scoring them.
+  moving them to a scoring location". Six that have been off the robot for `POSSESSION_BRIDGE_S` do not count. With five it is nothing more: the manual names no price for scoring them.
 - **It is stricter than the manual** in one thing: that gives G407 one MAJOR and one YELLOW CARD per MATCH. The other STRATEGIC
   tests (6+ for 3 s, a second long five, a third short one) are only for worlds before `SIM_PATCH` 30.
 - **Known gaps.** A full-speed run up the field ends before 1.5 s is up. Pulses of half stick or more throw the ball 5
