@@ -9,6 +9,10 @@
   --ph-r: max(var(--ds-s-3), var(--ph-notch-r));
   --hud-bottom: var(--ds-s-1);
 }
+/* here the sticks stand beside the field, on the page */
+:is(.ph-match, .tb-match) .mobile-joystick-label {
+  color: var(--ds-ink);
+}
 .ph-match .game-buttons {
   top: var(--ds-s-3);
   left: var(--ds-s-3);
