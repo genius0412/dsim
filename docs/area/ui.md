@@ -1629,7 +1629,7 @@ phone: `docs/mobile-ui-guidelines.md`.
   was hard to see. ⚠️ Awaiting the owner's OK): filled in the colour of the alliance that fouled, `YOUR MAJOR FOUL ×2` over
   `G421 PINNING`, and a chip in the colour of the alliance that got the points, `+40 BLUE`. It stands `FOUL_TOAST_MS` (4.5 s,
   over the 3 s of a continuing charge), a robot's name ellipsizes and the grade never does. It is under LET ONE GO
-  (`.eventlog-over ~ .foul-banner`), under the score on a tablet, under the status card on an upright phone, and in the
+  (`.eventlog-over ~ .foul-banner`), under the lines of the log, in their column, in any landscape window or tablet narrower than 1200 px, under the status card on an upright phone, and in the
   log's own top-centre column on a phone held sideways, where it takes the room of the passing lines. Not a
   `data-hud-band`, so the 3D camera never moves for it. A plain warning stays a quiet line in the corner. A screen reader hears it once. The foul chip, the
   results and the replay log still hold every foul.
