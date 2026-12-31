@@ -1,6 +1,6 @@
 import type { Alliance, Artifact, RobotCommand, RobotState, Vec2, World } from '../../types';
 import { dcos, dsin, hyp } from '../../math';
-import { PIN_END_S, PIN_ESCAPE_DIST, PIN_SECONDS, PIN_STUCK_SPEED, POSSESSION_CONFIRM, POSSESSION_CONTROL_MARGIN, POSSESSION_LEAK, POSSESSION_MOVE_MIN, SHOVED_NEAR, simPatchAtLeast } from '../../config';
+import { PIN_END_S, PIN_ESCAPE_DIST, PIN_SECONDS, PIN_STUCK_SPEED, POSSESSION_BRIDGE_S, POSSESSION_CONFIRM, POSSESSION_CONTROL_MARGIN, POSSESSION_LEAK, POSSESSION_MOVE_MIN, SHOVED_NEAR, simPatchAtLeast } from '../../config';
 import { closestPointOnRobot, driveIntent, robotCorners, robotExtents, robotHullWorld, robotPointVelocity } from '../../sim/physics';
 import { polyFeature, polyGap, polySatGap } from '../../sim/imported';
 import { cardSubject, foulEventText, warningEventText } from '../../sim/penaltyLog';
@@ -394,28 +394,37 @@ export const BB_G407_SHOT_N = 6;
 /** how far off the robot one may be and still be on it (in, skin to skin): one pushed along bounces */
 const BB_ON_GAP = BB_POLLEN_R; // APPROX
 
+/** in, skin to skin. One pushed along rolls on when the robot stops, 10 to 24 in on open tiles; further off it is gone. */
+const BB_ROLL_ON = 30; // APPROX
+
 /**
- * HOW MANY ARE STILL ON THIS ROBOT, MOVING OR NOT: aboard, against it, or against one that is. It says when a time over
- * has ENDED (`SIM_PATCH` 30). The CONTROL count cannot: it stops with the robot, so a driver who paused with the same
- * eight in front would be over again.
+ * THE EXTRA ONES A ROBOT HAS NOT LET GO OF, of the loose ones (`ids`) it has controlled this time over (`SIM_PATCH` 30):
+ * against it, or rolled on ahead of it, until it backs off or turns away and leaves them. The CONTROL count cannot say
+ * this: it stops when the robot does, so a driver who paused and pushed the same ones on would be over again. `on` is how
+ * many are against it, or against one that is.
  */
-function bbStillOn(world: World, r: RobotState, aboard: ReadonlySet<number> | undefined): number {
+function bbStillWith(world: World, r: RobotState, ids: readonly number[]): { ids: number[]; on: number } {
   const isLoose = bbLooseElement(world);
   const rad = (b: Artifact): number => b.r ?? BB_POLLEN_R;
-  const loose = world.balls.filter((b) => !aboard?.has(b.id) && isLoose(b));
-  const on = loose.filter((b) => {
+  const touching: Artifact[] = [];
+  const rest: Artifact[] = [];
+  const kept: number[] = [];
+  for (const b of world.balls) {
+    if (!ids.includes(b.id) || !isLoose(b)) continue;
     const cp = closestPointOnRobot(r, b.pos);
-    return hyp(b.pos.x - cp.x, b.pos.y - cp.y) <= rad(b) + BB_ON_GAP;
-  });
-  const seen = new Set(on);
-  for (const o of on) { // (`on` grows as it is walked)
-    for (const b of loose) {
-      if (seen.has(b) || hyp(b.pos.x - o.pos.x, b.pos.y - o.pos.y) > rad(b) + rad(o) + POSSESSION_CONTROL_MARGIN) continue;
-      seen.add(b);
-      on.push(b);
+    const gap = hyp(b.pos.x - cp.x, b.pos.y - cp.y) - rad(b);
+    (gap <= BB_ON_GAP ? touching : rest).push(b);
+    const v = robotPointVelocity(r, b.pos);
+    const leaving = v.x * (b.pos.x - r.pos.x) + v.y * (b.pos.y - r.pos.y) < -POSSESSION_MOVE_MIN * hyp(b.pos.x - r.pos.x, b.pos.y - r.pos.y);
+    if (gap <= BB_ON_GAP || (gap <= BB_ROLL_ON && !leaving)) kept.push(b.id);
+  }
+  for (const o of touching) { // (`touching` grows as it is walked)
+    for (let i = rest.length - 1; i >= 0; i--) {
+      const b = rest[i];
+      if (hyp(b.pos.x - o.pos.x, b.pos.y - o.pos.y) <= rad(b) + rad(o) + POSSESSION_CONTROL_MARGIN) touching.push(...rest.splice(i, 1));
     }
   }
-  return r.hopper.length + (aboard?.size ?? 0) + on.length;
+  return { ids: kept, on: touching.length };
 }
 
 /** G407 as `overGrace` reads it: four, the mouths that are not lifted or folded, and this field's solids */
@@ -1168,8 +1177,8 @@ export function updateBiobuzzPenalties(
    * after that, for the rest of the match, is a MAJOR and a YELLOW CARD, at once: so the third is a RED (§10.6.1), and
    * from there on it is MAJORs.
    *
-   * A "time" lasts until the extra ones have been off the robot for `BB_CONTROL_REARM_S` (`bbStillOn`), however long
-   * that is and however often it stops: HOLDING ON COSTS NOTHING MORE. Table 10-4 gives no interval either. What the
+   * A "time" lasts until the robot has let the extra ones go (`bbStillWith`) for `BB_CONTROL_REARM_S`, however long that
+   * is and however often it stops: HOLDING ON COSTS NOTHING MORE. Table 10-4 gives no interval either. What the
    * manual does punish is (A), six or more taken to a scoring location, so LAUNCHING one while still holding six
    * (`BB_G407_SHOT_N`) makes a time that had only drawn the WARNING a MAJOR and a YELLOW CARD, once. A house rule still,
    * stricter than Table 10-4 in one thing: that gives one MAJOR and one card per MATCH.
@@ -1187,7 +1196,7 @@ export function updateBiobuzzPenalties(
       }
       if (!hold) {
         const warned = pen.overFoul?.[r.id] !== undefined;
-        hold = (bb.g407hold ??= {})[r.id] = warned ? { major: true } : {};
+        hold = (bb.g407hold ??= {})[r.id] = { ids: [], ...(warned ? { major: true as const } : {}) };
         if (!warned) (pen.overFoul ??= {})[r.id] = world.time; // (its time to let go is spent)
         pen.controlInstances[r.id] = (pen.controlInstances[r.id] ?? 0) + 1;
         if (warned) bbG407Strategic(world, r, v13, `G407 REPEATED CONTROL of ${BB_CONTROL_LIMIT + 1}+ elements`);
@@ -1198,10 +1207,13 @@ export function updateBiobuzzPenalties(
         bbG407Strategic(world, r, v13, `G407 STRATEGIC CONTROL of ${BB_CONTROL_LIMIT + 1}+ elements`);
       }
       delete hold.shot;
-      const on = bbStillOn(world, r, aboard?.get(r.id));
-      if (controlled >= BB_G407_SHOT_N) hold.six = true;
-      else if (on < BB_G407_SHOT_N) delete hold.six;
-      if (over || on > BB_CONTROL_LIMIT) pen.episodes[`g407-${r.id}`] = world.time;
+      // herded, or crept along in the intake (which the herd test never sees)
+      const crept = Object.entries(pen.over?.[r.id]?.c ?? {}).flatMap(([id, c]) => (c >= 1 ? [Number(id)] : []));
+      const still = bbStillWith(world, r, [...new Set([...hold.ids, ...(over ? [...(loose.get(r.id) ?? []), ...crept] : [])])]);
+      hold.ids = still.ids;
+      if (Math.max(controlled, r.hopper.length + still.on) >= BB_G407_SHOT_N) hold.six = world.time;
+      else if (hold.six !== undefined && world.time - hold.six > POSSESSION_BRIDGE_S) delete hold.six;
+      if (over || r.hopper.length + still.ids.length > BB_CONTROL_LIMIT) pen.episodes[`g407-${r.id}`] = world.time;
       continue;
     }
 
