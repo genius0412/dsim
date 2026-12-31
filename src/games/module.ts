@@ -551,6 +551,8 @@ export interface SceneFrame {
    * `localRobotId`.
    */
   localStartCat?: StartCat;
+  /** a live match before its results: a scoreboard drawn in the scene shows `earnedScore`. A replay leaves it out */
+  holdCards?: boolean;
   width: number;
   height: number;
   dpr: number;

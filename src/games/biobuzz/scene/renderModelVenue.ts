@@ -4,6 +4,7 @@ import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import type { ModelVenue } from '../graphics/environments';
 import type { World } from '../../../types';
+import { earnedScore } from '../../../liveScore';
 import { noteVenueFailure, venueAssetUrl, venueBlocked } from '../graphics/venueFiles';
 
 /**
@@ -108,7 +109,7 @@ export const LIVE_SCREEN_MS = 250;
  * alliance's score in its colour, the clock and the phase. Plain shapes, numbers and the division's
  * name; no logo, no season artwork. Null when the file has neither, or there is no DOM (the RENDER lane).
  */
-export function liveScreen(root: THREE.Object3D): { textures: THREE.CanvasTexture[]; tick: (world: World, now: number) => void } | null {
+export function liveScreen(root: THREE.Object3D): { textures: THREE.CanvasTexture[]; tick: (world: World, now: number, holdCards?: boolean) => void } | null {
   if (typeof document === 'undefined') return null;
   const byName = new Map<string, THREE.MeshStandardMaterial[]>();
   root.traverse((o) => {
@@ -139,10 +140,10 @@ export function liveScreen(root: THREE.Object3D): { textures: THREE.CanvasTextur
   if (!surfaces.length) return null;
   let last = -Infinity;
   let shown = '';
-  const tick = (world: World, now: number): void => {
+  const tick = (world: World, now: number, holdCards?: boolean): void => {
     if (now - last < LIVE_SCREEN_MS) return;
     last = now;
-    const sc = world.match.scores;
+    const sc = holdCards ? { red: earnedScore(world, 'red'), blue: earnedScore(world, 'blue') } : world.match.scores;
     const t = Math.max(0, Math.ceil(world.match.phaseTimeLeft ?? 0));
     const clock = `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
     const phase = String(world.match.phase ?? '').toUpperCase();

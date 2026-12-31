@@ -21,7 +21,7 @@ export function emptyScore(): ScoreBreakdown {
   };
 }
 
-function recomputeTotal(s: ScoreBreakdown): void {
+export function recomputeTotal(s: ScoreBreakdown): void {
   // A RED CARD voids the MATCH — the breakdown still shows everything that was earned,
   // because that is what happened on the field, but the total it counts for is zero.
   if (s.voided) {
@@ -88,7 +88,7 @@ export function awardCard(world: World, robot: RobotState, rule: string): CardCo
   } else {
     tally.yellow += 1;
   }
-  // `cardSubject` is the one formula, so the HUD's card signal can find this line again
+  // `cardSubject` is the one formula, so the results can find this line again
   const who = cardSubject(robot.spec, robot.id, C.simPatchAtLeast(world, 30));
   world.events.push(cardEventText(colour, robot.alliance, who, rule));
   return colour;

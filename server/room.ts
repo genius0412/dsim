@@ -9,6 +9,7 @@ import type { ZenithAutoSetup } from '../src/auto/types';
 import { AutoLoadError, autoAdapterFor, autoStartPose, createAutoSeat, loadZenithAuto, parseAutoText, verdictFromFindings, type AutoSeat, type LoadedAuto } from '../src/auto/zenithAutos';
 import * as C from '../src/config';
 import { newSettleClock, settleStep, type SettleClock } from '../src/sim/settle';
+import { earnedScore } from '../src/liveScore';
 import { coerceAutoPath, coercePreload, coerceSpec, coerceStartPose, DEFAULT_SPEC, DEFAULT_ASSISTS, type RobotSetup } from '../src/sim/spawn';
 import { simModuleFor } from '../src/games/sim';
 import { serverPhysics, type RankFactsAt } from '../src/games/types';
@@ -1868,7 +1869,8 @@ export class Room {
       timeLeft: Math.max(0, Math.round(w.match.phaseTimeLeft)),
       ranked: this.ranked,
       players,
-      score: { red: w.match.scores.red.total, blue: w.match.scores.blue.total },
+      // the match is still on: a red card's zero would tell a list of live matches what no driver knows yet
+      score: { red: earnedScore(w, 'red').total, blue: earnedScore(w, 'blue').total },
       spectators: this.visibleSpectators(),
       kind: record ? 'record' : 'versus',
       region: SERVER_REGION || undefined,

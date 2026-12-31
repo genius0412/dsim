@@ -16,6 +16,7 @@
  */
 import * as THREE from 'three';
 import type { Alliance, World } from '../../../types';
+import { earnedScore } from '../../../liveScore';
 import { bbRoleLabel } from '../config';
 import { driverEyePoint, type DriverRole } from '../graphics/driverEye';
 import type { SceneXR } from '../../module';
@@ -131,7 +132,7 @@ export class BbXR implements SceneXR {
   }
 
   /** Re-place the rig when the local robot's alliance or TOP/BOTTOM role changes; refresh the board. */
-  update(world: World, localRobotId: number | undefined, startCat: string | undefined): void {
+  update(world: World, localRobotId: number | undefined, startCat: string | undefined, holdCards?: boolean): void {
     const robot = world.robots.find((r) => r.id === localRobotId) ?? world.robots[0];
     const alliance: Alliance = robot?.alliance ?? 'blue';
     const label = bbRoleLabel(startCat as Parameters<typeof bbRoleLabel>[0], alliance);
@@ -141,7 +142,7 @@ export class BbXR implements SceneXR {
       this.placeRig(alliance, role);
       this.placedFor = key;
     }
-    this.board.update(world, alliance);
+    this.board.update(world, alliance, holdCards);
   }
 
   private placeRig(alliance: Alliance, role: DriverRole): void {
@@ -192,12 +193,12 @@ class Scoreboard {
     this.mesh.lookAt(driverX, 0, 60);
   }
 
-  update(world: World, mine: Alliance): void {
+  update(world: World, mine: Alliance, holdCards?: boolean): void {
     const now = performance.now();
     if (now - this.lastDraw < 200) return;
     this.lastDraw = now;
     // the MATCH score, as the flat HUD shows it: fouls in, and 0 for an alliance a RED CARD voided
-    // (`bbApplyScore`). `bbScoreWorld` is the points on the field, which is neither.
+    // once the results are out. `bbScoreWorld` is the points on the field, which is neither.
     const m = world.match;
     const c = this.ctx;
     c.fillStyle = '#0b0d12';
@@ -210,8 +211,9 @@ class Scoreboard {
     c.textBaseline = 'middle';
     c.fillStyle = '#fff';
     c.font = 'bold 150px -apple-system, system-ui, sans-serif';
-    c.fillText(String(m.scores.red.total), 170, 140);
-    c.fillText(String(m.scores.blue.total), 854, 140);
+    const total = (a: Alliance): string => String((holdCards ? earnedScore(world, a) : m.scores[a]).total);
+    c.fillText(total('red'), 170, 140);
+    c.fillText(total('blue'), 854, 140);
     const phase = m.phase === 'freeplay' ? 'FREE DRIVE' : m.phase.toUpperCase();
     c.font = 'bold 44px -apple-system, system-ui, sans-serif';
     c.fillText(phase, 512, 60);

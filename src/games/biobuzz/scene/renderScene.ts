@@ -1507,7 +1507,7 @@ class BiobuzzScene implements GameScene {
     if (this.reticle) RETICLE!.updateBiobuzzReticle(this.reticle, world, frame.localRobotId, this.reticleOn);
     // a modeled venue's LED wall over our field shows this match (`renderModelVenue.ts`,
     // `liveScreenTick`); it redraws a few times a second, not every frame
-    (this.venue?.userData.tick as ((w: World, now: number) => void) | undefined)?.(world, t0);
+    (this.venue?.userData.tick as ((w: World, now: number, holdCards?: boolean) => void) | undefined)?.(world, t0, frame.holdCards);
     // a robot appeared, left or was rebuilt: its materials are new and have never been tuned (or
     // swapped onto their physical twins — idempotent, so the whole group is simply walked again)
     const robotsRebuilt = this.robotsChanged();
@@ -1516,7 +1516,7 @@ class BiobuzzScene implements GameScene {
       this.tuneMaterials();
     }
     if (xr) {
-      xr.update(world, frame.localRobotId, frame.localStartCat);
+      xr.update(world, frame.localRobotId, frame.localStartCat, frame.holdCards);
       // no MSAA target or blit, no minimap, no governor — and NO setRenderTarget(null): three
       // binds the headset's framebuffer at the start of each XR frame, and null would send the
       // frame to the hidden page canvas (a black headset — measured on Vision Pro 2026-10-11:

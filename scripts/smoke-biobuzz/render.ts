@@ -852,9 +852,10 @@ export function renderChecks(check: Check): void {
     const css = readFileSync(join(root, 'src', 'ui', 'styles.css'), 'utf8');
     // the MATCH score, as the flat HUD shows it: `bbScoreWorld` leaves out the fouls and a RED's void
     check(
-      'VR: the scoreboard draws the MATCH score (fouls in, a voided alliance 0), not the points on the field',
-      /m\.scores\.red\.total/.test(xr) && /m\.scores\.blue\.total/.test(xr) && !/import[^;]*\bbbScoreWorld\b/.test(xr),
+      'VR: the scoreboard draws the MATCH score (fouls in, a RED CARD’s 0 only once the results are out), not the points on the field',
+      /\(holdCards \? earnedScore\(world, a\) : m\.scores\[a\]\)\.total/.test(xr) && /xr\.update\([^)]*frame\.holdCards\)/.test(sc) && !/import[^;]*\bbbScoreWorld\b/.test(xr),
     );
+    check('3D: a modeled venue’s LED wall holds a red card back the same way', /userData\.tick as [^;]*\?\.\(world, t0, frame\.holdCards\)/.test(sc));
     // three draws each eye with layer 1 (left) or 2 (right) and takes the other one off
     check('VR: the venue overhead layer is not one of three’s eye layers (1 left, 2 right)', VENUE_OVERHEAD_LAYER > 2, String(VENUE_OVERHEAD_LAYER));
     check('VR: ...and the headset camera is given it, like the other side-on cameras', /applyVenueLayers\(\[[^\]]*this\.xrRig \? \[this\.xrRig\.camera\]/.test(sc));
