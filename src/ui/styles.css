@@ -1703,26 +1703,25 @@ button {
 .foul-banner.again {
   animation-name: foul-in, log-out-again;
 }
-/* Narrower than 1200 px the centred banner ran into the log's lines, so it stands under them, in their
-   column. Before the `top: 96px` rule, which still pushes it clear of LET ONE GO and the queue chip. */
-@media (max-width: 1199px) and (orientation: landscape), (max-width: 1199px) and (pointer: fine) {
-  :where(.game-root:not(.ph-match)) .foul-banner {
-    position: relative;
-    top: 0;
-    left: auto;
-    transform: none;
-    order: 1;
-    max-width: 100%;
-  }
-  /* the column is too narrow for name and grade side by side: the name takes a line of its own */
-  :where(.game-root:not(.ph-match)) .foul-who {
-    flex-wrap: wrap;
-  }
-}
 /* under LET ONE GO, which has 1.5 s to be acted on, and under the ranked queue's chip */
 .eventlog-over ~ .foul-banner,
 :where(body:has(.ds-queuechip)) .foul-banner {
   top: 96px;
+}
+/* Narrower than 1200 px the banner would run into the log's lines, so it stands under them, still centred. */
+@media (max-width: 1199px) and (orientation: landscape), (max-width: 1199px) and (pointer: fine) {
+  .game-root:not(.ph-match) .foul-banner {
+    position: relative;
+    order: 1;
+    /* from the log's own left edge (`.eventlog`, 14px) to the middle of the window */
+    left: calc(50vw - 14px);
+    top: 0;
+    width: max-content;
+  }
+  .game-root:not(.ph-match) .eventlog-over ~ .foul-banner,
+  :where(body:has(.ds-queuechip)) .game-root:not(.ph-match) .foul-banner {
+    top: 36px;
+  }
 }
 .foul-banner.red,
 .foul-award.red {
