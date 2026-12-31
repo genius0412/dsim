@@ -275,7 +275,7 @@ export function readBody(req: IncomingMessage, limit = 512 * 1024): Promise<stri
       req.off('error', onError);
       req.off('aborted', onAborted);
       if (err) reject(err);
-      else resolve(body);
+      else resolve(body.trim() === 'null' ? '{}' : body); // the one JSON value a caller cannot read a field of
     };
     const onData = (c: Buffer | string): void => {
       data += c;
@@ -1475,7 +1475,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse): Prom
       } catch {
         return json(400, { error: 'bad request' }), true;
       }
-      if (typeof txn !== 'string' || !txn.trim()) {
+      if (typeof txn !== 'string' || !txn.trim() || txn.includes('\0')) {
         return json(400, { error: 'transaction id required' }), true;
       }
       // `fresh`: the claim writes `claimed_by`, an FK — a stale memo must not fail a payment
@@ -2202,6 +2202,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse): Prom
 
     return json(404, { error: 'unknown endpoint' }), true;
   } catch (e) {
+    // a broken %-escape, or text and ids Postgres cannot read (a NUL, a UUID that is not one): the request is what is wrong
+    if (e instanceof URIError || ['22021', '22P02'].includes((e as { code?: string }).code ?? '')) return json(400, { error: 'bad request' }), true;
     console.error('[api] error:', e);
     return json(500, { error: 'internal error' }), true;
   }
