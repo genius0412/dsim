@@ -2527,10 +2527,10 @@ export class Room {
     const rid = this.robotOf.get(id);
     if (lobby && this.world && rid !== undefined) send(this.matchStartMsg(rid));
     if (this.world) this.sendSnapshotTo(c); // immediate full resync (re-primes)
-    if (this.returnTimer) send({ t: 'returnIn', ms: Math.max(0, this.returnAt - Date.now()) }); // it was told while they were away
     // the room went back to its lobby while this socket's predecessor still read as connected, so its `lobby` frame
     // went nowhere: this session is holding a finished match (`trusted` came through `join`, and is a lobby already)
     else if (!lobby && !trusted) send({ t: 'lobby', clientId: id, seatToken: c.seatToken });
+    if (this.returnTimer) send({ t: 'returnIn', ms: Math.max(0, this.returnAt - Date.now()) }); // it was told while they were away
     if (this.holdUntil) this.sayHold(); // a seat back inside the load hold must hold too
     /**
      * A SEAT RECLAIMED INSIDE THE STRATEGY WINDOW HAS TO BE TOLD WHAT IT CAME BACK TO.

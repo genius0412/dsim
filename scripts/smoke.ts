@@ -20710,6 +20710,13 @@ const recordDrive: CommandSource = (tick) => {
     room.add(mk('g', 'blue', sink.g));
     room.addSpectator(mk('w', 'blue', sink.w));
     room.onMessage('h', { t: 'start' });
+    {
+      const back: ServerMsg[] = [];
+      room.detach('g');
+      room.reattach('g', (m) => back.push(m), undefined, undefined, sink.g.find((m): m is Extract<ServerMsg, { t: 'welcome' }> => m.t === 'welcome')?.seatToken);
+      check('⚠️ rejoin: a driver who comes back to a running match gets the match, not the lobby', back.some((m) => m.t === 'snapshot') && !back.some((m) => m.t === 'lobby'), JSON.stringify(back.map((m) => m.t)));
+      sink.g = back;
+    }
     forceRoomToPost(room);
     check('rooms3: the match finished', room.worldForTest()?.match.phase === 'post');
     check('⚠️ rooms3: a finished room of new clients counts down to its lobby, and says so to everyone',
