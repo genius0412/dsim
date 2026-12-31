@@ -4486,7 +4486,9 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
   // inbound rate bucket for this socket — see MSG_RATE_LIMIT
   let msgWindow = 0;
   let msgCount = 0;
+  let flooding = false;
   ws.on('message', (data: unknown) => {
+    if (flooding) return; // closed below, and still sending
     // RATE LIMIT FIRST, before `String(data)` and the parse — the point is to not pay for
     // a flood, and both of those are the cost being defended against.
     const now = Date.now();
@@ -4498,7 +4500,9 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
     if (msgCount > MSG_RATE_LIMIT) {
       if (msgCount > MSG_RATE_KILL) {
         console.warn(`[rate] closing ${id}: ${msgCount} messages in one second`);
+        flooding = true;
         ws.close(1008, 'rate');
+        setTimeout(() => ws.terminate(), 1000).unref(); // a close waits for the other side to answer it
       }
       return;
     }
@@ -4547,6 +4551,7 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
         handleSeat(msg);
       } else if (msg.t === 'rejoin') {
         if (room || rejoining || joining) return;
+        if (typeof msg.room !== 'string') return send({ t: 'rejoined', ok: false });
         const r = rooms.get(msg.room.toLowerCase());
         // THE THIRD DOOR. A seat in a `'3d'` room can only have been taken by a client that
         // passed the gate on `join`, so this refuses almost nothing — but it refuses it with
@@ -4621,7 +4626,7 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
          * Still no reply, for the original reason: answering nothing keeps it from being a
          * probe for which rooms and which seats exist.
          */
-        rooms.get(msg.room.toLowerCase())?.abandonSlot(msg.clientId, msg.seatToken);
+        rooms.get(String(msg.room).toLowerCase())?.abandonSlot(msg.clientId, msg.seatToken);
       } else if (msg.t === 'reportScore') {
         /**
          * A MISSCORE claim from this room. No target to resolve — see the protocol note —
