@@ -1827,7 +1827,7 @@ phone: `docs/mobile-ui-guidelines.md`.
     opponent shows what its own fouls took off its net. Under it is a line per side and act (`foulTally`, `toastFeed.ts`,
     in the toasts' words) with the count and the points; a press opens the replay two seconds before the first call.
     Where the calls seen do not add up to the points (a driver who rejoined), the game's own rows stand. A red card adds a RED CARD line that
-    takes the points away, so the lines still reach the 0.
+    takes the points away, so the lines still reach the 0, on a record run too.
   - One row of numbers comes from the game's `resultsRows` per SECTION with its rows under it; a section of one row
     names it without repeating the figure. Nothing here knows a game.
   - **It does not scroll** at a laptop's height or more. In a short window or held upright only the lines do
@@ -1847,6 +1847,14 @@ phone: `docs/mobile-ui-guidelines.md`.
     at speed, slowing to a stop on its mark. The weight is in the light, the contrast, the timing and the sound,
     cued to one frame. No confetti, no light sweep, no shadow under a figure. `resultsaudit` records every frame and
     fails on a panel or a number that turns back.
+  - ⚠️ **A REFEREE'S CARD IS SHOWN BETWEEN THE COUNT AND THE VERDICT** (Baron, a contributor; ⚠️ awaiting the owner's
+    OK), on the panel of the alliance that got it, to everybody. The count runs to what was EARNED (`earned`), the card
+    comes up from behind the number with its robot and rule and the cue the game has for it (`soundCard`, on the
+    penalties level), a red one's total drops to 0 with the RED CARD line, then the winner is called. All the yellows
+    are one beat (1.2 s), all the reds another (1.8 s, at most 2.5 s together, 0.65 of it against bots): `cardBeats`.
+    Nothing says there is a card before its beat: the count's layout has no room for one, so only the verdict makes
+    it. At rest it is a small card by its line (`cardRows`), and one the client never saw given has no name. A run
+    has it too, after its number lands. A result with no card is timed as if none of this were here (`npm test`).
   - Lengths, score final to live actions: a match 5.5 to 6.2 s (a close one is held 0.6 s before its last line),
     practice against bots 2.7 s, a run alone 2.6 s, a best 3.2 s. The first number of a match and the total of a run
     land on the strike in `match_result.wav` (1.35 s).
@@ -1864,7 +1872,7 @@ phone: `docs/mobile-ui-guidelines.md`.
   (`scripts/results-fixture/`). AT REST: a dozen boards that are laid out differently, thirteen sizes: figure-to-edge
   gaps on every row, contrast on both colours, anything off the window, actions reachable by mouse and finger, the
   report popups. THE SHOW, in real time with every frame recorded: no bounce, no jitter, rest exactly on the layout,
-  skips by mouse, key and pad that do nothing else, once per match, nothing on a clock hidden, reduced motion. Run
+  a card only in its own beat and over no figure or name, skips by mouse, key and pad that do nothing else, once per match, nothing on a clock hidden, reduced motion. Run
   it after any change to `Results.tsx`, `results.css` or the reveal; `--cases=`, `--sizes=` narrow it and
   `--shots=DIR` writes a PNG of every board. Not in `npm test`, for `contrast`'s reason. As root it needs
   `ELECTRON_DISABLE_SANDBOX=1` and a display (`xvfb-run`).

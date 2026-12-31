@@ -23,7 +23,7 @@ import { Marquee } from './Marquee';
 import { useDialog } from './useDialog';
 import { ReportDialog } from './ReportDialog';
 import { ScoreReportDialog } from './ScoreReportDialog';
-import { cardsLine, runningTotals, sheetGroups, sheetHeight, type Section, type SheetGroup } from './revealPlan';
+import { cardBeats, cardRows, runningTotals, sheetGroups, sheetHeight, type Section, type SheetGroup } from './revealPlan';
 import { playReveal, type RevealHandle } from './revealPlay';
 import type { Alliance, ScoreBreakdown } from '../types';
 
@@ -358,6 +358,10 @@ const Total = ({ value }: { value: string }): JSX.Element => (
     <strong data-f>{value}</strong>
   </div>
 );
+/** the section a red card adds */
+const FORFEIT = 'RED CARD';
+/** the characters in the longest figure of these sections */
+const wideOf = (groups: readonly SheetGroup[]): number => Math.max(2, ...groups.flatMap((g) => g.values.map((v) => minus(v).length)));
 const digits = (v: string): number => (v.length < 2 ? 3 : v.length);
 
 /** WHERE THE POINTS CAME FROM, between the panels: a line per section with its sum, and under it every row of it */
@@ -401,7 +405,8 @@ function Sheet({ groups, columns, onCall }: { groups: readonly SheetGroup[]; col
         <span role="columnheader">{two ? 'Blue' : ALLIANCE_NAME[columns[0]]}</span>
       </div>
       {groups.map((g) => (
-        <div role="rowgroup" className="rv-group" key={g.label}>
+        // the points taken away are a character longer than any other line: that room is its own line's
+        <div role="rowgroup" className="rv-group" key={g.label} style={g.label === FORFEIT ? ({ '--dg': wideOf([g]) } as CSSProperties) : undefined}>
           {line(g.label, g.values, 'sum')}
           {g.note && <div className="rv-line note">{name(g.note)}</div>}
           {g.lines.map((l) => line(l.label, l.values, 'part'))}
@@ -586,16 +591,20 @@ export function Results({
     // two seconds before the call, so it is seen happening
     return call && run && onWatchReplay ? () => onWatchReplay(run.replay, Math.max(0, call.tick - 2 / SIM_DT)) : undefined;
   };
-  const carded = columns.map((a) => !isRecord && !!(a === 'red' ? red : blue).voided);
+  const carded = columns.map((a) => !!(a === 'red' ? red : blue).voided);
+  /** what the reveal counts to: a red card takes it away afterwards, in front of everybody */
+  let earned = finals;
   if (carded.some(Boolean)) {
     // A VOIDED total is 0 with a full breakdown beside it, which reads as a bug unless the line that
     // takes it away is there
     const had = columns.map((_, i) => sections.reduce((n, [, rows]) => n + rows.reduce((m, [, v]) => m + v[i], 0), 0));
-    sections.push(['RED CARD', [['Forfeits the match', carded.map((x, i) => (x ? 0 - had[i] : 0))]]]);
+    earned = finals.map((v, i) => (carded[i] ? Math.max(0, had[i]) : v));
+    sections.push([FORFEIT, [[isRecord ? 'Forfeits the run' : 'Forfeits the match', carded.map((x, i) => (x ? 0 - earned[i] : 0))]]]);
   }
-  const cards = columns.map((a, i) => cardsLine(carded[i], hud.cardCounts?.[a].yellow));
+  const cards = columns.map((a, i) => cardRows(hud.cards.filter((x) => x.alliance === a), carded[i], hud.cardCounts?.[a].yellow));
+  const colours = cards.flat().map((x) => x.colour);
   const groups = sheetGroups(sections);
-  const totals = runningTotals(groups, finals);
+  const totals = runningTotals(groups.filter((g) => g.label !== FORFEIT), earned);
 
   // ---- what it is called
   const season = seasonFor(hud.game).name;
@@ -614,17 +623,18 @@ export function Results({
   /** the words a run earned, over FINAL SCORE. A plain placing is not one: it is on the line under the names */
   const best = banner.tone === 'quiet' ? '' : banner.text;
   const gold = banner.tone === 'gold';
-  const plain = !final ? 'NO FINAL SCORE' : finals[0] ? 'FINAL SCORE' : 'MATCH OVER';
+  const plain = !final ? 'NO FINAL SCORE' : earned[0] ? 'FINAL SCORE' : 'MATCH OVER';
 
   // ---- the reveal
   const adRoom = useResultsAd() && !isRecord;
+  const { yellowMs, redMs } = cardBeats(colours, canRematch);
   /** decided on the first frame and never again: results that have been seen are not taken away */
   const [play] = useState(
     () =>
       final &&
       !!run &&
       !revealed.has(run) &&
-      !(returnAt !== null && returnAt - Date.now() < REVEAL_ROOM_MS) &&
+      !(returnAt !== null && returnAt - Date.now() < REVEAL_ROOM_MS + yellowMs + redMs) &&
       !window.matchMedia('(prefers-reduced-motion: reduce)').matches,
   );
   const [live, setLive] = useState(!play);
@@ -656,6 +666,7 @@ export function Results({
       lead: single ? own : winner === 'tie' ? 'red' : winner,
       won: winner === 'tie' ? null : viewer === null || viewer === winner,
       brisk: canRematch,
+      cards: colours,
       run: () => now.current,
       bus: revealBus?.() ?? null,
       onVerdict: () => setOpen(true),
@@ -768,7 +779,24 @@ export function Results({
         <div className="rv-word">{words}</div>
         <Total value={shown[i]} />
       </div>
-      {cards[i] && <p className="rv-card">{cards[i]}</p>}
+      {cards[i].length > 0 && (
+        <ul className="rv-cards" style={{ '--cards': cards[i].length } as CSSProperties}>
+          {cards[i].map((x) => (
+            <li key={`${x.colour} ${x.who}`} className={`rv-card ${x.colour}`}>
+              <i className="rv-face" data-f aria-hidden="true" />
+              <span className="rv-card-text" data-f>
+                <b>{x.what}</b>
+                {(x.who || x.rule) && (
+                  <span className="rv-card-by">
+                    {x.who && <span>{x.who}</span>}
+                    {x.rule && <span>{x.rule}</span>}
+                  </span>
+                )}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
       <Seats roster={rosters[a]} ranked={ranked} show={open} still={!play} note={eloNote} />
       {isRecord && <RecordStanding info={recordResult} signedIn={signedIn} onSignIn={onSignIn} />}
       {beaten && (
@@ -807,11 +835,12 @@ export function Results({
               : winner === 'tie'
                 ? `Tie, ${redFinal} to ${blueFinal}`
                 : `${ALLIANCE_NAME[winner]} wins ${Math.max(redFinal, blueFinal)} to ${Math.min(redFinal, blueFinal)}`}
+        {said && columns.map((a, i) => cards[i].map((x) => `. ${ALLIANCE_NAME[a]}: ${[x.what, x.who, x.rule].filter(Boolean).join(', ')}`))}
       </p>
       <div className="rv-scrim" />
 
       <div className="rv-col">
-        <div className="rv-mid" style={{ '--rows': sheetHeight(groups), '--dg': Math.max(2, ...groups.flatMap((g) => g.values.map((v) => minus(v).length))) } as CSSProperties}>
+        <div className="rv-mid" style={{ '--rows': sheetHeight(groups), '--dg': wideOf(groups.filter((g) => g.label !== FORFEIT)) } as CSSProperties}>
           <p className="rv-mode">
             <span>{modeLabel}</span>
             <span>{season}</span>

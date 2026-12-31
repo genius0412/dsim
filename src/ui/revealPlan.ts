@@ -1,3 +1,5 @@
+import type { HudCard } from '../game';
+import { ruleCode } from '../penaltyFeed';
 import type { Alliance } from '../types';
 
 /**
@@ -56,15 +58,28 @@ export const PUSH_MS = 820;
 export const BAR_MS = 420;
 /** a run waits at most this long past its number for the server's ranking */
 export const BEST_WAIT_MS = 700;
+/** the referee's cards, between the count and the verdict: all the yellows are one beat, all the reds another */
+export const YELLOW_MS = 1200;
+/** ...a yellow's, with a red still to come */
+export const YELLOW_FIRST_MS = 700;
+export const RED_MS = 1800;
+/** a red is up this long before the total it takes away drops */
+export const DROP_AFTER_MS = 750;
+export const DROP_MS = 450;
 /** a skip: from wherever everything was to where it rests */
 export const SKIP_MS = 200;
+
+type CardColour = HudCard['colour'];
 
 interface RevealShape {
   /** how many sections come up */
   groups: number;
+  /** what the count lands on */
   finals: readonly number[];
   /** null on a run with no opponent */
   winner: Alliance | 'tie' | null;
+  /** the colours of the cards shown in this match */
+  cards?: readonly CardColour[];
   /** practice against bots: the same moments, closer together, because it is played over and over */
   brisk: boolean;
 }
@@ -76,6 +91,10 @@ export interface RevealTimes {
   countMs: number;
   /** the held breath before the last section of a close match, or null */
   suspense: { at: number; ms: number } | null;
+  /** when the cards of each colour come up, and when a red's total starts to drop */
+  yellow: number | null;
+  red: number | null;
+  drop: number | null;
   /** the verdict (versus), or where a run asks whether it was a best */
   verdict: number;
   /** from the verdict to the actions; a best is held longer */
@@ -86,12 +105,24 @@ export interface RevealTimes {
 /** a score is CLOSE when the last section could still have turned it, or nearly */
 const isClose = ([a, b]: readonly number[]): boolean => Math.abs(a - b) <= Math.max(5, 0.1 * Math.max(a, b));
 
-export function revealTimes({ groups: n, finals, winner, brisk }: RevealShape): RevealTimes {
+/** how much longer the cards make it */
+export function cardBeats(cards: readonly CardColour[], brisk: boolean): { yellowMs: number; redMs: number } {
+  const pace = brisk ? 0.65 : 1;
+  const red = cards.includes('red');
+  return { yellowMs: cards.includes('yellow') ? pace * (red ? YELLOW_FIRST_MS : YELLOW_MS) : 0, redMs: red ? pace * RED_MS : 0 };
+}
+
+export function revealTimes({ groups: n, finals, winner, cards = [], brisk }: RevealShape): RevealTimes {
+  const { yellowMs, redMs } = cardBeats(cards, brisk);
+  const beats = (from: number): Pick<RevealTimes, 'yellow' | 'red' | 'drop' | 'verdict'> => {
+    const red = redMs ? from + yellowMs : null;
+    return { yellow: yellowMs ? from : null, red, drop: red && red + DROP_AFTER_MS * (redMs / RED_MS), verdict: from + yellowMs + redMs };
+  };
   if (winner === null) {
     // one count, landing on the strike; the sections come up inside it
     const from = 480;
     const steps = Array.from({ length: n }, (_, i) => from + (i * (STRIKE_MS - 100 - from)) / Math.max(1, n - 1));
-    return { steps, countMs: 0, suspense: null, verdict: STRIKE_MS + 420, holdMs: 850, bestHoldMs: 1400 };
+    return { steps, countMs: 0, suspense: null, ...beats(STRIKE_MS + 420), holdMs: 850, bestHoldMs: 1400 };
   }
   const first = brisk ? 850 : STRIKE_MS;
   const every = brisk ? 210 : Math.min(520, Math.max(330, 2100 / Math.max(1, n)));
@@ -103,13 +134,29 @@ export function revealTimes({ groups: n, finals, winner, brisk }: RevealShape): 
     steps,
     countMs,
     suspense: breath > 400 && n > 1 ? { at: last - breath, ms: breath } : null,
-    verdict: last + (n ? countMs : 0) + (brisk ? 80 : 220),
+    ...beats(last + (n ? countMs : 0) + (brisk ? 80 : 220)),
     holdMs: brisk ? 1100 : 1700,
     bestHoldMs: 0,
   };
 }
 
-/** the cards line on a panel: `Red card · 2 yellow cards`, or ''. A yellow costs no points, so it is in no row of the table */
-export function cardsLine(red: boolean, yellow = 0): string {
-  return [red && 'Red card', yellow > 0 && (yellow > 1 ? `${yellow} yellow cards` : 'Yellow card')].filter(Boolean).join(' · ');
+export interface CardRow {
+  colour: CardColour;
+  /** `Red card` */
+  what: string;
+  /** which robot, `YOU` for the viewer's own; '' when nobody here saw the card given */
+  who: string;
+  /** `G408`, or '' */
+  rule: string;
+}
+
+/** the cards on a panel, a line per carded robot, the reds first. A card the match counted and `cards` does not name is there without one. */
+export function cardRows(cards: readonly HudCard[], voided: boolean, yellow = 0): CardRow[] {
+  const of = (colour: CardColour): CardRow[] =>
+    cards.filter((c) => c.colour === colour).map((c) => ({ colour, what: colour === 'red' ? 'Red card' : 'Yellow card', who: c.mine ? 'YOU' : c.who, rule: c.rule ? ruleCode(c.rule) : '' }));
+  const [reds, yellows] = [of('red'), of('yellow')];
+  const more = yellow - yellows.length;
+  if (voided && !reds.length) reds.push({ colour: 'red', what: 'Red card', who: '', rule: '' });
+  if (more > 0) yellows.push({ colour: 'yellow', what: more > 1 ? `${more} yellow cards` : 'Yellow card', who: '', rule: '' });
+  return [...reds, ...yellows];
 }

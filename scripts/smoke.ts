@@ -28848,11 +28848,12 @@ const dumperSetup = (): RobotSetup => {
 
 /* ---- the results name the cards, yellow as well as red ---- */
 {
-  const { cardsLine } = await import('../src/ui/revealPlan');
+  const { cardRows } = await import('../src/ui/revealPlan');
   const w = createWorld('match', 0x9007, [0, 1].map((id) => (
     { id, alliance: 'red' as const, spec: coerceSpec({ ...DEFAULT_SPEC }, DEFAULT_SPEC, 'decode'), assists: { ...DEFAULT_ASSISTS }, startIndex: id }
   )));
-  const line = (a: 'red' | 'blue'): string => cardsLine(!!w.match.scores[a].voided, w.match.cards?.[a].yellow);
+  // as a client that joined late has it: the match's own count, and no robot named
+  const line = (a: 'red' | 'blue'): string => cardRows([], !!w.match.scores[a].voided, w.match.cards?.[a].yellow).map((c) => c.what).join(' · ');
   const none = line('red');
   awardCard(w, w.robots[0], 'G408 excessive control');
   const yellow = `${line('red')}/${line('blue')}`;
@@ -28860,7 +28861,40 @@ const dumperSetup = (): RobotSetup => {
   const two = line('red');
   awardCard(w, w.robots[1], 'G408 excessive control');
   check('results: a yellow card is on its alliance’s panel, beside a red one', none === '' && yellow === 'Yellow card/' && two === '2 yellow cards' && line('red') === 'Red card · Yellow card', `${yellow} | ${two} | ${line('red')}`);
-  check('results: the panel draws that line from the match’s own count', readFileSync('src/ui/Results.tsx', 'utf8').includes('cardsLine(carded[i], hud.cardCounts?.[a].yellow)') && readFileSync('src/game.ts', 'utf8').includes('cardCounts: w.match.cards'));
+  const named = (cards: Parameters<typeof cardRows>[0], voided: boolean, n: number): string => cardRows(cards, voided, n).map((c) => `${c.colour}: ${[c.what, c.who, c.rule].filter(Boolean).join(' · ')}`).join(' | ');
+  const y = { alliance: 'red', colour: 'yellow', who: '#4239', rule: 'G407 plowing', mine: false } as const;
+  const r = { alliance: 'red', colour: 'red', who: '#7', rule: null, mine: true } as const;
+  check('results: a card names its robot and its rule, the red first, and the viewer’s own is YOU', named([y, r], true, 1) === 'red: Red card · YOU | yellow: Yellow card · #4239 · G407', named([y, r], true, 1));
+  check('results: ...and one nobody here saw given is still there, without a name', named([y], true, 2) === 'red: Red card | yellow: Yellow card · #4239 · G407 | yellow: Yellow card', named([y], true, 2));
+  check('results: the panel draws that line from the match’s own count', readFileSync('src/ui/Results.tsx', 'utf8').includes('carded[i], hud.cardCounts?.[a].yellow)') && readFileSync('src/game.ts', 'utf8').includes('cardCounts: w.match.cards'));
+}
+
+/* ---- the score reveal's clock: a card is shown between the count and the verdict ---- */
+{
+  const { cardBeats, revealTimes, runningTotals, sheetGroups } = await import('../src/ui/revealPlan');
+  const at = (cards: ('yellow' | 'red')[], brisk = false, winner: 'red' | null = 'red') => revealTimes({ groups: 5, finals: [100, 40], winner, brisk, cards });
+  const now = (o: Partial<Parameters<typeof revealTimes>[0]>) => revealTimes({ groups: 5, finals: [100, 40], winner: 'red', brisk: false, ...o });
+  // the clock as it was before there were cards on it
+  const clock = [now({}), now({ finals: [100, 98] }), now({ brisk: true }), now({ winner: null })].map((t) => [...t.steps, t.countMs, t.suspense?.at ?? 0, t.verdict, t.holdMs].map(Math.round).join());
+  check('reveal: no match without a card is timed any differently',
+    clock.join(' | ') === '1350,1770,2190,2610,3210,399,0,3829,1700 | 1350,1770,2190,2610,3790,399,3030,4409,1700 | 850,1060,1270,1480,1750,200,0,2030,1100 | 480,673,865,1058,1250,0,0,1770,850', clock.join(' | '));
+  const plain = now({});
+  check('reveal: ...nor given a card’s beat', plain.yellow === null && plain.red === null && plain.drop === null);
+  for (const [brisk, winner] of [[false, 'red'], [true, 'red'], [false, null]] as const) {
+    const name = `${brisk ? 'practice' : 'match'}${winner ? '' : ', a run'}`;
+    const [none, y, r, both] = [at([], brisk, winner), at(['yellow', 'yellow'], brisk, winner), at(['red'], brisk, winner), at(['yellow', 'red', 'yellow'], brisk, winner)];
+    const counted = winner ? none.steps[4] + none.countMs : 1350;
+    check(`reveal (${name}): count, card, verdict`, y.steps.join() === none.steps.join() && y.yellow! > counted && y.verdict > y.yellow! && y.red === null && y.drop === null);
+    check(`reveal (${name}): count, red card, drop, verdict`, r.red! > counted && r.drop! > r.red! && r.verdict > r.drop! + 450 && r.yellow === null);
+    check(`reveal (${name}): the yellows are one beat, then the red has its own`, both.yellow! < both.red! && both.red! < both.drop! && both.drop! + 450 < both.verdict);
+    check(`reveal (${name}): the cards add at most 2.5 s, less in practice`, both.verdict - none.verdict <= (brisk ? 1700 : 2501) && r.verdict - none.verdict <= 1800 && y.verdict - none.verdict <= 1200);
+    const added = cardBeats(['yellow', 'red'], brisk);
+    check(`reveal (${name}): the added time is what the way back to the room allows for`, Math.abs(added.yellowMs + added.redMs - (both.verdict - none.verdict)) < 1e-6);
+  }
+  const groups = sheetGroups([['AUTO', [['Leave', [6, 3]], ['Park', [5, 0]]]], ['PENALTIES', [['Fouls', [0, 20]]]]]);
+  check('reveal: an alliance with a red card counts to what it earned', JSON.stringify(runningTotals(groups, [11, 23])) === '[[11,3],[11,23]]');
+  const src = readFileSync('src/ui/Results.tsx', 'utf8');
+  check('reveal: ...and rests at the saved score', src.includes('runningTotals(groups.filter((g) => g.label !== FORFEIT), earned)') && src.includes('const shown = finals.map('));
 }
 
 /* ---- LET ONE GO: the line a driver gets before an over-possession is called ---- */

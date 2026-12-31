@@ -978,7 +978,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-linkbtn` | src/ui/results.css:334 | 6 |
+| `.ds-linkbtn` | src/ui/results.css:424 | 6 |
 
 ## `ds-loading` — 1
 
