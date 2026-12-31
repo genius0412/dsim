@@ -189,7 +189,7 @@ export function releasePollen(
   if (!held) return;
   // launched while still holding six (G407, `penalties.ts`)
   const over = world.biobuzz?.g407hold?.[r.id];
-  if (over?.six) over.shot = true;
+  if (over?.six !== undefined) over.shot = true;
   const o = origin ?? { x: r.pos.x, y: r.pos.y };
   // `by` is what makes the opponent's CELL refuse this element (`play.ts`, owner ruling
   // 2026-09-12). It is stamped HERE, at the one place a POLLEN becomes a flight, so no launcher

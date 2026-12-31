@@ -280,9 +280,10 @@ export interface BiobuzzState {
   sortRev?: Record<number, number>;
   /** G408 instances this match (CONTROL of the opponent's NECTAR), per robot id (`penalties.ts`). */
   g408?: Record<number, number>;
-  /** A TIME OVER G407'S LIMIT IN PROGRESS, per robot id, from its call until it ends (`penalties.ts`, `SIM_PATCH` 30): whether
-   * it has `six` or more, whether it `shot` one while it did, and whether this time has drawn its MAJOR. Absent until one. */
-  g407hold?: Record<number, { six?: true; shot?: true; major?: true }>;
+  /** A TIME OVER G407'S LIMIT IN PROGRESS, per robot id, from its call until it ends (`penalties.ts`, `SIM_PATCH` 30): the
+   * loose elements it has not let go of (`ids`), when it last had `six` on it, whether it `shot` one with six on it, and
+   * whether this time has drawn its MAJOR. Absent until one. */
+  g407hold?: Record<number, { ids: number[]; six?: number; shot?: true; major?: true }>;
   /** G407 MAJORs this match, per robot id: what the HUD's line counts (`penalties.ts`). Absent until one. */
   g407?: Record<number, number>;
   /**

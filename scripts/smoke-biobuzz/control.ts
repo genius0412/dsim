@@ -972,30 +972,55 @@ function overGraceChecks(check: Check): void {
       const [a, b] = [on(w), on(copy)];
       check('G407 once warned: a snapshot restored part way draws the same fouls', a.length === 1 && secs(a) === secs(b) && JSON.stringify(w.penalties) === JSON.stringify(copy.penalties), `${secs(a)} / ${secs(b)}`);
     }
-    {
-      // stopping is not letting go: they are still in front of it
-      const { w } = scene('3d', { n: 4 });
-      for (let i = 0; i < 5; i++) {
-        drive(w, { 0: cmd({ driveY: 0.35 }) }, 1.8);
-        drive(w, { 0: cmd({}) }, 2.5);
-      }
-      check('G407 (3d): one push with five stops in it is one time over', drew(w) === 'W', said(w));
-    }
     for (const physics of ['2d', '3d'] as const) {
+      /** pushed at `v` in open floor until it is called: a slow one creeps under what the herd test sees */
+      const called = (v: number, n = 1): World => {
+        const { w } = scene(physics, { n });
+        until(w, cmd({ driveY: v }), 6, () => warns(w, 'G407') > 0);
+        return w;
+      };
+      {
+        const runs = [0.2, 0.3, 0.5].map((v) => {
+          const w = called(v);
+          for (let i = 0; i < 2; i++) {
+            drive(w, { 0: cmd({}) }, 1.5);
+            drive(w, { 0: cmd({ driveY: v }) }, 0.8);
+          }
+          return w;
+        });
+        check(`G407 (${physics}): one push with two stops in it is one time over, though they roll on ahead at each`, runs.every((w) => drew(w) === 'W'), runs.map(said).join(' / '));
+        const back = called(0.3);
+        drive(back, { 0: cmd({ driveY: -0.4 }) }, 1.5);
+        drive(back, { 0: cmd({ driveY: 0.3 }) }, 4);
+        check(`G407 (${physics}): ...but backing off them is letting go, and taking one again is the next`, drew(back) === 'WMY', said(back));
+      }
+      {
+        // one it never took, lying against its flank: that does not keep the time open
+        const w = called(0.3);
+        const r = w.robots[0];
+        w.balls.length = 0;
+        const beside = put(w, physics, 'yellow', r.pos.x, r.pos.y + footprintExtents(r.spec).half + BB_POLLEN_R + 0.5);
+        drive(w, { 0: cmd({}) }, 2.5);
+        put(w, physics, 'yellow', r.pos.x + footprintExtents(r.spec).front + BB_POLLEN_R + 1, r.pos.y);
+        drive(w, { 0: cmd({ driveY: 0.4 }) }, 2);
+        check(`G407 (${physics}): an unrelated one beside the robot does not hide the next time over`, drew(w) === 'WMY' && beside.state.kind === 'ground', said(w));
+      }
       {
         /** `extra` at the intake of a full robot, taken along until it is called, then all four launched */
-        const shoot = (extra: number, first?: (w: World) => void): World => {
+        const shoot = (extra: number, first?: (w: World) => void, stop = 0): World => {
           const { w } = scene(physics, { n: extra });
           const r = w.robots[0];
           r.aimAssist = false;
           for (let slot = 0; slot < 4; slot++) put(w, physics, 'yellow', r.pos.x, r.pos.y).state = { kind: 'held', robot: 0, slot, lx: 0, ly: 0, side: 0 };
           first?.(w);
-          drive(w, { 0: cmd({ driveY: 0.4 }) }, 4);
+          until(w, cmd({ driveY: 0.4 }), 4, () => lines(w, 'G407').length > 0);
+          drive(w, { 0: cmd({}) }, stop);
           drive(w, { 0: cmd({ fire: true }) }, 3);
           return w;
         };
-        const [five, six, again] = [shoot(1), shoot(2), shoot(2, fouled)];
+        const [five, six, braked, left, again] = [shoot(1), shoot(2), shoot(2, undefined, 0.3), shoot(2, undefined, 1.5), shoot(2, fouled)];
         check(`G407 shot (${physics}): launching with six on it is one MAJOR and a YELLOW CARD, with five nothing more`, drew(five) === 'W' && drew(six) === 'WMY' && six.robots[0].hopper.length === 0, [five, six].map(said).join(' / '));
+        check(`G407 shot (${physics}): ...braking to shoot is still six, and stopping until they have rolled off is not`, drew(braked) === 'WMY' && drew(left) === 'W', [braked, left].map(said).join(' / '));
         check(`G407 shot (${physics}): ...and nothing more in a time over that drew its MAJOR already`, drew(again) === 'MY', said(again));
       }
       {
