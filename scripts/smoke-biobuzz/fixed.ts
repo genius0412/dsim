@@ -66,13 +66,15 @@ const PINS: Record<'2d' | '3d', string> = {
   // physics, are unchanged and only the penalty state moved. Stamped 24 it is `PIN_2D_PATCH24`. The 3D run pushes none)
   // (and for `SIM_PATCH` 30, G407's time to let one go: again only the penalty state, the shove an
   // opponent gives a robot onto a fifth included. Stamped 29 it is `PIN_2D_PATCH29`)
-  '2d': 'fired=16 1599054066:1001901613 4276006157:1153095542 2797984976:2318833153',
+  '2d': 'fired=16 1599054066:1220779169 4276006157:2934338490 2797984976:2531285061',
   // (2026-12-28, `SIM_PATCH` 24, no gate: an intake is bolted on where the robot fits 18 in with it out. With every intake
   // folding again it is the pin it had, fired=14 3793651823:2177791772 426371831:2978112452. The 2D one did not move)
-  '3d': 'fired=13 555305585:2638441665 1990622356:794631357',
+  '3d': 'fired=13 555305585:3390753405 1990622356:1901604049',
 };
 /** the 2D pin before `SIM_PATCH` 30; a world stepped under patch 29 must reproduce it */
 const PIN_2D_PATCH29 = 'fired=16 1599054066:4166482339 4276006157:4269495416 2797984976:728341822';
+/** ...and the 3D one */
+const PIN_3D_PATCH29 = 'fired=13 555305585:2638441665 1990622356:794631357';
 /** the 2D pin before `SIM_PATCH` 25; a world stepped under patch 24 must reproduce it */
 const PIN_2D_PATCH24 = 'fired=16 1599054066:266303790 4276006157:3885073041 2797984976:353105936';
 /** `'3d'` re-recorded 2026-12-26 for `SIM_PATCH` 20, whose rule has no gate: the four start with their intakes
@@ -297,6 +299,8 @@ export function fixedChecks(check: Check): void {
   {
     const got = pinRun('3d', 600);
     check('fixed: …and in 3D (600 ticks)', got === PINS['3d'], got);
+    const old29 = pinRun('3d', 600, 29);
+    check('fixed: …and under SIM_PATCH 29 the 3D run lands on the pin it had before patch 30', old29 === PIN_3D_PATCH29, old29);
     const old19 = pinRun('3d', 600, 19);
     check('fixed: …and with every intake held down the 3D run lands on the pin it had before patch 20', old19 === PIN_PATCH19_3D, old19);
     const old17 = pinRun('3d', 600, 17);

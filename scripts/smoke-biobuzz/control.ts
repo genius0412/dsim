@@ -900,6 +900,18 @@ function overGraceChecks(check: Check): void {
     /** what each time over drew, in order: W, M, Y, R */
     const drew = (w: World): string => lines(w, 'G407').map((l) => l[0]).join('');
     {
+      // one dropped on a parked robot, already warned and full: its driver did nothing to get it, so the time still runs
+      const w = fouled(field('3d', [{ id: 0, alliance: 'blue' }]));
+      pose(w, 0, 0, 40, 0);
+      w.robots[0].hopper = n5.slice(1);
+      const b = put(w, '3d', 'yellow', 0, 40);
+      b.state = { kind: 'flight', target: 'blue' };
+      b.z = 30;
+      const t = until(w, cmd({}), 3, () => cue(w) === 5);
+      const took = until(w, cmd({}), 3, () => majors(w, 'G407') > 0);
+      check('G407 ladder (3d): one that lands ON a robot already warned still has POSSESSION_TAKE_S to come off', t < 2 && Math.abs(took - POSSESSION_TAKE_S) < 0.1, `on it after ${t.toFixed(2)}, called ${took.toFixed(2)} later`);
+    }
+    {
       const w = holding(5);
       const steps: string[] = [];
       for (let i = 0; i < 5; i++) {
