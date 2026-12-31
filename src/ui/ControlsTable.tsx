@@ -19,7 +19,8 @@ export function controlRows(bindings: ControlBindings, game: GameId, build: Touc
   const keys = (...of: KeyAction[]): string[] => of.flatMap((a) => map.keys[a].slice(0, 1).map(keyLabel));
   const own = visibleTouchButtons(game, build).filter((b) => b.action in pad.buttons);
   // a tank driven one stick a side has no Turn of its own
-  const sides = build.spec.drivetrain === 'tank' && tank === 'traditional';
+  const isTank = build.spec.drivetrain === 'tank'; // it cannot strafe
+  const sides = isTank && tank === 'traditional';
   return [
     ...(sides
       ? [
@@ -27,7 +28,7 @@ export function controlRows(bindings: ControlBindings, game: GameId, build: Touc
           { id: 'turn' as const, label: 'Right side', keys: keys('tankRightUp', 'tankRightDown'), pad: ['Right stick'] },
         ]
       : [
-          { id: 'drive' as const, label: 'Drive', keys: keys('driveUp', 'driveLeft', 'driveDown', 'driveRight'), pad: [drive] },
+          { id: 'drive' as const, label: 'Drive', keys: isTank ? keys('driveUp', 'driveDown') : keys('driveUp', 'driveLeft', 'driveDown', 'driveRight'), pad: [drive] },
           { id: 'turn' as const, label: 'Turn', keys: keys('rotateCCW', 'rotateCW'), pad: pad.turnWith === 'triggers' ? ['LT', 'RT'] : [turn] },
         ]),
     ...own.map((b) => ({
