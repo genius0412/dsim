@@ -173,7 +173,8 @@ export function CompMatchPlay({
       assists: spec === settings.spec ? settings.assists : (spec.assists ?? settings.assists),
     });
     // the room answers when everybody is there or the call runs out, so the first to join waits all of it
-    lobby.watchStagedStart(Math.max(0, (called.graceEndsAt ?? 0) - (Date.now() + skew)));
+    // (never under a minute: the room gives a late first join that long, `graceMs` in server/competitions.ts)
+    lobby.watchStagedStart(Math.max(60_000, (called.graceEndsAt ?? 0) - (Date.now() + skew)));
     announcePhysicsReady(lobby, settings.game);
     // THE SOCKET LIVES AS LONG AS THIS EFFECT. Leaving the screen before the match starts closes
     // it (the room holds the seat for its reconnect grace, so coming back takes it again), and so

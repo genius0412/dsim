@@ -1380,7 +1380,7 @@ check(
   check('comp page FEAT-8: Reinstate is offered for a withdrawn entry too, until the event is over', /manager && !over && !e\.neverDrawn && \(e\.status === 'disqualified' \|\| e\.status === 'withdrawn'\)/.test(detail));
   check('comp page: a match of a stage or an event that is over is nobody’s next match, and its entries get no buttons that are refused',
     /c\.status === playing\[m\.stage\]/.test(detail) && /manager && before && e\.status === 'waitlist'/.test(detail) && /!before && !over && e\.status === 'registered'/.test(detail) && /manager && !over && e\.status !== 'withdrawn'/.test(detail));
-  check('comp page: the first driver to join a called match waits for the whole call, not ranked’s 35 s', /watchStagedStart\(Math\.max\(0, \(called\.graceEndsAt \?\? 0\) - \(Date\.now\(\) \+ skew\)\)\)/.test(src('src/ui/CompMatchPlay.tsx')));
+  check('comp page: the first driver to join a called match waits for the whole call, not ranked’s 35 s', /watchStagedStart\(Math\.max\(60_000, \(called\.graceEndsAt \?\? 0\) - \(Date\.now\(\) \+ skew\)\)\)/.test(src('src/ui/CompMatchPlay.tsx')));
   check('comp page FEAT-9: disqualifying a 2v2 solo entry says the partner plays on alone', /partnerLeft = c\.format === '2v2' && c\.teamMode === 'solo'/.test(detail) && /partnerLeft \? 'Their partner plays the remaining matches alone\.'/.test(detail));
   const manage = src('src/ui/CompManage.tsx');
   check('comp page FEAT-11: ending qualifications with Swiss rounds left to draw asks, then sends the override', /force: open > 0 \|\| early/.test(manage));
