@@ -12870,7 +12870,7 @@ const acquireTicks = (speed: number): number => Math.round(acquireSecs(speed) / 
       w.robots[0].hopper = i % 2 ? ['green', 'green', 'green'] : ['green', 'green'];
       tick(0.5);
     }
-    check('G408: a count that flickers inside one violation is not billed again', minors(w) === 1 && w.penalties.possessionBilled[0] === 1, `${minors(w)} MINOR`);
+    check('G408: a count that flickers inside one violation is not billed again', minors(w) === 1, `${minors(w)} MINOR`);
     w.robots[0].hopper = ['green', 'green', 'green'];
     tick(3);
     check('G408: ...it is still the same one, and goes on being charged', minors(w) === 2 && w.penalties.controlInstances[0] === 1, `${minors(w)} MINOR, ${w.penalties.controlInstances[0]} instance`);
@@ -12879,8 +12879,76 @@ const acquireTicks = (speed: number): number => Math.round(acquireSecs(speed) / 
     w.robots[0].hopper = ['green', 'green', 'green'];
     tick(1);
     const fresh = minors(w);
-    tick(POSSESSION_SHOVE_S - 0.8);
-    check('G408: a full second within the limit ends it, and the next has its own time to let go', fresh === 2 && minors(w) === 3, `${fresh} then ${minors(w)} MINOR`);
+    tick(POSSESSION_REBILL_S);
+    check('G408: a full second within the limit is no way out: the next, past the 3 s mark, is charged at once and then on the mark', fresh === 3 && minors(w) === 4, `${fresh} then ${minors(w)} MINOR`);
+  }
+  // ---- after a robot's first (Baron's ruling, 2026-12-31): no time to let go, and all of them every POSSESSION_REBILL_S
+  /** when the MINORs landed over `s` seconds of `tick`, and how many each time */
+  const bills = (w: World, tick: (s: number) => void, s: number): [number, number][] => {
+    const out: [number, number][] = [];
+    for (let i = 0; i < Math.round(s * 60); i++) {
+      const was = minors(w);
+      tick(1 / 60);
+      if (minors(w) > was) out.push([w.time, minors(w) - was]);
+    }
+    return out;
+  };
+  const on3 = (at: [number, number][], from: number): boolean => at.every(([t], i) => Math.abs(t - from - i * POSSESSION_REBILL_S) < 0.025);
+  const told = (at: [number, number][]): string => at.map(([t, n]) => `${t.toFixed(2)}×${n}`).join(' ');
+  {
+    const { w, tick } = hand(30);
+    w.robots[0].hopper = ['green', 'green', 'green', 'green', 'green'];
+    const at = bills(w, tick, 14);
+    check('G408 after the first: three over is three MINORs, and three more every POSSESSION_REBILL_S', at.length === 5 && on3(at, at[0][0]) && at.slice(1).every(([, n]) => n === 3), told(at));
+    check('G408 after the first: ...on one card', w.match.cards?.blue.yellow === 1 && w.match.cards.blue.red === 0, JSON.stringify(w.match.cards?.blue));
+    w.robots[0].hopper = ['green', 'green'];
+    check('G408 after the first: letting go stops it', bills(w, tick, 10).length === 0 && w.penalties.over === undefined, JSON.stringify(w.penalties.over));
+    w.robots[0].hopper = ['green', 'green', 'green'];
+    const again = bills(w, tick, 0.1);
+    check('G408 after the first: a fourth taken later is charged at once', again.length === 1 && again[0][1] === 1, told(again));
+    check('G408 after the first: ...and the line says what holding on costs', overLine(w, 0, POSSESSION_LIMIT) === 'HOLDING 4 · FOUL EVERY 3 S', String(overLine(w, 0, POSSESSION_LIMIT)));
+    const copy = { w: JSON.parse(JSON.stringify(w)) as World };
+    const run = (x: World): [number, number][] => bills(x, (s) => {
+      for (let i = 0; i < Math.round(s * 60); i++) {
+        x.time += 1 / 60;
+        x.robots[0].pos.x += 0.5;
+        x.balls[0].pos.x += 0.5;
+        updatePenalties(x, 1 / 60, new Map());
+      }
+    }, 8);
+    const [a, b] = [run(w), run(copy.w)];
+    check('G408 after the first: a snapshot restored part way draws the same fouls', a.length === 2 && told(a) === told(b), `${told(a)} / ${told(b)}`);
+  }
+  {
+    // 1 s after the first the buzzer goes: the other 2 s are TELEOP's
+    const { w, tick } = hand(0);
+    w.robots[0].hopper = ['green', 'green', 'green', 'green'];
+    w.match.phase = 'auto';
+    const first = bills(w, tick, 2.5);
+    w.match.phase = 'transition';
+    const frozen = bills(w, tick, 8);
+    w.match.phase = 'teleop';
+    const at = bills(w, tick, 5.5);
+    check('BREAK G408 after the first: the break neither bills nor starts the 3 s over', first.length === 1 && frozen.length === 0 && at.length === 2 && on3(at, first[0][0] + 8 + POSSESSION_REBILL_S), `${told(first)} then ${told(at)}`);
+  }
+  {
+    /** `w` with robot 0 already charged, longer than POSSESSION_REBILL_S ago */
+    const fouled = (w: World): World => ((w.penalties.overFoul = { 0: w.time - 10 }), w);
+    const taken = fouled(scene({}));
+    const t = go(taken, 0.4, 3, () => minors(taken) > 0);
+    const fresh = scene({});
+    const seen = go(fresh, 0.4, 3, () => over(fresh));
+    check('G408 after the first: one taken along is charged the moment it is controlled', Math.abs(t - seen) < 0.04, `${t.toFixed(2)} s, controlled at ${seen.toFixed(2)}`);
+    const poke = fouled(scene({ n: 2 }));
+    go(poke, 0.6, 0.25);
+    go(poke, -0.6, 1);
+    go(poke, 0, 4);
+    const row = fouled(scene({ n: 0, x: FIELD_HALF - 2 * BALL_RADIUS - footprintExtents(DEFAULT_SPEC).front - 1 }));
+    lay(row, FIELD_HALF - BALL_RADIUS, -30);
+    go(row, 0.5, 1);
+    const met = over(row);
+    go(row, -0.5, 1);
+    check('G408 after the first: one poked, or run into on the wall and left, draws nothing', minors(poke) === 0 && minors(row) === 0 && met, `${minors(poke)} poked, ${minors(row)} on the wall, met=${met}`);
   }
   {
     // the break: what was billed stays billed though the herd is re-established inside the clear window
@@ -12906,7 +12974,7 @@ const acquireTicks = (speed: number): number => Math.round(acquireSecs(speed) / 
   }
   {
     /** a full robot with three at its intake and an opponent behind it, for 4 s: its stick, and the opponent's */
-    const rammed = (own: number, theirs: number): World => {
+    const rammed = (own: number, theirs: number, first?: number): World => {
       const w = createWorld('match', 7, (['blue', 'red'] as const).map((alliance, id) => ({ id, alliance, spec: { ...DEFAULT_SPEC }, assists: { ...DEFAULT_ASSISTS }, startIndex: 0 })));
       w.match.phase = 'teleop';
       w.match.phaseTimeLeft = 110;
@@ -12920,11 +12988,13 @@ const acquireTicks = (speed: number): number => Math.round(acquireSecs(speed) / 
       }
       w.balls = [];
       for (let i = 0; i < 3; i++) lay(w, -40 + e.front + BALL_RADIUS + 0.5, -30 + (i - 1) * 5.2);
+      if (first !== undefined) w.penalties.overFoul = { 0: first };
       for (let t = 0; t < 4; t += SIM_DT) step(w, SIM_DT, new Map([[0, cmd({ driveY: own })], [1, cmd({ driveY: theirs })]]));
       return w;
     };
     for (const own of [0, 0.2]) {
       const w = rammed(own, 1);
+      check(`G408 after the first: ...nor for that at ${own} throttle`, minors(rammed(own, 1, -10)) === 0);
       check(`G408: a full robot at ${own} throttle, rammed from behind onto three, is not called for it`, minors(w) === 0 && !w.penalties.carded[0] && w.robots[0].pos.x > 20, `${minors(w)} MINOR, x ${w.robots[0].pos.x.toFixed(0)}`);
     }
     const herd = [0, 0.35, 1].map((theirs) => rammed(1, theirs));
@@ -28811,7 +28881,13 @@ const dumperSetup = (): RobotSetup => {
   check('LET ONE GO (DECODE): shown at 4 before the call', line(4, 0) === 'HOLDING 4 · LET ONE GO', String(line(4, 0)));
   check('LET ONE GO (DECODE): ...and says how many when it is more than one', line(5, 0.9) === 'HOLDING 5 · LET 2 GO', String(line(5, 0.9)));
   check('LET ONE GO (DECODE): nothing at the limit, called or not', line(3, 0.5) === null && line(3, 1) === null);
-  check('LET ONE GO (DECODE): still there once it is called, because holding on is charged again', line(4, 1) === 'HOLDING 4 · LET ONE GO', String(line(4, 1)));
+  {
+    const once = structuredClone(w);
+    once.penalties.overFoul = { 1: 0 };
+    const partner = line(5, 0, once);
+    once.penalties.overFoul[0] = 0;
+    check('LET ONE GO (DECODE): after this robot’s first foul, not its partner’s, the line is what holding on costs', partner === 'HOLDING 5 · LET 2 GO' && line(5, 1, once) === 'HOLDING 5 · FOUL EVERY 3 S' && line(3, 0, once) === null, `${partner} / ${line(5, 1, once)}`);
+  }
   {
     const s = { line: null as string | null, at: -Infinity };
     const blink = [heldLine(s, null, 0), heldLine(s, 'x', 100), heldLine(s, null, 180), heldLine(s, null, 100 + OVER_HOLD_MS - 1), heldLine(s, null, 100 + OVER_HOLD_MS)];
