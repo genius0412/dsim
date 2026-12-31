@@ -59233,7 +59233,7 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
     readFileSync('src/ui/device.ts', 'utf8').includes('openWithoutSaving(window.location.pathname, window.location.search)') &&
       readFileSync('src/main.tsx', 'utf8').includes('save && (BUILD_CLOSED || !closed) ?'));
   check('phone setup: every game has a real picture of itself and of each camera it offers',
-    [['biobuzz', 'game auto driver chase'], ['decode', 'game auto chase'], ['chain', 'game auto chase']].every(([g, of]) => of.split(' ').every((v) => readFileSync(`public/setup/${g}-${v}.webp`).length > 1000)));
+    [['biobuzz', 'game game-wide auto driver chase'], ['decode', 'game game-wide auto chase'], ['chain', 'game game-wide auto chase']].every(([g, of]) => of.split(' ').every((v) => readFileSync(`public/setup/${g}-${v}.webp`).length > 1000)));
   check('turning: every page is held sideways (owner, 2026-12-26: "No more vertical")',
     ['home', 'modes', 'matchmaking', 'configure', 'records', 'profile', 'account', 'lobby', 'rooms', 'game', 'replay', 'competitions', 'donate', ''].every((x) => turnFor(x, true) === 'sideways' && turnFor(x, false) === 'sideways'));
   check('⚠️ turning: a phone holds Wrapped upright, its story cards being tall; a tablet has the desktop page, sideways', turnFor('wrapped', true) === 'upright' && turnFor('wrapped', false) === 'sideways');

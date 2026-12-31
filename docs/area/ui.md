@@ -1574,8 +1574,10 @@ phone: `docs/mobile-ui-guidelines.md`.
   `decodesim.phoneSetup.v1` to `done`, or it lands here and not on Play.
   `setupStore.ts` writes `pending` on that first load, because settings are saved on the first render
   and a reload would otherwise look like a returning player. A pick applies at once.
-  The pictures are `public/setup/<game>-game.webp` and one for each camera (`-auto`, `-driver`, `-chase`), from
-  real matches: retake them when a field changes.
+  Each camera's picture (`public/setup/<game>-auto.webp`, `-driver`, `-chase`) is from a real match. "Pick a game" has
+  `<game>-game.webp`, near square, and `-game-wide.webp` for the strip a card is under 721px: `scripts/setup-art/` stages
+  them with the games' own renderers. Retake them when a field changes: `npm run dev`, open
+  `/scripts/setup-art/index.html` on a computer with a graphics card, and click each to save it into `public/setup/`.
 - **THE EVENT LOG SHOWS ONE FOUL LINE, on every device** (`src/toastFeed.ts`, owner 2026-12-26: "foul/penalty
   notifications flood the screen"): your own side first, then the most serious, and a repeat counts up in place. Three
   lines in all, two on a phone, pinned ones included and never cut. A screen reader hears it once. The foul chip, the

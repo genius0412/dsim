@@ -85,8 +85,19 @@ function Choice({ on, title, line, art, onPick }: { on: boolean; title: string; 
   );
 }
 
-/** a real match, taken by hand: retake them when a field changes */
+/** the cameras' are a real match, taken by hand: retake them when a field changes */
 const picture = (game: GameId, of: 'game' | MatchView): string => `${import.meta.env.BASE_URL}setup/${game}-${of === 'overhead' ? 'auto' : of}.webp`;
+
+/** a "Pick a game" picture, drawn by `scripts/setup-art`: near square, or a strip where a narrow window stacks the
+    cards (`phone-start.css`), which a phone's own layout never does */
+function GamePicture({ game, phone }: { game: GameId; phone: boolean }) {
+  return (
+    <picture>
+      {!phone && <source media="(max-width: 720px)" srcSet={`${import.meta.env.BASE_URL}setup/${game}-game-wide.webp`} />}
+      <img src={picture(game, 'game')} alt="" />
+    </picture>
+  );
+}
 
 type Step = 'game' | 'robot' | 'drive' | 'forward' | 'buttons' | 'keys';
 const STEPS: Record<Step, { title: string; sub: string }> = {
@@ -191,7 +202,7 @@ export function FirstSetup({
       <div className={`ph-setup-body${last ? ' last' : ''}${step === 'robot' ? ' robots' : ''}`}>
         {step === 'game' &&
           visibleGames().map((g) => (
-            <Choice key={g.id} on={g.id === game} title={seasonFor(g.id).name} line={GAME_LINE[g.id]} art={<img src={picture(g.id, 'game')} alt="" />} onPick={() => g.id !== game && onGame(g.id)} />
+            <Choice key={g.id} on={g.id === game} title={seasonFor(g.id).name} line={GAME_LINE[g.id]} art={<GamePicture game={g.id} phone={phone} />} onPick={() => g.id !== game && onGame(g.id)} />
           ))}
         {step === 'robot' && (
           <RobotPicker spec={settings.spec} game={game} alliance={settings.alliance} onStage onPick={(p) => pickPreset(settings, onChange, p)} />
