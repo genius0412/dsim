@@ -13301,6 +13301,16 @@ const acquireTicks = (speed: number): number => Math.round(acquireSecs(speed) / 
   );
 }
 
+// ---- a practice dummy commits no foul, whatever it touches (`SIM_PATCH` 30); stamped 29 it still does ----
+{
+  const run = (passive: boolean, patch?: number): number => {
+    const w = createWorld('match', 1, [0, 1].map((id) => ({ id, alliance: id ? ('red' as const) : ('blue' as const), spec: { ...DEFAULT_SPEC }, assists: { ...DEFAULT_ASSISTS }, startIndex: 0, passive: !!id && passive })));
+    if (patch !== undefined) stampReplayRules(w, [], patch);
+    awardFoul(w, 'red', 'minor', 'G426 contact in the loading zone', w.robots[1]);
+    return w.match.scores.blue.foulPoints + w.match.fouls.red.minor + w.events.length;
+  };
+  check('penalties: a practice dummy commits no foul, and a driven robot does', run(true) === 0 && run(false) > 0 && run(true, 29) > 0, `${run(true)} ${run(false)} ${run(true, 29)}`);
+}
 // ---- G426 loading zone (MINOR): opponent contacts you in your own zone ------
 {
   const w = foulWorld();

@@ -428,6 +428,7 @@ export const SIM_VERSION = 7;
  *      · CHAIN REACTION G05 and G06: one contact is one MAJOR until the two have been apart for `PENALTY_CLEAR`, and a
  *        robot that keeps driving at the other is billed again every `CHAIN_FOUL_REPEAT_S`. G06 bills nobody when both
  *        are at home, and otherwise only a robot that goes for the other or stands in its half.
+ *      · DECODE and CHAIN REACTION: a practice dummy commits no foul (`awardFoul`), as in BIOBUZZ.
  *      · THE FOUL LINE names the robot, without the control characters a typed name may hold (`cardSubject`).
  *
  *  LEDGER NOTES (comment only; the next patch is 31).
