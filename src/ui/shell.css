@@ -451,7 +451,9 @@
 }
 
 /* ---- app surface + top bar ------------------------------------------- */
+/* what the keyboard reaches is scrolled clear of the bar, which stays on top */
 .ds-app {
+  scroll-padding-top: calc(var(--ds-bar-h) + var(--ds-s-3));
   /* the app shell is the scroll container (html/body are overflow:hidden for the
      full-screen game canvas), so shell screens taller than the viewport scroll.
      `dvh` matches what html/body/#root now use — see the note there: with `vh` this
