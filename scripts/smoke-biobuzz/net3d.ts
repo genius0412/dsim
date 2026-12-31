@@ -483,7 +483,7 @@ export function net3dChecks(check: Check): void {
     check('⚠️ viewready session: ...and so does the room’s own cap', /performance\.now\(\) > this\.hold\.until \+ \d+/.test(sess));
     const vr = /\n {2}viewReady\(\): void \{[\s\S]*?\r?\n {2}\}/.exec(sess)?.[0] ?? '';
     check('viewready session: reports once per generation, stamped with it', vr.includes('this.viewSentGen === this.gen') && vr.includes("t: 'viewReady', gen: this.gen"));
-    check('viewready session: a reclaimed seat reports again', sess.includes('if (m.ok) this.viewSentGen = -1;'));
+    check('viewready session: a reclaimed seat reports again', /if \(m\.ok\) \{[^}]*this\.viewSentGen = -1;/.test(sess));
 
     const game = readFileSync('src/game.ts', 'utf8');
     const step = /private stepServer\(cmd: RobotCommand\): void \{[\s\S]*?\r?\n {2}\}\r?\n/.exec(game)?.[0] ?? '';
