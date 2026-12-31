@@ -1,4 +1,5 @@
 import type { Alliance, CardColor, PinState, World } from './types';
+import { POSSESSION_REBILL_S } from './config';
 import { parsePenaltyEvent, type CardLine, type PenaltyLine } from './sim/penaltyLog';
 
 /**
@@ -149,13 +150,14 @@ export function pinViews(
 
 /**
  * THE LINE A DRIVER GETS FOR AS LONG AS LETTING ONE GO HELPS: `HOLDING 5 · LET ONE GO`, or null.
- * For `robotId` alone, off `PenaltyState.over` (an older server sends none). It stays up once the violation
- * is called, because holding on is charged again. An entry can stand with a legal `n` while something creeps
+ * For `robotId` alone, off `PenaltyState.over` (an older server sends none). Once the robot has been called there is
+ * no time left to let go, so it says what holding on costs instead: `HOLDING 8 · FOUL EVERY 3 S`. An entry can stand with a legal `n` while something creeps
  * along in the intake.
  */
 export function overLine(world: World, robotId: number, limit: number | undefined): string | null {
   const over = world.penalties.over?.[robotId];
   if (!over || limit === undefined || over.n <= limit) return null;
+  if (world.penalties.overFoul?.[robotId] !== undefined) return `HOLDING ${over.n} · FOUL EVERY ${POSSESSION_REBILL_S} S`;
   const extra = over.n - limit;
   return `HOLDING ${over.n} · LET ${extra === 1 ? 'ONE' : extra} GO`;
 }
