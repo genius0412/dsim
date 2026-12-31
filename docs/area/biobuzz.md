@@ -2890,19 +2890,34 @@ lowered mouths and its solids.
   ploughing one pile made the next ball it met count on contact.
 - **A ball stops counting 0.5 s after contact ends** (`POSSESSION_BRIDGE_S`, in `controlledArtifacts`, so DECODE too). The
   hold used to outlive the contact by up to 9 s, and drew MAJORs with nothing near the robot.
-- **One long hold is one offence.** A dip shorter than `BB_CONTROL_REARM_S` stops the 5+ and 6+ clocks instead of
-  zeroing them, an instance draws one MAJOR at most (`held.g407rep`), and an unbroken hold is a new instance every
-  `BB_CONTROL_AGAIN_S` (10 s). Five held for 60 s is six warnings and five MAJORs.
+- **THE LADDER, one per robot for the whole match** (Baron's ruling, 2026-12-31; ⚠️ awaiting the owner's OK). The times above
+  are for the first time only.
+
+  | time over | draws |
+  |---|---|
+  | 1st | WARNING |
+  | 2nd | MAJOR and a YELLOW CARD |
+  | 3rd | MAJOR and a second YELLOW CARD, which is a RED (§10.6.1) |
+  | after that | MAJOR |
+
+  Once warned there is no time to let one go (`overGrace` reads `pen.overFoul`; only the wall keeps its 2 s), and the line is
+  `HOLDING 8 · FOUL EVERY 3 S`. A "time" is a new one after `BB_CONTROL_REARM_S` at four or fewer, or `POSSESSION_REBILL_S`, 3 s, more of
+  the same hold (`overFoulDue`). So eight never let go is the WARNING, then steps 3, 6 and 9 s later. A YELLOW from G408
+  counts: the next step is then the RED.
+- **It is stricter than the manual**, which gives G407 one MAJOR and one YELLOW CARD per MATCH, only if STRATEGIC, and no
+  interval for holding on. 3 s is what G421 has, and DECODE here. The STRATEGIC tests (6+ for 3 s, a second long five, a third
+  short one) are only for worlds before `SIM_PATCH` 30.
 - **Known gaps.** A full-speed run up the field ends before 1.5 s is up. Pulses of half stick or more throw the ball 5
   to 25 in ahead, so it is in the intake for under a quarter of the run and one crossing draws nothing. Two partners each
   have their own clock. Tapping extras along on a flat side with pulses, and creeping them on a flat side under 22 in/s, are
   still free, as before.
 - **Measured** on 12 careless bot matches (`controlGuard` off, 2D and 3D): 32 warnings before, 1 now, for a POLLEN that
-  rode on top of a full robot for 1.5 s.
+  rode on top of a full robot for 1.5 s. The ladder draws none of them a MAJOR: 24 more careless matches and 18
+  with the bots as they are, no G407 past the WARNING.
 
 **THE AUTO-TO-TELEOP BREAK.** Robots are frozen for it, so what was billed at the buzzer is the same instance when play
 resumes, and what was still being counted is forgotten. `holdEpisodes` keeps the live episode keys current, `bb.foulEdge`
-and the live G408 instances are kept, and the herd, grace, G407 and pin clocks are cleared. Before, the first tick of TELEOP
+and the live G408 instances are kept, and the herd, grace and pin clocks are cleared. An over-possession's 3 s stand still for it. Before, the first tick of TELEOP
 billed a NECTAR in a FLOWER, a held pile and a held opponent NECTAR all over again. A held opponent NECTAR keeps its one
 WARNING, and its 3 s to be ejected run from the start of TELEOP. Checks: the CONTROL lane (`overGraceChecks`, `breakChecks`).
 
@@ -3635,7 +3650,7 @@ re-simulates the match it was (golden `'biobuzz 2v2 (2d) @ patch 12'`, fixed `PI
 | G408 forced | billed | an opponent within a NECTAR's width driving at you (`BB_G204_SHOVE_STICK`) while you are NOT driving toward the element (`BB_G204_OWN_STICK`) is excused while momentary (`bbForcedInto`) | G204 |
 | mouth carve-out | any element at a running mouth was "on its way in" | only one this intake can take (`ControlGeometry.takes`: `bbIntakeAccepts` and the bar) | herding |
 | G407 STRATEGIC | MAJOR | MAJOR + YELLOW CARD per MATCH (`awardCard`, latch `g407card`); the MAJOR still bills per instance | Table 10-4, owner 2026-09-22 |
-| G407 REPEATED | — | the 3rd 5+ instance this match is STRATEGIC however short (`BB_G407_REPEAT_N`); instances re-arm on `pen.episodes['g407-<id>']`, 1 s, and from `SIM_PATCH` 30 an unbroken one counts again every 10 s | QA23 |
+| G407 REPEATED | — | the 3rd 5+ instance this match is STRATEGIC however short (`BB_G407_REPEAT_N`); instances re-arm on `pen.episodes['g407-<id>']`, 1 s; from `SIM_PATCH` 30 there is one ladder instead (LET ONE GO above) | QA23 |
 | G407 count, 3D | an element resting on the frame was not counted | `bbAboard`: centre inside the chassis in plan, moving with the robot (≤ `BB_ABOARD_SLIP` 12 in/s relative), for `POSSESSION_CONFIRM` | QA34 |
 
 - **What stays incidental**: driving past, a poke, a robot parked against an opponent NECTAR (the
