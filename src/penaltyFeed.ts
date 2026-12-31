@@ -27,8 +27,7 @@ import { parsePenaltyEvent, type CardLine, type PenaltyLine } from './sim/penalt
  * ── WHOSE SANCTIONS ────────────────────────────────────────────────────────────────────────────
  * A cue is a call to action, so a DRIVER hears their own ALLIANCE's: the fouls it commits, the
  * cards and warnings its robots draw, the pins its robots hold. The opponent's land on the
- * scoreboard and in the event log. A CARD has no cue in a match being played: the results show and sound
- * it, as at a real event, and a replay sounds it where it was given. A SPECTATOR (and a replay with no driver) has no side and
+ * scoreboard and in the event log. A SPECTATOR (and a replay with no driver) has no side and
  * hears both — `viewer` null.
  *
  * ── NEVER TWICE ────────────────────────────────────────────────────────────────────────────────
@@ -236,9 +235,7 @@ export class PenaltyCuePlayer {
   private readonly gate = new PenaltyCueGate();
   private readonly pins = new PinWatch();
 
-  /** `cards` false is a match being played: a card has no cue until the results, and is dropped BEFORE the
-   * strongest is picked so that the foul it came with still sounds */
-  constructor(private readonly play: (cue: PenaltyCue) => void, private readonly cards = true) {}
+  constructor(private readonly play: (cue: PenaltyCue) => void) {}
 
   /** the log restarted (a new world: restart, rematch, rejoin keyframe, a replay rebuilt) */
   reset(): void {
@@ -264,8 +261,7 @@ export class PenaltyCuePlayer {
     for (const e of events) {
       if (e.id <= this.highWater) continue;
       this.highWater = e.id;
-      const c = cueForEvent(e.text, this.viewer);
-      if (this.cards || (c !== 'yellow' && c !== 'red')) cues.push(c);
+      cues.push(cueForEvent(e.text, this.viewer));
     }
     if (pins) cues.push(...this.pins.update(pins, this.viewer, now));
     const cue = strongestCue(cues);

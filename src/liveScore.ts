@@ -3,7 +3,7 @@ import { recomputeTotal } from './sim/scoring';
 
 /**
  * AN ALLIANCE'S SCORE AS A MATCH STILL BEING PLAYED SHOWS IT: everything earned, a red card's void left off.
- * The sim zeroes the total the moment the card is given, which would tell everybody before the results do.
+ * The sim zeroes the total the moment the card is given. The card is told then, in words; what it takes waits for the results.
  * Display only: the world, the checksum, the wire and the replay keep the voided score.
  */
 export function earnedScore(world: World, a: Alliance): ScoreBreakdown {

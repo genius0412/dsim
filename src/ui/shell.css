@@ -177,11 +177,12 @@
   --ds-red-chip-ink: #ffffff;
   --ds-blue-chip-ink: #ffffff;
 
-  /* THE REFEREE CARDS, as the results show them. CATEGORY 2: a yellow card is yellow in both themes, so
+  /* THE REFEREE CARDS, on the results and in the foul banner. CATEGORY 2: a yellow card is yellow in both themes, so
      these are declared HERE ONLY. Their own names, because the hues they replaced each had another job:
      --ds-gold is SUPPORTER, and --ds-red is the ALLIANCE red. Fills only, never type. */
   --ds-card-yellow: #ffd31a;
   --ds-card-red: #e8283c;
+  --ds-card-ink: #000000; /* white on the red is 4.4:1 */
 
   /* ---- THE THREE REWARD HUES — one job each, all CATEGORY 2 (fills with fixed ink) ----
        --ds-gold          SUPPORTER. Paid for. The ♥ badge and its membership surfaces.

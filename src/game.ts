@@ -93,7 +93,7 @@ import { Renderer } from './render/renderer';
 import { MatchAudio } from './audio';
 import { CardLedger, PenaltyCuePlayer, heldLine, overLine, pinViews, type FedEvent, type PinView } from './penaltyFeed';
 import { earnedScore } from './liveScore';
-import { foulTally, ToastFeed, type FoulTally, type Toast } from './toastFeed';
+import { foulTally, selfIn, ToastFeed, type FoulTally, type Toast } from './toastFeed';
 import { cardSubject, parsePenaltyEvent, type PenaltyLine } from './sim/penaltyLog';
 import type { MatchResultInfo, NetSession, NetStatus, Snapshot } from './net/session';
 import { fromSeat, localizeCommand } from './net/protocol';
@@ -424,8 +424,8 @@ export interface HudSnapshot {
   provisionalPattern: number;
   /** fouls committed BY each alliance (counts, for the HUD chip) */
   fouls: Record<Alliance, { minor: number; major: number }>;
-  /** every carded robot on both alliances, the local one first. EMPTY UNTIL THE RESULTS ARE UP: at a
-   * real event a card is shown with the match results, never during the match. */
+  /** every carded robot on both alliances, the local one first. EMPTY UNTIL THE RESULTS ARE UP: during
+   * the match a card is only told in words, in `toasts`. */
   cards: HudCard[];
   /** cards shown to each alliance's robots; absent until the results, like `cards` */
   cardCounts?: World['match']['cards'];
@@ -620,9 +620,9 @@ export class GameController {
   private prevFireTick: Record<number, number> = {};
   private prevIntakeTick: Record<number, number> = {};
   private prevGateOpen: Record<Alliance, boolean> = { red: false, blue: false };
-  /** fouls, warnings and pin counts → at most one cue a frame, each line once; a card waits for the results
+  /** fouls, cards, warnings and pin counts → at most one cue a frame, each line once
    *  (`src/penaltyFeed.ts`; `handlePenaltyAudio` feeds it) */
-  private readonly penaltyCues = new PenaltyCuePlayer((cue) => this.audio.sfxPenalty(cue), false);
+  private readonly penaltyCues = new PenaltyCuePlayer((cue) => this.audio.sfxPenalty(cue));
   /** ONLINE: this frame's authoritative lines, with their absolute log index as the id
    *  (`collectNetEvents` fills it beside `netEvents`, so a predicted line never reaches it) */
   private penaltyFeed: FedEvent[] = [];
@@ -1920,7 +1920,7 @@ export class GameController {
   }
 
   /**
-   * FOULS, WARNINGS AND PIN COUNTS (never a card: the results show it) — sounded from the AUTHORITATIVE log, never the
+   * FOULS, CARDS, WARNINGS AND PIN COUNTS — sounded from the AUTHORITATIVE log, never the
    * prediction. Online the lines come from `collectNetEvents` (the server's log, by absolute
    * index) and the pins from the last snapshot; solo has no other world, so it reads its own.
    * `PenaltyCuePlayer` drops an id it has already played, picks the strongest of the frame and
@@ -1964,7 +1964,7 @@ export class GameController {
     this.authPins = null;
   }
 
-  /** the results are out (`HudSnapshot.resultFinal` or `.resultLost`), so cards may be shown */
+  /** the results are out (`HudSnapshot.resultFinal` or `.resultLost`), so cards and their score may be shown */
   private cardsOut(): boolean {
     return this.world.match.phase === 'post' && (this.settleDone || this.resultLost());
   }
@@ -2102,9 +2102,8 @@ export class GameController {
     // authoritative tail collected at reconcile), ignoring prediction/replay events.
     const drain = this.session ? this.netEvents : this.world.events;
     if (drain.length) {
-      const me = this.world.robots.find((r) => r.id === this.localRobotId);
-      const self = me && cardSubject(me.spec, me.id); // as a foul line names it
-      for (const e of drain) this.toasts.push(e, this.penaltyViewer(), performance.now(), self);
+      const now = performance.now(); // one for the batch: a foul and its card are paired by it
+      for (const e of drain) this.toasts.push(e, this.penaltyViewer(), now, selfIn(e, this.world, this.localRobotId));
     }
     drain.length = 0;
   }
@@ -3939,7 +3938,7 @@ export class GameController {
         }
       : undefined;
     const mod = gameOf(w);
-    // a card is shown with the match results, never before: not itself, and not in the score it takes away
+    // a card's picture, and the score it takes away, wait for the match results
     const cardsOut = this.cardsOut();
     const scoreOf = (x: Alliance) => (cardsOut ? w.match.scores[x] : earnedScore(w, x));
     return {

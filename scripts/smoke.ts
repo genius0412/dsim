@@ -445,7 +445,7 @@ import {
   strongestCue,
   type PenaltyCue,
 } from '../src/penaltyFeed';
-import { FOUL_TOAST_MS, foulTally, TOAST_MS, ToastFeed, type Toast } from '../src/toastFeed';
+import { FOUL_TOAST_MS, foulTally, selfIn, TOAST_MS, ToastFeed, type Toast } from '../src/toastFeed';
 import { earnedScore } from '../src/liveScore';
 import { bbAwardFoul } from '../src/games/biobuzz/penalties';
 import { EMPTY_ACTIVITY, averageMatch, playtimeLong, playtimeText } from '../src/playtime';
@@ -21531,7 +21531,7 @@ const recordDrive: CommandSource = (tick) => {
     addClassified(w, 'red');
     const before = room.summary()!.score.red;
     for (let i = 0; i < 2; i++) awardCard(w, w.robots.find((r) => r.alliance === 'red')!, 'G408 excessive control');
-    check('spectate: a red card is not told by the live list', before > 0 && w.match.scores.red.total === 0 && room.summary()!.score.red === before, `${before} ${room.summary()!.score.red}`);
+    check('spectate: a red card takes nothing off the live list’s score', before > 0 && w.match.scores.red.total === 0 && room.summary()!.score.red === before, `${before} ${room.summary()!.score.red}`);
     (room as unknown as { world: World }).world = kept;
   }
 
@@ -28491,14 +28491,10 @@ const dumperSetup = (): RobotSetup => {
     const before = heard.length;
     q.frame([{ id: 2, text: redL }, { id: 3, text: majorL }], null, 0);
     check('penalty cue: lines skipped by a join or a seek never sound', heard.length === before);
-    // A MATCH BEING PLAYED: a card is shown and heard with the results, and the foul it came with is not lost to it
-    const both = [{ id: 0, text: minorL }, { id: 1, text: yellowL }];
-    const live = new PenaltyCuePlayer(() => {}, false);
-    const replay = new PenaltyCuePlayer(() => {});
-    check('penalty cue: in a match being played a card is silent and its foul sounds; a replay sounds the card',
-      live.frame(both, null, 0) === 'minor' && live.frame([{ id: 2, text: redL }], null, 5000) === null && replay.frame(both, null, 0) === 'yellow');
-    check('penalty cue: the match on screen is the one that holds cards back, the replay viewer does not',
-      readFileSync('src/game.ts', 'utf8').includes('new PenaltyCuePlayer((cue) => this.audio.sfxPenalty(cue), false)') &&
+    const live = new PenaltyCuePlayer(() => {});
+    check('penalty cue: a foul and its card in one frame sound the card, in a match and in a replay',
+      live.frame([{ id: 0, text: minorL }, { id: 1, text: yellowL }], null, 0) === 'yellow' && live.frame([{ id: 2, text: redL }], null, 5000) === 'red' &&
+        readFileSync('src/game.ts', 'utf8').includes('new PenaltyCuePlayer((cue) => this.audio.sfxPenalty(cue))') &&
         readFileSync('src/ui/ReplayView.tsx', 'utf8').includes('new PenaltyCuePlayer((cue) => cueAudio.current?.sfxPenalty(cue))'));
   }
 
@@ -28718,10 +28714,11 @@ const dumperSetup = (): RobotSetup => {
   awardCard(w, w.robots[0], 'G408 excessive control');
   const card = w.events.splice(0)[0];
 
-  /** a foul as its banner reads: who and grade, the act, the points */
+  /** a foul as its banner reads: who and grade, the card, the act, the points */
   const face = (t: Toast): string => {
     const b = t.foul?.banner;
-    return b ? `${b.who} ${b.grade}${t.foul!.count > 1 ? ` ×${t.foul!.count}` : ''} · ${t.text} · ${b.award}` : t.text;
+    const card = t.foul?.card && `[${t.foul.card.colour}]`;
+    return b ? [[b.who, b.grade, t.foul!.count > 1 && `×${t.foul!.count}`, card].filter(Boolean).join(' '), t.text, b.award].filter(Boolean).join(' · ') : t.text;
   };
   const f = new ToastFeed();
   for (const e of ['GATE OPEN', ...theirs, ...decode, 'LEAVE +3']) f.push(e, 'red', 1000);
@@ -28733,13 +28730,6 @@ const dumperSetup = (): RobotSetup => {
   );
   check('foul log: own fouls win, repeats of one rule count up with their points', face(shown[0]) === 'YOUR MINOR FOUL ×3 · G408 over-possession · +15 BLUE', face(shown[0]));
   check('foul log: a screen reader hears no count, so a repeat is not announced', shown[0].foul!.said === 'your minor foul, G408 over-possession, 5 points to blue', shown[0].foul!.said);
-  f.push(card, 'red', 1100);
-  const only = new ToastFeed();
-  only.push(card, 'red', 0);
-  only.push(card, null, 0);
-  only.push('YELLOW CARD - a line the parser rejects', null, 0);
-  check('foul log: a card has no line in a match, for a driver or a watcher, and its foul keeps its own',
-    card.startsWith('YELLOW CARD') && only.shown(0).length === 0 && face(f.shown(1100)[0]) === face(shown[0]) && !JSON.stringify(f.shown(1100)).includes('CARD'), face(f.shown(1100)[0]));
   const other = new ToastFeed();
   for (const e of theirs) other.push(e, 'red', 0);
   check('foul log: somebody else’s says whose, and who gets the points', face(other.shown(0)[0]) === 'BLUE MAJOR FOUL · G421 PINNING · +20 YOU', face(other.shown(0)[0]));
@@ -28763,6 +28753,42 @@ const dumperSetup = (): RobotSetup => {
     check('foul log: a partner’s foul names the partner, not you', said([ourPin], '#7') === '#4239 MAJOR FOUL · G421 PINNING · +20 BLUE', said([ourPin], '#7'));
     const partners = [ourPin, foulEventText('major', 'blue', 20, 'G421 PINNING an opponent for more than 3 s', '#7')];
     check('foul log: two robots’ fouls are not counted as one robot’s', !said(partners, '#4239').includes('×'), said(partners, '#4239'));
+
+    // A CARD IS TOLD IN WORDS, in the banner. The lines are the sims' own: a second card on one robot is its red
+    const major = (rule: string): void => bbAwardFoul(w, 'red', 'major', rule, w.robots[0]);
+    major('G407 CONTROL of 6+ elements');
+    w.penalties.carded = {};
+    awardCard(w, w.robots[0], 'G407 CONTROL of 6+ elements');
+    const g407 = w.events.splice(0);
+    bbAwardFoul(w, 'red', 'warning', 'G408 CONTROL of the opponent’s NECTAR', w.robots[0]);
+    awardCard(w, w.robots[0], 'G408 REPEATED CONTROL of the opponent’s NECTAR');
+    const g408 = w.events.splice(0);
+    check('card banner: a foul and the card it brings are one banner, not two', g407.length === 2 && said(g407, '#4239') === 'YOUR MAJOR FOUL [yellow] · G407 CONTROL of 6+ elements · +20 BLUE', said(g407, '#4239'));
+    check('card banner: DECODE’s card names another act of the same rule, and is still one banner',
+      said([foulEventText('minor', 'blue', 5, 'G408 over-possession', '#4239'), card], '#4239') === 'YOUR MINOR FOUL [yellow] · G408 over-possession · +5 BLUE');
+    check('card banner: a second card is red, and one with no foul has its own banner without points', said(g408, '#4239') === 'YOUR [red] · G408 REPEATED CONTROL of the opponent’s NECTAR', said(g408, '#4239'));
+    check('card banner: a partner’s names the partner, and a watcher sees whose',
+      said(g408, '#7') === '#4239 [red] · G408 REPEATED CONTROL of the opponent’s NECTAR' && ((): string => { const g = new ToastFeed(); for (const t of g407) g.push(t, null, 0); return face(g.shown(0)[0]); })() === 'RED #4239 MAJOR FOUL [yellow] · G407 CONTROL of 6+ elements · +20 BLUE');
+    const theirCard = cardEventText('yellow', 'blue', '#99', 'G408 CONTROL of the opponent’s NECTAR past MOMENTARY');
+    check('card banner: a card is over every foul, your own too, whichever came last',
+      said([theirCard, ourPin, theirPin], '#4239').startsWith('BLUE #99 [yellow]') && said([...g408, theirCard], '#4239').startsWith('YOUR [red]'), said([theirCard, ourPin, theirPin], '#4239'));
+    const g = new ToastFeed();
+    for (const t of g407) g.push(t, 'red', 0, '#4239');
+    const first = g.shown(0)[0];
+    g.push(g407[0], 'red', 3000, '#4239');
+    const again = g.shown(3000)[0];
+    const later = g.shown(FOUL_TOAST_MS)[0];
+    check('card banner: a repeat of the foul counts up under the card without telling it again: it goes at its own time',
+      again.id === first.id && again.foul!.card === first.foul!.card && again.foul!.said === first.foul!.said && face(again).startsWith('YOUR MAJOR FOUL ×2 [yellow]') &&
+        later.id === first.id && face(later) === 'YOUR MAJOR FOUL ×2 · G407 CONTROL of 6+ elements · +40 BLUE', `${face(again)} | ${face(later)}`);
+    {
+      // two partners with one name and no number: a foul line cannot say which, so it is yours; a card is whoever holds it
+      const w = createWorld('match', 3, [0, 1, 2].map((id) => ({ id, alliance: 'red' as const, spec: { ...DEFAULT_SPEC, name: id < 2 ? 'Twin' : 'Other', teamNumber: 0 }, assists: { ...DEFAULT_ASSISTS }, startIndex: id & 1 })));
+      const twin = cardEventText('yellow', 'red', 'Twin', 'G408 excessive control');
+      w.penalties.carded[1] = 'yellow';
+      const seen = [0, 1, 2].map((id) => said([twin], selfIn(twin, w, id)).split(' [')[0]);
+      check('card banner: two partners with the same name: the card is only yours if you hold it', seen.join('|') === 'Twin|YOUR|Twin', seen.join('|'));
+    }
   }
   {
     const { createElement } = await import('react');
@@ -28774,6 +28800,18 @@ const dumperSetup = (): RobotSetup => {
     check('foul banner: in the colour of who fouled, the act and then the points in the colour of who got them, after LET ONE GO, spoken once without a count',
       foul.includes('class="foul-banner red"') && foul.includes('class="foul-award blue">+15 BLUE<') && foul.indexOf('eventlog-over') < foul.indexOf('foul-banner') && foul.indexOf('foul-act') < foul.indexOf('foul-award') &&
         foul.includes('<div class="foul-face" aria-hidden="true">') && foul.includes(`<span class="ds-sr">${shown[0].foul!.said}</span>`), foul);
+    const c = new ToastFeed();
+    c.push(foulEventText('major', 'blue', 20, 'G407 CONTROL of 6+ elements', '#4239'), 'red', 0, '#4239');
+    c.push(cardEventText('yellow', 'red', '#4239', 'G407 CONTROL of 6+ elements'), 'red', 0, '#4239');
+    const yellow = html(c.shown(0));
+    check('card banner: the words in a chip in the card’s colour, spoken once in its own node, and no picture',
+      yellow.split('foul-banner').length === 2 && yellow.includes('<span class="foul-card yellow">YELLOW CARD</span>') &&
+        yellow.includes('<span class="ds-sr">your yellow card, </span><span class="ds-sr">your major foul, G407 CONTROL of 6+ elements, 20 points to blue</span>') && !yellow.includes('<svg'), yellow);
+    c.clear();
+    c.push(cardEventText('red', 'red', '#4239', 'G408 REPEATED CONTROL of the opponent’s NECTAR'), 'red', 0, '#4239');
+    const red = html(c.shown(0));
+    check('card banner: a second yellow says what it became, and with no foul there are no points',
+      red.includes('<span class="foul-card red"><span class="foul-card-why">2ND YELLOW = </span>RED CARD</span>') && red.includes('your second yellow card, a red card') && !red.includes('foul-award') && !red.includes('foul-grade'), red);
     const g = new ToastFeed();
     g.push(theirs[2], 'red', 0);
     check('foul banner: a plain warning stays a quiet line, and with messages off a foul is only spoken',
@@ -28786,7 +28824,7 @@ const dumperSetup = (): RobotSetup => {
   );
 }
 
-/* ---- a red card takes nothing off a live score (`src/liveScore.ts`): it is told with the results ---- */
+/* ---- a red card takes nothing off a live score (`src/liveScore.ts`) until the results ---- */
 {
   for (const game of ['decode', 'biobuzz', 'chain'] as const) {
     const mod = simModuleFor(game);
@@ -28814,7 +28852,7 @@ const dumperSetup = (): RobotSetup => {
       carded.match.scores.red.voided === true && (game === 'chain' || carded.match.scores.red.total === 0) && earnedScore(carded, 'blue') === carded.match.scores.blue);
   }
   const src = readFileSync('src/game.ts', 'utf8');
-  check('live score: every score, card and count on the HUD waits for the results',
+  check('live score: every voided score, card picture and count on the HUD waits for the results',
     src.includes('const scoreOf = (x: Alliance) => (cardsOut ? w.match.scores[x] : earnedScore(w, x));') &&
       ['score: scoreOf(a),', 'oppTotal: scoreOf(opp).total,', 'oppScore: scoreOf(opp),', 'voided: scoreOf(a).voided', 'cards: cardsOut ?', 'cardCounts: w.match.cards && cardsOut ?', 'holdCards: !this.cardsOut(),'].every((s) => src.includes(s)));
 }

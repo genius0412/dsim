@@ -1,9 +1,9 @@
 import type { ComponentType, ReactNode } from 'react';
 import type { HudSnapshot } from '../game';
-import type { FoulBanner } from '../toastFeed';
+import type { FoulBanner, ToldCard } from '../toastFeed';
 
 /**
- * THE EVENT LOG: what just happened, on the quiet side of the field, and a FOUL in a banner beside the field, never
+ * THE EVENT LOG: what just happened, on the quiet side of the field, and a FOUL or a CARD in a banner beside the field, never
  * over it (`.foul-banner`), which nobody could miss in the corner's small type.
  * polite: match events shouldn't interrupt, but they are the only non-visual channel for scoring/gate/penalty
  * state, so the REGION IS ALWAYS MOUNTED (design review C39: 05-11, 17-10). The "In-match messages" toggle hides
@@ -31,7 +31,9 @@ export function EventLog({ hud, show, Pinned, hint }: { hud: HudSnapshot; show: 
         <div key={t.id} className={!show ? 'ds-sr' : `${t.foul?.banner ? `foul-banner ${t.foul.banner.offender}` : `eventlog-line${t.foul ? ' eventlog-foul' : ''}`}${t.foul && t.foul.count % 2 === 0 ? ' again' : ''}`}>
           {t.foul ? (
             <>
-              {t.foul.banner ? <FoulFace act={t.text} count={t.foul.count} {...t.foul.banner} /> : <span aria-hidden="true">{t.text}</span>}
+              {t.foul.banner ? <FoulFace act={t.text} count={t.foul.count} card={t.foul.card} {...t.foul.banner} /> : <span aria-hidden="true">{t.text}</span>}
+              {/* its own node: when the card's time is up nothing is announced */}
+              {t.foul.card && <span className="ds-sr">{`${t.foul.card.said}, `}</span>}
               <span className="ds-sr">{t.foul.said}</span>
             </>
           ) : (
@@ -43,17 +45,28 @@ export function EventLog({ hud, show, Pinned, hint }: { hud: HudSnapshot; show: 
   );
 }
 
-/** who and the grade, the act, and the points in the colour of who got them. `.ds-sr` beside it is what is spoken */
-function FoulFace({ who, grade, act, award, to, count }: FoulBanner & { act: string; count: number }) {
+/** who and the grade, the card, the act, and the points in the colour of who got them. `.ds-sr` beside it is what is spoken */
+function FoulFace({ who, grade, act, award, to, count, card }: FoulBanner & { act: string; count: number; card?: ToldCard }) {
   return (
     // a new function each render, so the row is measured again as the buttons, the text and the window change
     <div className="foul-face" aria-hidden="true" ref={(el) => el && fitRow(el.parentElement!)}>
       <span className="foul-who">
-        <span className="foul-name">{who}</span> {grade}
-        {count > 1 && ` ×${count}`}
+        <span className="foul-name">{who}</span>
+        {grade && (
+          <span className="foul-grade">
+            {grade}
+            {count > 1 && ` ×${count}`}
+          </span>
+        )}
       </span>
+      {card && (
+        <span className={`foul-card ${card.colour}`}>
+          {card.colour === 'red' && <span className="foul-card-why">2ND YELLOW = </span>}
+          {card.colour.toUpperCase()} CARD
+        </span>
+      )}
       <span className="foul-act">{act}</span>
-      <span className={`foul-award ${to}`}>{award}</span>
+      {award && <span className={`foul-award ${to}`}>{award}</span>}
     </div>
   );
 }

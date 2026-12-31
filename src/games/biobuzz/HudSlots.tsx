@@ -349,7 +349,7 @@ export function BiobuzzPinnedNotice({ hud }: GameHudProps) {
         </div>
       )}
       {/* G408 — CONTROL of the opponent's NECTAR. A warning worth no points, like G407's. The
-          second one this match is a YELLOW CARD, which only the results show. */}
+          second one this match is a YELLOW CARD, which the shared banner tells. */}
       {robbed && <div className="eventlog-line eventlog-pinned">G408 OPPONENT NECTAR</div>}
       {/* G421 — a PIN, counting. 20 points every three seconds, and the clock runs in a
           referee's head, so `nextIn` is the only warning either driver gets. */}

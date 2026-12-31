@@ -132,14 +132,29 @@
   text-align: center;
   white-space: normal;
 }
+.ph-match :is(.foul-name, .foul-act) {
+  display: none;
+}
+.ph-match .foul-grade {
+  display: inline;
+}
+.ph-match .foul-card {
+  padding: 0;
+  font-size: var(--ds-t-md);
+}
 /* and small enough to end above the score */
 @media (max-width: 640px) {
   .ph-match .foul-face {
     font-size: var(--ds-t-md);
   }
+  .ph-match .foul-award {
+    padding: 0;
+  }
 }
-.ph-match :is(.foul-name, .foul-act) {
-  display: none;
+@media (max-width: 700px) {
+  .ph-match .foul-who:has(~ .foul-card) {
+    display: none;
+  }
 }
 @container (min-width: 100px) {
   body:not(:has(.ds-queuechip, .fr-toasts.in-match > .fr-toast)) .ph-match .foul-face {
@@ -156,6 +171,10 @@
     padding: 0;
     border: 0;
     font-size: var(--ds-t-sm);
+  }
+  /* or a foul and its card reach FLIP */
+  body:not(:has(.ds-queuechip, .fr-toasts.in-match > .fr-toast)) .ph-match .foul-card ~ .foul-act:not(:last-child) {
+    -webkit-line-clamp: 1;
   }
 }
 body:has(.ph-match) .fr-toasts.in-match {

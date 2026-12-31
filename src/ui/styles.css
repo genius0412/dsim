@@ -1733,7 +1733,7 @@ button {
   gap: 0.3em;
   min-width: 0;
 }
-/* a robot's name is the player's own, up to 24 characters: it gives way after the act, the grade never does */
+/* a robot's name is the player's own, up to 24 characters: it gives way after the act, the grade only to a card */
 .foul-name,
 .foul-act {
   min-width: 0;
@@ -1756,24 +1756,60 @@ button {
   border-radius: var(--ds-round-sm);
   font-variant-numeric: tabular-nums;
 }
+/* a card, in words: never cut */
+.foul-card {
+  flex: none;
+  padding: 0 var(--ds-s-2);
+  border-radius: var(--ds-round-sm);
+  color: var(--ds-card-ink);
+}
+.foul-card.yellow {
+  background: var(--ds-card-yellow);
+}
+.foul-card.red {
+  background: var(--ds-card-red);
+}
+/* a card and points: smaller, so that both fit whole beside a grade and a rule's code */
+@container (max-width: 720px) {
+  .foul-face:has(.foul-card ~ .foul-award) {
+    font-size: var(--ds-t-lg);
+  }
+}
+@container (max-width: 540px) {
+  .foul-card-why {
+    display: none;
+  }
+}
 @container (max-width: 440px) {
-  .foul-act {
+  .foul-act:not(:last-child) {
+    display: none;
+  }
+}
+@container (max-width: 400px) {
+  :where(.foul-face:has(.foul-card ~ .foul-award)) .foul-grade {
     display: none;
   }
 }
 @container (max-width: 340px) {
+  .foul-act {
+    display: none;
+  }
   .foul-face {
     gap: var(--ds-s-2);
     padding-left: var(--ds-s-2);
     font-size: var(--ds-t-lg);
   }
-  .foul-award {
+  .foul-award,
+  .foul-card {
     padding: 0 var(--ds-s-1);
   }
 }
 @container (max-width: 270px) {
   .foul-face {
     font-size: var(--ds-t-control);
+  }
+  .foul-face:has(.foul-card ~ .foul-award) {
+    font-size: var(--ds-t-md);
   }
 }
 @keyframes foul-in {
