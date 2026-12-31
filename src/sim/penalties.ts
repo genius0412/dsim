@@ -607,7 +607,7 @@ function updatePossession(
       const excessive =
         controlled >= C.CARD_CONTROL_SIMULTANEOUS ||
         (pen.controlInstances[r.id] ?? 0) >= C.CARD_CONTROL_INSTANCES;
-      if (excessive && !pen.carded[r.id]) awardCard(world, r, 'G408 excessive control');
+      if (excessive && !pen.carded[r.id] && !(v30 && r.passive)) awardCard(world, r, 'G408 excessive control');
     }
   }
 }
