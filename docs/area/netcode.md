@@ -633,6 +633,12 @@ The old P2P lockstep/mesh/TURN/Supabase-lobby is DELETED. Full roadmap: `docs/ne
   - **A room that recycled while a session was away**: `reattach` sends `lobby` to a session that comes back to no
     world, and a watcher, who is sent only a roster, reads that roster as the lobby.
   - **An outage keeps the whole retry budget** (`MAX_RECONNECT_ATTEMPTS`). A LAN tab's link (`Transport.lan`) has none.
+  - **A network can go without closing the socket**, so the session counts the silence itself (`ServerSession.listen`, per
+    ping): nothing at all for 5 s (1 s when the browser says it is offline) shows the reconnecting card, any frame clears
+    it, and 12 s replaces the socket (`Transport.redial`), which then reopens like any drop. A probe adds at most 1 s, so a
+    hidden tab or a long stall is not silence. ⚠️ Do not redial at 5 s: a 3G link with 5% loss goes that quiet between
+    retries. ⚠️ The old socket closes with code 4003, since a plain `close()` is a leave and frees the seat. A LAN tab's
+    link has no `redial`; the browser watches it.
 - ⚠️ **A REJOIN MUST CARRY THE MATCH GENERATION, OR THE ROBOT DOES NOT MOVE AND NOTHING LOOKS
   BROKEN.** `Room.onInput` drops any input stamped with a stale `gen` — that is what lets a
   rematch rebuild a world in place — and the Home rejoin card builds a FRESH `ServerSession`

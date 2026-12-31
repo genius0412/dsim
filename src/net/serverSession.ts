@@ -48,6 +48,16 @@ const PING_INTERVAL_MS = 300;
 const QUIET_MS = 3000;
 /** ...and past the server's 45 s hold on their seats nobody can come back to it */
 const GONE_MS = 60_000;
+/** nothing at all heard for this long on a socket that still reads open: the player is told */
+const SILENT_MS = 5000;
+/** ...sooner when the browser itself says there is no network */
+const SILENT_OFFLINE_MS = 1000;
+/** ...and past this the socket is replaced. Longer, because a slow lossy link can go 5 to 8 s between retries and still
+ *  deliver; well inside the server's 45 s hold */
+const DEAD_MS = 12_000;
+/** the most one probe adds to the silence: after a frozen tab or a long stall the timer runs before the frames that
+ *  were waiting. A hidden tab's timers run once a second */
+const SILENT_STEP_MS = 1000;
 /** window of snapshot inter-arrival gaps kept for the rate + jitter estimate */
 const SNAP_WINDOW = 30;
 /** raw RTT samples retained for the ping graph (~36 s at PING_INTERVAL_MS) */
@@ -62,7 +72,7 @@ const RTT_HISTORY = 120;
  *     reconcile against,
  *   - `matchStart` arriving again (a host restart) fires `onRestart`.
  *
- * A dropped socket flips `waitingFor` to 'server' (the HUD shows reconnecting);
+ * A dropped or silent socket flips `waitingFor` to 'server' (the HUD shows reconnecting);
  * prediction means the local robot keeps responding meanwhile.
  */
 export class ServerSession implements NetSession {
@@ -159,6 +169,9 @@ export class ServerSession implements NetSession {
   private taken = false;
   private readonly lan: boolean;
   private lastPongAt = -Infinity;
+  /** ms of probes since anything at all arrived (`listen`) */
+  private silentMs = 0;
+  private lastProbeAt = nowMs();
   /** the newest snapshot is of a finished match, whose stream stops for its results */
   private post = false;
 
@@ -239,6 +252,7 @@ export class ServerSession implements NetSession {
     importVisuals.setGame(this.game);
     transport.onDown(() => {
       this.connected = false; // HUD shows "reconnecting"; prediction keeps running
+      this.silentMs = 0; // the next socket starts its own count
     });
 
     /**
@@ -282,6 +296,7 @@ export class ServerSession implements NetSession {
     // to head-of-line block the control stream behind it.
     this.pingTimer = setInterval(() => {
       if (this.quietFor() > GONE_MS) this.end('The drivers left and nobody came back, so the match is over.');
+      this.listen();
       transport.send(encodeMsg({ t: 'ping', ts: nowMs() }), { reliable: false });
     }, PING_INTERVAL_MS);
   }
@@ -295,6 +310,22 @@ export class ServerSession implements NetSession {
     this.ended = why;
     this.taken = taken;
     this.transport.close();
+  }
+
+  /** A NETWORK CAN GO WITHOUT CLOSING THE SOCKET, and the OS may take minutes to notice. Called with every probe. */
+  private listen(): void {
+    const t = nowMs();
+    const step = Math.min(t - this.lastProbeAt, SILENT_STEP_MS);
+    this.lastProbeAt = t;
+    // a server that has never answered a probe is quiet once the match is over
+    if (!this.transport.redial || !this.transport.isOpen || (this.post && this.lastPongAt === -Infinity)) return;
+    this.silentMs += step;
+    if (this.silentMs > DEAD_MS) this.transport.redial();
+  }
+
+  /** the link is down, or reads open and has gone silent */
+  private lost(): boolean {
+    return !this.connected || this.silentMs > (globalThis.navigator?.onLine === false ? SILENT_OFFLINE_MS : SILENT_MS);
   }
 
   /** ms since a watcher's last snapshot, while the server still answers and the match is running; else 0 */
@@ -418,7 +449,7 @@ export class ServerSession implements NetSession {
     // smoothness bucket: jitter dominates the visual feel, latency is secondary.
     // reconnecting ⇒ always poor; unmeasured ⇒ null (HUD shows "measuring…")
     let quality: NetStatus['quality'] = null;
-    if (!this.connected) {
+    if (this.lost()) {
       quality = 'poor';
     } else if (rttMs !== null && jitterMs !== null) {
       if (rttMs < 90 && jitterMs < 12) quality = 'good';
@@ -426,7 +457,7 @@ export class ServerSession implements NetSession {
       else quality = 'poor';
     }
     return {
-      waitingFor: this.failed ? null : !this.connected ? 'server' : this.quietFor() > QUIET_MS ? 'drivers' : null,
+      waitingFor: this.failed ? null : this.lost() ? 'server' : this.quietFor() > QUIET_MS ? 'drivers' : null,
       desync: false,
       peers: this.otherRobots,
       failed: this.failed,
@@ -532,6 +563,7 @@ export class ServerSession implements NetSession {
 
   private onMessage(data: string): void {
     if (this.refused) return; // over: nothing still in flight may reopen it
+    this.silentMs = 0;
     // ⚠️ A FRAME IS UNTRUSTED INPUT, AND ON LAN IT COMES FROM ANOTHER PLAYER'S BROWSER
     // (`DataChannelTransport`), not from our own server. `decodeServerMsg` is a bare
     // `JSON.parse`, so malformed bytes throw — and the `null` literal parses FINE and then

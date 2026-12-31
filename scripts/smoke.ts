@@ -61424,7 +61424,7 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
       !fresh(1_000_000, null) && !fresh(1_000_000, {}) && !fresh(1_000_000, mark, 'BCD235'));
   check('room links: the code goes in the fragment only, and every in-app way out (a match start, Leave) drops it',
     /`\$\{origin\}\/\$\{game\}\/lobby\$\{roomHash\(code, region\)\}`/.test(readFileSync('src/ui/roomLink.ts', 'utf8')) &&
-      /setRoomAsk\(null\);\n    dropRoomAddress\(\);[\s\S]{0,700}pushRoute\(url\)/.test(appSrc));
+      /setRoomAsk\(null\);\n    dropRoomAddress\(\);(?:(?!\n  \};\n)[\s\S])*pushRoute\(url\)/.test(appSrc));
   check('⚠️ room links: signing in sends the auth server no room code, and the seat’s secret is kept out of what waits for the way back',
     !/callbackURL: window\.location\.href/.test(readFileSync('src/ui/AuthPanel.tsx', 'utf8')) &&
       /const mark = shown\?\.note && \{ \.\.\.shown\.note, seat: null, at: Date\.now\(\) \};/.test(readFileSync('src/ui/roomLink.ts', 'utf8')));
@@ -61618,9 +61618,9 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
   const dir = mkdtempSync(joinPath(tmpdir(), 'dsim-link-'));
   const { pathToFileURL } = await import('node:url');
   const { build } = await import('esbuild');
-  const entry = { contents: "export * from './src/net/serverSession'; export * from './src/net/activeGame';", resolveDir: '.', sourcefile: 'session.ts' }; // one page's modules
+  const entry = { contents: "export * from './src/net/serverSession'; export * from './src/net/activeGame'; export * from './src/net/transport';", resolveDir: '.', sourcefile: 'session.ts' }; // one page's modules
   await build({ stdin: entry, bundle: true, platform: 'node', format: 'esm', outfile: joinPath(dir, 'session.mjs'), define: { 'import.meta.env': '{}' }, loader: { '.wasm': 'binary' }, logLevel: 'silent' });
-  const { ServerSession, saveActiveGame } = (await import(pathToFileURL(joinPath(dir, 'session.mjs')).href)) as typeof import('../src/net/serverSession') & typeof import('../src/net/activeGame');
+  const { ServerSession, saveActiveGame, WebSocketTransport } = (await import(pathToFileURL(joinPath(dir, 'session.mjs')).href)) as typeof import('../src/net/serverSession') & typeof import('../src/net/activeGame') & typeof import('../src/net/transport');
   rmSync(dir, { recursive: true, force: true });
   const { linkCard } = await import('../src/net/linkCard');
   const otherTab = await import('../src/net/activeGame'); // a second copy of the module: another tab
@@ -61646,11 +61646,10 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
   let skew = 0;
   performance.now = () => real() + skew;
   const later = (ms: number): Promise<void> => { skew += ms; return new Promise((r) => setTimeout(r, 350)); }; // one probe of the ping timer
-  const mk = (code: string, watch = false, lan?: boolean, custom = false) => {
+  const mk = (code: string, watch = false, lan?: boolean, custom = false, tx = new Tx(lan)) => {
     const got: Frame[] = [];
     const room = new Room(code, () => {}, (custom ? { kind: 'versus', game: 'decode' } : { kind: 'record', record: 'solo', game: 'decode' }) as never);
     const player = { clientId: 'A', name: 'a', teamName: '', teamNumber: 1, alliance: 'blue', startIndex: 0, ready: true, spec: { ...DEFAULT_SPEC }, assists: { ...DEFAULT_ASSISTS } };
-    const tx = new Tx(lan);
     const frames: Frame[] = [];
     let link = 0; // a frame sent down a link that has been replaced goes nowhere
     const down = (): ((m: Frame) => void) => { const at = link; return (m) => { got.push(m); if (!watch && at === link) tx.say(m); }; };
@@ -61686,7 +61685,7 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
     };
     const blip = (): void => { lose(); back(); };
     const finish = (): void => { for (let i = 0; i < 20000 && !(room as any).finalized; i++) (room as any).runTurn(1); };
-    return { room, tx, s, token, blip, lose, back, finish, count: (t: string) => (watch ? frames : got).filter((m) => m.t === t).length, forget: () => { gone = true; }, end: () => { s.dispose(); (room as any).stop?.(); } };
+    return { room, tx, s, token, blip, lose, back, finish, watchAgain: toWatcher, unlink: () => { link++; }, count: (t: string) => (watch ? frames : got).filter((m) => m.t === t).length, forget: () => { gone = true; }, end: () => { s.dispose(); (room as any).stop?.(); } };
   };
   const where = { watching: false, over: false, hosting: false };
   {
@@ -61834,6 +61833,115 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
     check(`⚠️ link: ${watch ? 'a watcher' : 'a driver on a half-dead link'} who missed the room going back to its lobby goes there too`,
       recycled && JSON.stringify(lobby) === JSON.stringify([watch ? 'W' : 'A', watch]), `${recycled} ${JSON.stringify(lobby)}`);
     g.end();
+  }
+  {
+    // A NETWORK THAT GOES WITHOUT CLOSING THE SOCKET: the real transport over a socket the test can cut or slow down
+    const every = globalThis.setInterval;
+    const realWs = globalThis.WebSocket;
+    const lines = new Map<string, Line>(); // by url, one a transport
+    class Sock {
+      static OPEN = 1;
+      readyState = 0;
+      code?: number;
+      onopen?: () => void;
+      onmessage?: (e: { data: string }) => void;
+      cut = false; // nothing gets through any more, either way
+      constructor(readonly url: string) {
+        queueMicrotask(() => { lines.get(url)!.socks.push(this); this.readyState = 1; this.onopen?.(); });
+      }
+      send(d: string): void { if (!this.cut) lines.get(this.url)!.peer(JSON.parse(d)); }
+      close(code?: number): void { this.readyState = 2; this.code = code; lines.get(this.url)!.closed(); }
+    }
+    class Line extends WebSocketTransport {
+      socks: Sock[] = [];
+      peer: (m: Frame) => void = () => {};
+      closed: () => void = () => {};
+      lag = 0;
+      due: { at: number; to: Sock; m: Frame }[] = [];
+      probe: () => void = () => {};
+      constructor(url: string) { super(url); lines.set(url, this); }
+      say(m: Frame): void { this.due.push({ at: performance.now() + this.lag, to: this.socks.at(-1)!, m }); }
+      flush(): void {
+        const now = performance.now();
+        const ready = this.due.filter((f) => f.at <= now);
+        this.due = this.due.filter((f) => f.at > now);
+        for (const f of ready) if (!f.to.cut) f.to.onmessage?.({ data: JSON.stringify(f.m) });
+      }
+    }
+    globalThis.WebSocket = Sock as never;
+    const open = async (code: string, watch = false) => {
+      const tx = new Line(`ws://${code}`);
+      await Promise.resolve();
+      globalThis.setInterval = ((fn: () => void, ms: number) => (ms === 300 ? ((tx.probe = fn), 0) : every(fn, ms))) as never;
+      const g = mk(code, watch, undefined, false, tx as never);
+      globalThis.setInterval = every;
+      tx.closed = g.unlink;
+      if (watch) tx.onReopen(() => { g.room.detach('W'); g.watchAgain(); }); // the lobby client's half
+      /** `n` probes `ms` apart, each before the frames that came meanwhile, as after a stall; the states seen on the way */
+      const run = (n: number, ms = 300): string => {
+        const seen = new Set<string>();
+        for (let i = 0; i < n; i++) { skew += ms; if (watch) g.room.advanceForTest(2); tx.probe(); seen.add(String(g.s.status().waitingFor)); tx.flush(); }
+        return [...seen].join();
+      };
+      const now = (): string => String(g.s.status().waitingFor);
+      return { g, tx, run, now };
+    };
+    for (const watch of [false, true]) {
+      const { g, tx, run, now } = await open(`dead${watch}`, watch);
+      g.room.advanceForTest(60);
+      const fine = run(40);
+      tx.socks[0].cut = true;
+      const early = run(15);
+      run(3);
+      const told = now();
+      run(16);
+      const waits = tx.socks[0].readyState;
+      run(8);
+      const { readyState, code } = tx.socks[0];
+      await new Promise((r) => setTimeout(r, 1500)); // the transport's own second before it dials again
+      run(2);
+      check(`⚠️ link: ${watch ? 'a watcher' : 'a driver'} whose network goes with the socket still open is told in about 5 s, and a new socket takes the place back`,
+        fine === 'null' && early === 'null' && told === 'server' && waits === 1 && readyState === 2 && code === 4003 && tx.socks.length === 2 && now() === 'null' && !g.s.status().failed && (watch || g.count('rejoined') === 1),
+        JSON.stringify([fine, early, told, waits, readyState, code, tx.socks.length, now(), g.count('rejoined'), g.s.status().ended]));
+      g.end();
+    }
+    {
+      const { g, tx, run, now } = await open('late');
+      g.room.advanceForTest(60);
+      tx.lag = 2000;
+      const slow = run(400);
+      tx.lag = 9000;
+      run(28);
+      const told = now();
+      run(5); // the first of the later answers is here
+      check('⚠️ link: answers 2 s late show nothing; 9 s late they show the card until the first one comes, on the same socket',
+        slow === 'null' && told === 'server' && run(100) === 'null' && tx.socks.length === 1 && tx.socks[0].readyState === 1, JSON.stringify([slow, told, now(), tx.socks.length]));
+      g.end();
+    }
+    {
+      const { g, tx, run, now } = await open('hidden');
+      g.room.advanceForTest(60);
+      const hidden = [run(60, 1000), run(10, 60_000), run(30, 0), run(3, 20_000)].join();
+      tx.socks[0].cut = true;
+      run(7, 1000);
+      check('⚠️ link: a hidden tab’s slow timers, their burst and a long stall show nothing, and a lost network still does',
+        hidden === 'null,null,null,null' && now() === 'server' && tx.socks.length === 1, JSON.stringify([hidden, now()]));
+      g.end();
+    }
+    {
+      const { g, tx, run, now } = await open('oldserver');
+      const peer = tx.peer;
+      tx.peer = (m) => { if (m.t !== 'ping') peer(m); };
+      g.finish();
+      tx.flush();
+      const quiet = run(100);
+      const tab = mk('lantab', false, true);
+      check('link: a server that answers no probe is not taken for a lost one on the results, and a LAN tab’s link is left to the browser',
+        quiet === 'null' && now() === 'null' && tx.socks.length === 1 && !!g.s.getMatchResult() && !('redial' in tab.tx), JSON.stringify([quiet, tx.socks.length]));
+      tab.end();
+      g.end();
+    }
+    globalThis.WebSocket = realWs;
   }
   performance.now = real;
   const gv = readFileSync('src/ui/GameView.tsx', 'utf8');

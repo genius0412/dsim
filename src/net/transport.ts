@@ -51,6 +51,9 @@ export interface Transport {
   /** could not (re)connect within the retry budget — give up */
   onFail(cb: () => void): void;
   close(): void;
+  /** Give up on an open connection that has gone silent and reconnect, through `onDown` and `onReopen`.
+   *  Absent on a LAN tab's link: the browser watches that one itself (`iceconnectionstatechange`). */
+  redial?(): void;
   readonly isOpen: boolean;
   /** the far end is a room in a player's browser tab */
   readonly lan?: boolean;
@@ -78,6 +81,8 @@ const RECONNECT_JITTER_MS = 400;
 const CONNECT_TIMEOUT_MS = 8000;
 /** the close code a server uses to release an idle socket; never reconnected (server/index.ts) */
 export const IDLE_CLOSE_CODE = 4002;
+/** the close code of a socket we gave up on. A plain `close()` reads as the player leaving, which frees the seat. */
+const DEAD_CLOSE_CODE = 4003;
 
 export class WebSocketTransport implements Transport {
   /**
@@ -131,14 +136,7 @@ export class WebSocketTransport implements Transport {
       this.connectTimer = null;
       if (this.disposed || this.ws !== ws) return;
       if (ws.readyState === WebSocket.OPEN) return; // opened in the same turn; nothing to do
-      ws.onopen = ws.onclose = ws.onerror = ws.onmessage = null;
-      try {
-        ws.close();
-      } catch {
-        /* already tearing down */
-      }
-      this.downCb?.();
-      this.scheduleReconnect();
+      this.abandon(ws);
     }, CONNECT_TIMEOUT_MS);
     ws.onmessage = (e) => {
       if (typeof e.data === 'string') this.messageCb?.(e.data);
@@ -170,6 +168,22 @@ export class WebSocketTransport implements Transport {
       this.scheduleReconnect();
     };
     ws.onerror = () => {}; // a close event always follows; reconnect drives there
+  }
+
+  /** drop a socket that will never close by itself, and go to the next attempt */
+  private abandon(ws: WebSocket): void {
+    ws.onopen = ws.onclose = ws.onerror = ws.onmessage = null;
+    try {
+      ws.close(DEAD_CLOSE_CODE);
+    } catch {
+      /* already tearing down */
+    }
+    this.downCb?.();
+    this.scheduleReconnect();
+  }
+
+  redial(): void {
+    if (!this.disposed && this.ws?.readyState === WebSocket.OPEN) this.abandon(this.ws);
   }
 
   private scheduleReconnect(): void {
