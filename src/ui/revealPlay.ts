@@ -1,7 +1,7 @@
 import type { Alliance } from '../types';
-import { BAR_MS, BEST_WAIT_MS, PUSH_MS, revealTimes, SKIP_MS, STRIKE_MS, SWEEP_MS } from './revealPlan';
+import { BAR_MS, BEST_WAIT_MS, DROP_MS, PUSH_MS, revealTimes, SKIP_MS, STRIKE_MS, SWEEP_MS } from './revealPlan';
 import { watchSkip } from './revealSkip';
-import { soundHit, soundStep, soundStop, soundSuspense, type RevealBus } from './revealSound';
+import { soundCard, soundDone, soundHit, soundStep, soundStop, soundSuspense, type RevealBus } from './revealSound';
 
 /**
  * THE FINAL SCORE, PLAYED IN (owner, 2026-12-26: "Final score showing is not grand at all. It needs to be
@@ -15,6 +15,10 @@ import { soundHit, soundStep, soundStop, soundSuspense, type RevealBus } from '.
  * ⚠️ NOTHING OVERSHOOTS, SPRINGS, POPS OR DRAWS BACK (owner: "the little bounce animation is very ai-like and
  * sloppy"). Everything arrives on one curve that starts at speed and slows to a stop (`OUT`), and what
  * makes it hit is that the light, the sound and the first frame of the push are one frame.
+ *
+ * A REFEREE'S CARD is shown between the count and the verdict, on the panel of the alliance that got it, as at an
+ * event: the count is what was earned, the card goes up, a red one's total drops to 0, and then the winner is
+ * called. Nothing before the card's own beat says there is one.
  *
  * MOTION: transform and opacity only, every one a Web Animation, so the compositor owns it while React and
  * the match poll go on. Where things start is MEASURED: the stylesheet has the count's own layout
@@ -30,7 +34,7 @@ export interface RevealHandle {
 }
 
 interface Play {
-  /** the running totals after each section, a column each */
+  /** the running totals after each section, a column each, up to what was EARNED: a red card takes it away after */
   totals: readonly (readonly number[])[];
   finals: readonly number[];
   /** null on a run with no opponent */
@@ -40,6 +44,8 @@ interface Play {
   /** the viewer's own win (or a watcher's); null for a tie */
   won: boolean | null;
   brisk: boolean;
+  /** the colours of the cards on the screen */
+  cards: readonly ('yellow' | 'red')[];
   /** what can land while it is running, read when it is needed */
   run: () => { pending: boolean; best: 'wr' | 'pb' | null };
   bus: RevealBus | null;
@@ -60,13 +66,14 @@ interface Spot {
 
 export function playReveal(root: HTMLElement, p: Play): RevealHandle {
   const single = p.winner === null;
-  const nought = single && p.finals[0] === 0;
+  const earned = p.totals[p.totals.length - 1] ?? p.finals;
+  const nought = single && earned[0] === 0;
   const W = root.clientWidth;
   const H = root.clientHeight;
   const land = W > H;
   const $ = (s: string): HTMLElement | null => root.querySelector<HTMLElement>(s);
   const all = (s: string): HTMLElement[] => [...root.querySelectorAll<HTMLElement>(s)];
-  const times = revealTimes({ groups: p.totals.length, finals: p.finals, winner: p.winner, brisk: p.brisk });
+  const times = revealTimes({ groups: p.totals.length, finals: earned, winner: p.winner, cards: p.cards, brisk: p.brisk });
 
   // ---- both layouts, read off the stylesheet
   const halves = all('.rv-half').map((el) => ({
@@ -95,7 +102,8 @@ export function playReveal(root: HTMLElement, p: Play): RevealHandle {
   });
   const rest = read();
   root.dataset.at = 'count';
-  const count = single ? rest : read();
+  // a run has one layout, except for where a card is held up
+  const count = single && !p.cards.length ? rest : read();
   root.dataset.at = 'rest';
 
   // ---- every animation, so a skip can take each from where it is
@@ -168,8 +176,7 @@ export function playReveal(root: HTMLElement, p: Play): RevealHandle {
       made.length = 0;
       for (const { el, frame } of at) made.push(el.animate([frame, {}], { duration: SKIP_MS, easing: 'ease-out' }));
     } else if (p.bus) {
-      const { out } = p.bus;
-      window.setTimeout(() => out.disconnect(), 3000);
+      soundDone(p.bus, 3000);
     }
     p.onRest();
   };
@@ -202,6 +209,31 @@ export function playReveal(root: HTMLElement, p: Play): RevealHandle {
     const shade = el.querySelector('.rv-shade');
     if (shade) move(shade, [{ opacity: 0.44 }, { opacity: getComputedStyle(shade).opacity }], ms, at, 'ease-out');
   };
+  /** the parts on a panel, from where the count has them to where they rest */
+  const settle = (h: (typeof halves)[number], i: number, at: number): void =>
+    h.parts.forEach((e, k) => {
+      const [a, b] = [count.parts[i][k], rest.parts[i][k]];
+      const from = `translate(${a.x - b.x}px, ${a.y - b.y}px) scale(${a.size / b.size})`;
+      move(e, [{ transform: from }, { transform: 'none' }], PUSH_MS, at);
+      // its words are not read through the number on the way past it
+      if (e.matches('.rv-card-text')) move(e, [{ opacity: 1 }, { opacity: 0, offset: 0.08 }, { opacity: 0, offset: 0.5 }, { opacity: 1 }], PUSH_MS, at, 'linear');
+    });
+  // the cards, up from behind the number; a red one's line and its drop come under it
+  for (const colour of ['yellow', 'red'] as const) {
+    const at = times[colour];
+    if (at === null) continue;
+    for (const e of all(`.rv-card.${colour}`)) move(e, [{ opacity: 0, transform: `translateY(${0.16 * H}px)` }, { opacity: 1, transform: 'none' }], 620, at);
+    cue(at, () => p.bus && soundCard(p.bus, colour));
+  }
+  if (times.drop !== null) {
+    rise(groups[p.totals.length], times.drop, 0.018 * Math.min(W, H));
+    cue(times.drop, () => {
+      p.finals.forEach((v, i) => v !== earned[i] && run(i, v, DROP_MS));
+      if (p.bus) soundStep(p.bus, 0);
+      const shade = single && !nought && halves[0].el.querySelector('.rv-shade');
+      if (shade) move(shade, [{ opacity: 0 }, { opacity: 0.44 }], DROP_MS, 0, 'ease-out');
+    });
+  }
   /** the actions, up from the foot, and the screen is the player's */
   const finish = (at: number): void => {
     cue(at, () => {
@@ -212,12 +244,13 @@ export function playReveal(root: HTMLElement, p: Play): RevealHandle {
   if (single) {
     const h = halves[0];
     for (const e of [h.panel, h.side]) move(e, [{ transform: slide(away[0]) }, { transform: 'none' }], SWEEP_MS);
-    cue(300, () => run(0, p.finals[0], STRIKE_MS - 300, 1.8));
+    cue(300, () => run(0, earned[0], STRIKE_MS - 300, 1.8));
     times.steps.forEach((at, i) => cue(at, () => p.bus && soundStep(p.bus, i)));
     // THE HIT, on the strike in the results sound: the last figure and the light are one frame
     if (nought) light(h.el, STRIKE_MS, 500);
     else {
-      light(h.el, STRIKE_MS, 40);
+      if (p.finals[0]) light(h.el, STRIKE_MS, 40);
+      else move(h.el.querySelector('.rv-shade'), [{ opacity: 0.44 }, { opacity: 0 }], 40, STRIKE_MS, 'ease-out');
       flash(h.el, 0.6, STRIKE_MS);
       cue(STRIKE_MS, () => p.bus && soundHit(p.bus, 'solo'));
     }
@@ -232,6 +265,7 @@ export function playReveal(root: HTMLElement, p: Play): RevealHandle {
       }
       finish(clock + (best ? times.bestHoldMs : times.holdMs));
     };
+    if (p.cards.length) settle(h, 0, times.verdict);
     cue(times.verdict, ask);
   } else {
     const at = times.verdict;
@@ -239,11 +273,7 @@ export function playReveal(root: HTMLElement, p: Play): RevealHandle {
       const wait = count.edges[i] - rest.edges[i];
       twice(h.panel, slide(wait + away[i]), slide(wait), at);
       move(h.side, [{ transform: slide(away[i]) }, { transform: 'none' }], SWEEP_MS);
-      h.parts.forEach((e, k) => {
-        const [a, b] = [count.parts[i][k], rest.parts[i][k]];
-        const from = `translate(${a.x - b.x}px, ${a.y - b.y}px) scale(${a.size / b.size})`;
-        move(e, [{ transform: from }, { transform: 'none' }], PUSH_MS, at);
-      });
+      settle(h, i, at);
       light(h.el, at, h.el.classList.contains('win') ? 40 : 420);
     });
     if (col && count.col && rest.col) {

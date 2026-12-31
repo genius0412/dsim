@@ -1,4 +1,5 @@
 import { scheduleCueVoices } from '../audio';
+import { CUE_VOICES } from '../penaltyFeed';
 
 /**
  * THE SCORE REVEAL'S SOUND, over the field's own results recording. Synthesized like every other effect
@@ -8,6 +9,8 @@ import { scheduleCueVoices } from '../audio';
 export interface RevealBus {
   ctx: AudioContext;
   out: GainNode;
+  /** the referee's cards, on the player's penalties level */
+  cards: GainNode;
   noise: AudioBuffer;
 }
 
@@ -57,6 +60,10 @@ export function soundStep(b: RevealBus, i: number): void {
     { kind: 'tone', f0: f, f1: f, dur: 0.24, vol: 0.13, at: 0, wave: 'triangle' },
   ]);
 }
+
+/** a card goes up: the cue the game has for it */
+export const soundCard = (b: RevealBus, colour: 'yellow' | 'red'): void =>
+  scheduleCueVoices(b.ctx, b.cards, CUE_VOICES[colour], 1, b.ctx.currentTime, b.noise);
 
 /** the held breath before the last line of a close match: a rising swell that stops dead */
 export function soundSuspense(b: RevealBus, ms: number): void {
@@ -108,7 +115,14 @@ export function soundHit(b: RevealBus, hit: RevealHit): void {
 /** a skip: out in a tenth of a second, then gone */
 export function soundStop(b: RevealBus): void {
   const t = b.ctx.currentTime;
-  b.out.gain.cancelScheduledValues(t);
-  b.out.gain.setTargetAtTime(0, t, 0.035);
-  window.setTimeout(() => b.out.disconnect(), 300);
+  for (const { gain } of [b.out, b.cards]) {
+    gain.cancelScheduledValues(t);
+    gain.setTargetAtTime(0, t, 0.035);
+  }
+  soundDone(b, 300);
+}
+
+/** nothing more is coming: let the bus go once what is on it has rung out */
+export function soundDone(b: RevealBus, ms: number): void {
+  window.setTimeout(() => [b.out, b.cards].forEach((o) => o.disconnect()), ms);
 }

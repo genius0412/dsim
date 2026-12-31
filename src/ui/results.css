@@ -160,6 +160,7 @@
 .rv-lock {
   position: absolute;
   inset: 0;
+  isolation: isolate;
   transform: skewX(-7deg);
 }
 .red .rv-lock {
@@ -318,11 +319,100 @@
   font-weight: 600;
   line-height: var(--ds-lh-prose);
 }
+/* A REFEREE'S CARD, a line per carded robot. The count holds it up over the number, large (below); the verdict
+   brings it here. Behind the type, so on its way up and down it is never over a figure. */
+.rv-cards {
+  --at: clamp(13px, calc(var(--inner) * 0.1), 22px);
+  position: relative;
+  z-index: -1;
+  list-style: none;
+  margin: calc(var(--at) * 0.7) 0 0;
+  padding: 0;
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: calc(var(--at) * 0.5);
+  width: var(--inner);
+}
 .rv-card {
-  margin-top: var(--ds-s-2);
-  font-size: clamp(16px, calc(var(--inner) * 0.09), 28px);
-  font-weight: 800;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 calc(var(--at) * 0.6);
+  font-size: var(--at);
+}
+/* 3:4, upright out of the lean and then tilted; the rim is what bounds a red card on the red panel */
+.rv-face {
+  flex: none;
+  width: 0.75em;
+  height: 1em;
+  font-size: calc(var(--at) * 2);
+  transform-origin: 0 0;
+}
+.rv-face::before {
+  content: '';
+  display: block;
+  height: 100%;
+  border-radius: 0.06em;
+  background: var(--ds-card-red);
+  box-shadow: 0 0 0 0.035em currentColor;
+  transform: skewX(7deg) rotate(8deg);
+}
+.rv-card.yellow > .rv-face::before {
+  background: var(--ds-card-yellow);
+}
+.rv-card-text {
+  flex: 1 1 5.8em;
+  min-width: 0;
+  max-width: 7.5em;
   line-height: var(--ds-lh-heading);
+  white-space: nowrap;
+  transform-origin: 0 0;
+}
+.rv-card-text > b {
+  display: block;
+  font-weight: 800;
+}
+.rv-card-by {
+  display: flex;
+  font-size: 0.85em;
+  font-weight: 600;
+}
+.rv-card-by > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rv-card-by > span + span {
+  flex: none;
+}
+.rv-card-by > span + span::before {
+  content: '\00a0· ';
+}
+.rv[data-at='count'] .rv-cards {
+  /* from near the top of the panel to the top of the number: one card stands beside the word, two over it */
+  --free: calc(var(--h) * (var(--line) - 0.035) - var(--num) * 0.83 - var(--word) * min(1, var(--cards) - 1));
+  --face: min(calc(var(--wide) * 0.56), calc(var(--free) / var(--cards) * 0.92));
+  --at: min(calc(var(--wide) * 0.073), calc(var(--face) * 0.3));
+  position: absolute;
+  grid-area: auto;
+  top: calc(var(--h) * 0.035);
+  grid-auto-flow: row;
+  gap: calc(var(--free) / var(--cards) * 0.08);
+  margin: 0;
+  width: var(--wide);
+}
+.rv[data-at='count'] .rv-card {
+  flex-flow: row-reverse;
+  align-items: flex-start;
+  column-gap: calc(var(--face) * 0.12);
+}
+.rv.single[data-at='count'] .rv-cards {
+  --free: calc(var(--h) * (var(--line) - 0.035) - var(--num) * 0.83);
+}
+.rv[data-at='count'] .rv-face {
+  font-size: var(--face);
+}
+.rv[data-at='count'] .rv-card-text {
+  flex: none;
 }
 /* what gives the result away waits for it */
 :is(.rv-standing, .rv-card) {
@@ -737,6 +827,24 @@
   .single .rv-who {
     width: var(--inner);
   }
+  /* the cards take one line, or on a loser's narrow panel the room over its small number */
+  .rv-cards {
+    grid-auto-flow: column;
+  }
+  .single .rv-cards {
+    --at: 13px;
+  }
+  .lose .rv-cards {
+    --at: 12px;
+    position: absolute;
+    top: calc(var(--h) * 0.035);
+    grid-auto-flow: row;
+    margin: 0;
+  }
+  .rv.duo[data-at='count'] .rv-cards {
+    --free: calc(var(--h) * (var(--line) - 0.035) - var(--num) * 0.83);
+    --at: min(calc(var(--wide) * 0.05), calc(var(--face) * 0.42));
+  }
   .single .rv-seat {
     grid-template-columns: auto minmax(0, 1fr);
   }
@@ -849,10 +957,50 @@
   .rv:not(.single).ranked .rv-team {
     grid-area: 2 / 2;
   }
-  .rv-card {
+  .rv-cards {
+    --at: 13px;
     grid-area: 2 / 2;
-    margin: 0;
-    font-size: 15px;
+    margin: var(--ds-s-1) 0 0;
+    gap: var(--ds-s-1);
+    width: auto;
+  }
+  .rv:not([data-at='count']) .rv-lock:has(.rv-cards) > .rv-top {
+    grid-row: 1 / 3;
+  }
+  .rv.duo:not(.single, [data-at='count']) .rv-cards {
+    grid-area: 3 / 1 / 4 / 3;
+    grid-auto-flow: column;
+  }
+  .rv.duo:not(.single):has(.rv-cards) {
+    --lose: var(--win);
+  }
+  .rv.single .rv-cards {
+    grid-area: auto;
+  }
+  .single:not([data-at='count']) .rv-face {
+    font-size: 16px;
+  }
+  .single .rv-card-text {
+    display: flex;
+    align-items: baseline;
+    gap: 0.5em;
+    max-width: none;
+  }
+  .rv-face::before {
+    transform: rotate(8deg);
+  }
+  .rv[data-at='count'] .rv-cards {
+    --free: calc(var(--even) * 0.52);
+    --wide: calc(var(--inner) * 0.5 - var(--ds-s-2));
+    top: calc(env(safe-area-inset-top) + var(--ds-s-2));
+    right: var(--pad);
+  }
+  .rv[data-at='count'].duo .rv-cards {
+    --free: calc(var(--even) * 0.33);
+    --at: min(calc(var(--wide) * 0.073), calc(var(--face) * 0.42));
+  }
+  .rv[data-at='count'].single .rv-cards {
+    --free: calc(var(--w) * 0.5);
   }
   .rv:not(.single) .rv-who {
     grid-area: 1 / 2;

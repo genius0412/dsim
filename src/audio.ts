@@ -288,16 +288,21 @@ export class MatchAudio {
   /**
    * A BUS FOR THE SCORE REVEAL (`src/ui/revealSound.ts` writes the notes), at the field cues' level: it
    * sounds over their own results recording. One per reveal, so a skip can fade the lot. Null when muted.
+   * `cards` is the way out for a referee's card, at the penalty cues' own level.
    */
-  revealBus(): { ctx: AudioContext; out: GainNode; noise: AudioBuffer } | null {
+  revealBus(): { ctx: AudioContext; out: GainNode; cards: GainNode; noise: AudioBuffer } | null {
     const level = this.gain(this.gameVolume);
-    if (level <= 0) return null;
+    const cardLevel = this.gain(this.penaltyVolume) * PENALTY_LEVEL;
+    if (level <= 0 && cardLevel <= 0) return null;
     const ctx = this.ensureCtx();
     if (!ctx) return null;
     const out = ctx.createGain();
     out.gain.value = level;
     out.connect(ctx.destination);
-    return { ctx, out, noise: this.noiseBuffer(ctx) };
+    const cards = ctx.createGain();
+    cards.gain.value = cardLevel;
+    cards.connect(ctx.destination);
+    return { ctx, out, cards, noise: this.noiseBuffer(ctx) };
   }
 
   /** filtered noise burst: the percussive part of the mechanical effects */
