@@ -415,8 +415,9 @@ export const SIM_VERSION = 7;
  *      · OVER-POSSESSION: a loose artifact stops counting `POSSESSION_BRIDGE_S` after the robot leaves it, both games.
  *        A driver has time to let one go (`overGrace`), and neither game counts a loose one an opponent is shoving the
  *        robot onto (`POSSESSION_SHOVED_STICK`). The first call (BIOBUZZ G407's WARNING, DECODE G408's MINORs) ends that
- *        time for the match: from then on a robot is called whenever it is over, and every `POSSESSION_REBILL_S` it
- *        stays over (`overFoulDue`). G407 is a WARNING, then a MAJOR and a card each time. Baron's ruling, 2026-12-31.
+ *        time for the match: from then on a robot is called whenever it is over. G408's MINORs repeat every
+ *        `POSSESSION_REBILL_S` it stays over (`overFoulDue`). G407 is a WARNING, then a MAJOR and a card each new time;
+ *        holding on is free, launching with six is a MAJOR and a card (`bb.g407hold`). Baron's ruling, 2026-12-31.
  *      · THE AUTO-TO-TELEOP BREAK, both games: a foul already billed at the buzzer is not billed again for the same
  *        contact, and a count still running at the buzzer starts over (`holdEpisodes`).
  *      · SHOVED THERE, both games: a robot an opponent shoved over the AUTO line pays no G402, and one shoved onto a
@@ -850,8 +851,8 @@ export const SHOVED_HOME_COS = 0.7;
  * foul, so the house rule borrows the number rather than inventing that too.
  *
  * SET THIS TO Infinity TO GET THE RULE AS WRITTEN — nothing else depends on the re-billing. (From `SIM_PATCH` 30 that is
- * one assessment a MATCH: it is also the least time between two fouls when the robot lets go in between, and BIOBUZZ
- * G407's interval for one hold. G407 gives no interval either; 3 s is what G421 has. Baron's ruling, 2026-12-31.)
+ * one assessment a MATCH: it is also the least time between two fouls when the robot lets go in between. BIOBUZZ's
+ * G407 does not repeat: Baron's ruling, 2026-12-31.)
  */
 export const POSSESSION_REBILL_S = 3;
 /**

@@ -6,7 +6,7 @@ import { polyFeature, polyGap, polySatGap } from '../../sim/imported';
 import { cardSubject, foulEventText, warningEventText } from '../../sim/penaltyLog';
 import { robotsEnabled } from '../../sim/match';
 import { awardCard } from '../../sim/scoring';
-import { type ControlGeometry, controlKeyLive, controlledArtifacts, holdEpisodes, isPinning, type OverRule, overFoulDue, overGrace, putThere, ramsAcross } from '../../sim/penalties';
+import { type ControlGeometry, controlKeyLive, controlledArtifacts, holdEpisodes, isPinning, type OverRule, overGrace, putThere, ramsAcross } from '../../sim/penalties';
 import { bbPinPath, bbPinSolid } from './colliders';
 import {
   BB_FLOWER_UNLOCK_S,
@@ -387,6 +387,36 @@ export const BB_CONTROL_REARM_S = 1; // APPROX, s
  * manual prints.
  */
 export const BB_G407_REPEAT_N = 3;
+
+/** G407 (A), "CONTROLS 6 or more SCORING ELEMENTS, moving them to a scoring location": how many are the 6 */
+export const BB_G407_SHOT_N = 6;
+
+/** how far off the robot one may be and still be on it (in, skin to skin): one pushed along bounces */
+const BB_ON_GAP = BB_POLLEN_R; // APPROX
+
+/**
+ * HOW MANY ARE STILL ON THIS ROBOT, MOVING OR NOT: aboard, against it, or against one that is. It says when a time over
+ * has ENDED (`SIM_PATCH` 30). The CONTROL count cannot: it stops with the robot, so a driver who paused with the same
+ * eight in front would be over again.
+ */
+function bbStillOn(world: World, r: RobotState, aboard: ReadonlySet<number> | undefined): number {
+  const isLoose = bbLooseElement(world);
+  const rad = (b: Artifact): number => b.r ?? BB_POLLEN_R;
+  const loose = world.balls.filter((b) => !aboard?.has(b.id) && isLoose(b));
+  const on = loose.filter((b) => {
+    const cp = closestPointOnRobot(r, b.pos);
+    return hyp(b.pos.x - cp.x, b.pos.y - cp.y) <= rad(b) + BB_ON_GAP;
+  });
+  const seen = new Set(on);
+  for (const o of on) { // (`on` grows as it is walked)
+    for (const b of loose) {
+      if (seen.has(b) || hyp(b.pos.x - o.pos.x, b.pos.y - o.pos.y) > rad(b) + rad(o) + POSSESSION_CONTROL_MARGIN) continue;
+      seen.add(b);
+      on.push(b);
+    }
+  }
+  return r.hopper.length + (aboard?.size ?? 0) + on.length;
+}
 
 /** G407 as `overGrace` reads it: four, the mouths that are not lifted or folded, and this field's solids */
 const BB_OVER: OverRule = {
@@ -1136,21 +1166,42 @@ export function updateBiobuzzPenalties(
    * ── FROM `SIM_PATCH` 30 THERE IS ONE LADDER INSTEAD (Baron's rulings, 2026-12-30 and 2026-12-31) ──
    * The first time a robot is over, once it has had the time to let one go (`overGrace`), is the WARNING. Every time
    * after that, for the rest of the match, is a MAJOR and a YELLOW CARD, at once: so the third is a RED (§10.6.1), and
-   * from there on it is MAJORs. A "time" is a new instance (`BB_CONTROL_REARM_S`), or `POSSESSION_REBILL_S` more of the
-   * same hold. A house rule, stricter than Table 10-4, which gives one MAJOR and one card per MATCH and no interval.
+   * from there on it is MAJORs.
+   *
+   * A "time" lasts until the extra ones have been off the robot for `BB_CONTROL_REARM_S` (`bbStillOn`), however long
+   * that is and however often it stops: HOLDING ON COSTS NOTHING MORE. Table 10-4 gives no interval either. What the
+   * manual does punish is (A), six or more taken to a scoring location, so LAUNCHING one while still holding six
+   * (`BB_G407_SHOT_N`) makes a time that had only drawn the WARNING a MAJOR and a YELLOW CARD, once. A house rule still,
+   * stricter than Table 10-4 in one thing: that gives one MAJOR and one card per MATCH.
    */
   for (const r of world.robots) {
     const controlled = counts.get(r.id) ?? 0;
     if (v30) {
       // one ladder a robot climbs all match: the WARNING, then a MAJOR and a card every time (Baron's ruling, 2026-12-31)
-      if (r.passive || controlled <= BB_CONTROL_LIMIT) continue;
-      const again = !g407open(r);
-      pen.episodes[`g407-${r.id}`] = world.time;
-      const warned = pen.overFoul?.[r.id] !== undefined;
-      if (!overFoulDue(world, r, again)) continue;
-      pen.controlInstances[r.id] = (pen.controlInstances[r.id] ?? 0) + 1;
-      if (warned) bbG407Strategic(world, r, v13, `G407 REPEATED CONTROL of ${BB_CONTROL_LIMIT + 1}+ elements`);
-      else bbAwardFoul(world, r.alliance, 'warning', `G407 CONTROL of ${BB_CONTROL_LIMIT + 1}+ elements`, r);
+      if (r.passive) continue;
+      const over = controlled > BB_CONTROL_LIMIT;
+      let hold = g407open(r) ? bb.g407hold?.[r.id] : undefined;
+      if (!over && !hold) {
+        if (bb.g407hold) delete bb.g407hold[r.id];
+        continue;
+      }
+      if (!hold) {
+        const warned = pen.overFoul?.[r.id] !== undefined;
+        hold = (bb.g407hold ??= {})[r.id] = warned ? { major: true } : {};
+        if (!warned) (pen.overFoul ??= {})[r.id] = world.time; // (its time to let go is spent)
+        pen.controlInstances[r.id] = (pen.controlInstances[r.id] ?? 0) + 1;
+        if (warned) bbG407Strategic(world, r, v13, `G407 REPEATED CONTROL of ${BB_CONTROL_LIMIT + 1}+ elements`);
+        else bbAwardFoul(world, r.alliance, 'warning', `G407 CONTROL of ${BB_CONTROL_LIMIT + 1}+ elements`, r);
+      }
+      if (hold.shot && !hold.major) {
+        hold.major = true;
+        bbG407Strategic(world, r, v13, `G407 STRATEGIC CONTROL of ${BB_CONTROL_LIMIT + 1}+ elements`);
+      }
+      delete hold.shot;
+      const on = bbStillOn(world, r, aboard?.get(r.id));
+      if (controlled >= BB_G407_SHOT_N) hold.six = true;
+      else if (on < BB_G407_SHOT_N) delete hold.six;
+      if (over || on > BB_CONTROL_LIMIT) pen.episodes[`g407-${r.id}`] = world.time;
       continue;
     }
 
