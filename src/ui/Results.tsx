@@ -781,8 +781,8 @@ export function Results({
       </div>
       {cards[i].length > 0 && (
         <ul className="rv-cards" style={{ '--cards': cards[i].length } as CSSProperties}>
-          {cards[i].map((x) => (
-            <li key={`${x.colour} ${x.who}`} className={`rv-card ${x.colour}`}>
+          {cards[i].map((x, n) => (
+            <li key={`${x.colour} ${x.who} ${n}`} className={`rv-card ${x.colour}`}>
               <i className="rv-face" data-f aria-hidden="true" />
               <span className="rv-card-text" data-f>
                 <b>{x.what}</b>

@@ -28737,6 +28737,7 @@ const dumperSetup = (): RobotSetup => {
   const only = new ToastFeed();
   only.push(card, 'red', 0);
   only.push(card, null, 0);
+  only.push('YELLOW CARD - a line the parser rejects', null, 0);
   check('foul log: a card has no line in a match, for a driver or a watcher, and its foul keeps its own',
     card.startsWith('YELLOW CARD') && only.shown(0).length === 0 && face(f.shown(1100)[0]) === face(shown[0]) && !JSON.stringify(f.shown(1100)).includes('CARD'), face(f.shown(1100)[0]));
   const other = new ToastFeed();
@@ -28866,6 +28867,7 @@ const dumperSetup = (): RobotSetup => {
   const r = { alliance: 'red', colour: 'red', who: '#7', rule: null, mine: true } as const;
   check('results: a card names its robot and its rule, the red first, and the viewer’s own is YOU', named([y, r], true, 1) === 'red: Red card · YOU | yellow: Yellow card · #4239 · G407', named([y, r], true, 1));
   check('results: ...and one nobody here saw given is still there, without a name', named([y], true, 2) === 'red: Red card | yellow: Yellow card · #4239 · G407 | yellow: Yellow card', named([y], true, 2));
+  check('results: two carded robots of one name show no rule, neither being known', named([y, { ...y, colour: 'red' }], false, 1) === 'red: Red card · #4239 | yellow: Yellow card · #4239', named([y, { ...y, colour: 'red' }], false, 1));
   check('results: the panel draws that line from the match’s own count', readFileSync('src/ui/Results.tsx', 'utf8').includes('carded[i], hud.cardCounts?.[a].yellow)') && readFileSync('src/game.ts', 'utf8').includes('cardCounts: w.match.cards'));
 }
 

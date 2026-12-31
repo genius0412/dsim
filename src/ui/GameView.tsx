@@ -1513,7 +1513,7 @@ function Hud({
     <div className="hud">
       {/* A game that owns its whole bottom bar replaces it wholesale — the shared bar is
           red | timer | blue with a motif, which is not a given for every game. It replaces
-          only the BAR: the chip row below is shared chrome (net, gamepad, cards, spectators)
+          only the BAR: the chip row below is shared chrome (net, gamepad, spectators)
           that every game wants, and a game's own chips go into it through `hudChips`. */}
       {GameScoreBar ? (
         <GameScoreBar hud={hud} />

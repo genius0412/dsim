@@ -149,8 +149,8 @@ const BASELINE = {
   // 29 → 26, 2026-09-22: design review wave 3.
   // 26 → 14, 2026-09-22: design review wave 4. The cinema's #05070b stage is --ds-stage-bg, the
   // alliance chips take their -chip-ink tokens and the prompt chip --ds-gold-ink.
-  // 14 → 12, 2026-11-04: the HUD's card icon inked its Y / R with two literals; the card signal
-  // that replaced it has its own --ds-card-* fills and themed inks.
+  // 14 → 12, 2026-11-04: the HUD's card icon inked its Y / R with two literals; that icon is gone,
+  // and the results' cards are drawn from the --ds-card-* fills.
   'raw-colour': 11,
   // measured 2026-09-22 (design review 14-12), when the rule and the --ds-lh-* tokens landed.
   // 78 on the day; the value-identical ones (1, 1.2, 1.45) and the off-standard 1.5 became

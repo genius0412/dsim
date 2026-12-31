@@ -1598,7 +1598,7 @@ button {
   pointer-events: none;
 }
 
-/* quiet event log on the left edge — no popups over the field */
+/* quiet event log on the left edge; only LET ONE GO and the foul banner leave it */
 .eventlog {
   position: absolute;
   left: 14px;
@@ -1702,6 +1702,22 @@ button {
 }
 .foul-banner.again {
   animation-name: foul-in, log-out-again;
+}
+/* Narrower than 1200 px the centred banner ran into the log's lines, so it stands under them, in their
+   column. Before the `top: 96px` rule, which still pushes it clear of LET ONE GO and the queue chip. */
+@media (max-width: 1199px) and (orientation: landscape), (max-width: 1199px) and (pointer: fine) {
+  :where(.game-root:not(.ph-match)) .foul-banner {
+    position: relative;
+    top: 0;
+    left: auto;
+    transform: none;
+    order: 1;
+    max-width: 100%;
+  }
+  /* the column is too narrow for name and grade side by side: the name takes a line of its own */
+  :where(.game-root:not(.ph-match)) .foul-who {
+    flex-wrap: wrap;
+  }
 }
 /* under LET ONE GO, which has 1.5 s to be acted on, and under the ranked queue's chip */
 .eventlog-over ~ .foul-banner,

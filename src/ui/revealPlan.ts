@@ -152,8 +152,10 @@ export interface CardRow {
 
 /** the cards on a panel, a line per carded robot, the reds first. A card the match counted and `cards` does not name is there without one. */
 export function cardRows(cards: readonly HudCard[], voided: boolean, yellow = 0): CardRow[] {
+  // the rules are kept by name, so two carded robots on an alliance that share one show neither
+  const shared = (c: HudCard): boolean => cards.some((o) => o !== c && o.alliance === c.alliance && o.who === c.who);
   const of = (colour: CardColour): CardRow[] =>
-    cards.filter((c) => c.colour === colour).map((c) => ({ colour, what: colour === 'red' ? 'Red card' : 'Yellow card', who: c.mine ? 'YOU' : c.who, rule: c.rule ? ruleCode(c.rule) : '' }));
+    cards.filter((c) => c.colour === colour).map((c) => ({ colour, what: colour === 'red' ? 'Red card' : 'Yellow card', who: c.mine ? 'YOU' : c.who, rule: c.rule && !shared(c) ? ruleCode(c.rule) : '' }));
   const [reds, yellows] = [of('red'), of('yellow')];
   const more = yellow - yellows.length;
   if (voided && !reds.length) reds.push({ colour: 'red', what: 'Red card', who: '', rule: '' });

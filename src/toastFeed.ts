@@ -112,7 +112,8 @@ export class ToastFeed {
   push(text: string, viewer: Alliance | null, now: number, self?: string): void {
     this.prune(now);
     const line = parsePenaltyEvent(text);
-    if (line?.kind === 'card') return;
+    // nor a card line the parser rejects: it must not print as text
+    if (line?.kind === 'card' || /^(YELLOW|RED) CARD - /.test(text)) return;
     if (!line) {
       this.list.push({ id: ++this.nextId, text, at: now });
       return;
