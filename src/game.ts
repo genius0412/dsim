@@ -347,8 +347,9 @@ const PERF_SERIES_LEN = 100;
  * sparkline allocates nothing at all. */
 const EMPTY_SERIES: readonly number[] = [];
 
-/** one carded robot, as the HUD's card signal (`src/ui/CardSignal.tsx`) draws it */
+/** one carded robot, as the results screen shows it */
 export interface HudCard {
+  alliance: Alliance;
   colour: CardColor;
   /** the robot as the card's event line names it (`cardSubject`) */
   who: string;
@@ -422,9 +423,8 @@ export interface HudSnapshot {
   provisionalPattern: number;
   /** fouls committed BY each alliance (counts, for the HUD chip) */
   fouls: Record<Alliance, { minor: number; major: number }>;
-  /** every CARD on the viewed ALLIANCE's robots, the local robot's first — what the card signal
-   * draws. A card is issued to a TEAM (a robot here) and a RED voids its ALLIANCE's match points,
-   * so a partner's card is this driver's business too. It replaced `card`, the local robot's only. */
+  /** every carded robot on both alliances, the local one first. EMPTY UNTIL THE RESULTS ARE UP: at a
+   * real event a card is shown with the match results, never during the match. */
   cards: HudCard[];
   /** cards shown to each alliance's robots, for the results */
   cardCounts?: World['match']['cards'];
@@ -1963,15 +1963,15 @@ export class GameController {
     this.authPins = null;
   }
 
-  /** the card signal's rows: the viewed alliance's carded robots, the local robot first */
-  private hudCards(w: World, a: Alliance): HudCard[] {
+  /** the carded robots, the local robot first */
+  private hudCards(w: World): HudCard[] {
     const out: HudCard[] = [];
     for (const r of w.robots) {
-      const colour = r.alliance === a ? w.penalties?.carded[r.id] : undefined;
+      const colour = w.penalties?.carded[r.id];
       if (!colour) continue;
       const who = cardSubject(r.spec, r.id, C.simPatchAtLeast(w, 30));
       const mine = !this.spectator && r.id === this.localRobotId;
-      const card: HudCard = { colour, who, rule: this.cardLedger.ruleFor(r.alliance, who, colour), mine };
+      const card: HudCard = { alliance: r.alliance, colour, who, rule: this.cardLedger.ruleFor(r.alliance, who, colour), mine };
       if (mine) out.unshift(card);
       else out.push(card);
     }
@@ -3947,7 +3947,7 @@ export class GameController {
       oppScore: w.match.scores[opp],
       provisionalPattern: w.match.provisionalPattern[a],
       fouls: { red: { ...w.match.fouls.red }, blue: { ...w.match.fouls.blue } },
-      cards: this.hudCards(w, a),
+      cards: w.match.phase === 'post' && (this.settleDone || this.resultLost()) ? this.hudCards(w) : [],
       cardCounts: w.match.cards && structuredClone(w.match.cards),
       voided: w.match.scores[a].voided ?? false,
       fieldCentric: r.fieldCentric,
