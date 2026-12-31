@@ -2899,7 +2899,7 @@ lowered mouths and its solids.
   | 3rd | MAJOR and a second YELLOW CARD, which is a RED (§10.6.1) |
   | after that | MAJOR |
 
-  Once warned there is no time to let one go (`overGrace` reads `pen.overFoul`; only the wall keeps its 2 s), and the line is
+  Once warned there is no time to let one go (`overGrace` reads `pen.overFoul`; only the wall keeps its 2 s, and one that lands on the robot its 1.5 s), and the line is
   `HOLDING 8 · FOUL EVERY 3 S`. A "time" is a new one after `BB_CONTROL_REARM_S` at four or fewer, or `POSSESSION_REBILL_S`, 3 s, more of
   the same hold (`overFoulDue`). So eight never let go is the WARNING, then steps 3, 6 and 9 s later. A YELLOW from G408
   counts: the next step is then the RED.

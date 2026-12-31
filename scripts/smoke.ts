@@ -758,7 +758,7 @@ const GOLDEN: Record<number, Record<string, string[]>> = {
     'decode solo @ patch 29': ['2d126b8eff58a52e', '69880a216f5edbfc', '43fec73b03b36692', 'be59a3d52ce6c79c', 'a366239b68377195', '523dd1a09e25d9a6'],
     'decode 2v2': ['4dd22a434e8d7a43', 'f051428adffd5fbf', '16b7ae90179c6d71', 'e80adbcc059b36e4', '5e1d600544c6ff02', 'c2e9af684822e4ea'],
     'decode 2v2 @ patch 29': ['d3022bac45c08d85', '27a27dbacf93a19e', '30957503e8bb1ace', '0a9156d4ac7e7195', 'f239c0530136017d', 'deab4f9a69fa97a2'],
-    'decode endgame': ['de0863e8fe2c5598', 'f48283325370278f', '99ba8335a8135ad4', '402e405d559507cd'],
+    'decode endgame': ['d642bc845997a381', '86fb7d07d57d135d', 'e30b88c65b8eb761', '7e5e1a95c6d993b6'],
     'decode endgame @ patch 29': ['3b9d810c02bd3914', '1c20b9abda179361', '36656dec80993361', '0e6f99892e5fa0bb'],
     // (2026-12-30, `SIM_PATCH` 30: G06's calls, and the robot in the foul line. Robots and particles do not move)
     'chain 2v2': ['7812f1564d90b2fe', '629eb8e1d65e2a65', 'a5e607c7b0ebe3f1', 'fcb5db6de2d81f66', '84095a6d40b105ba', '03a1d35f00736903'],
@@ -35849,15 +35849,15 @@ const IMP_STANDARD_PINS: Record<string, string> = {
   'decode teleop': 'rr=2385 2830526011:2226150112 1035015855:3293234461 2338123926:2858982848',
   'chain auto': 'rr=1281 628177756:3148586075 3199641062:1566542998 4259352690:3149822245',
   'chain teleop': 'rr=1281 2256841879:3095239556 3284001669:73183289 1872871630:404922659',
-  'biobuzz auto': 'rr=1006 1482377169:1034936550 2857890833:804748867 1072979393:2783786321',
-  'biobuzz teleop': 'rr=1006 2220075045:3375635144 13643033:203494517 2982694781:130033083',
+  'biobuzz auto': 'rr=1006 1482377169:2916705770 2857890833:351187111 1072979393:458086133',
+  'biobuzz teleop': 'rr=1006 2220075045:182362556 13643033:3958796193 2982694781:4196783407',
   // (2026-12-28, `SIM_PATCH` 24, no gate: the four fit 18 in with their intakes out, so those are bolted on and this is the
   // held-down run below. With every intake folding again they are the pins they had: rr=654 999621431:3888180145
   // 874346964:3491993173 and rr=654 2720916475:1466837957 3579239176:3383068796. The 2D rows did not move)
-  'bb3d auto': 'rr=621 1091693818:2071340279 2593190513:2118020369',
-  'bb3d teleop': 'rr=621 3911265362:3120265146 757216137:4208775122',
+  'bb3d auto': 'rr=621 1091693818:899497851 2593190513:1540965717',
+  'bb3d teleop': 'rr=621 3911265362:1699782758 757216137:1712516478',
 };
-// Six rows re-pinned 2026-12-30 for `SIM_PATCH` 30 (when a foul is called, and the robot in its line): robots and artifacts
+// Seven rows re-pinned 2026-12-30 for `SIM_PATCH` 30 (when a foul is called, and the robot in its line): robots and artifacts
 // step as they did. A world stepped under patch 29 lands here.
 const IMP_STANDARD_PINS_PATCH29: Record<string, string> = {
   'decode auto': 'rr=2293 1318016677:716370217 122560760:3618211797 910756242:3042618166',
@@ -35866,6 +35866,7 @@ const IMP_STANDARD_PINS_PATCH29: Record<string, string> = {
   'biobuzz auto': 'rr=1006 1482377169:2970771754 2857890833:512601212 728375077:4114071913',
   'biobuzz teleop': 'rr=1006 2220075045:3375635144 13643033:203494517 2982694781:3095494478',
   'bb3d auto': 'rr=621 4157164654:1604096379 3330888389:523048745',
+  'bb3d teleop': 'rr=621 3911265362:3120265146 757216137:4208775122',
 };
 // The bb3d rows re-pinned 2026-12-26 for `SIM_PATCH` 20: robots start with the intake folded and lift it on a full
 // hopper, so they meet each other 3 in later. It has no gate; with the intakes held down they land here.
@@ -39338,17 +39339,17 @@ function impPlayCheck(g: GameId): void {
 const L2_MECH_PINS: Record<string, string> = {
   // `decode` and `biobuzz` re-recorded 2026-12-30 for `SIM_PATCH` 30 (when an over-possession is one): the physics is
   // unchanged. `biobuzz`'s worldHash halves show it; `decode`'s moved too, because they include the score. The patch-29 runs must still be `L2_MECH_PINS_PATCH29`.
-  decode: 'held=3611 2430428444:3700320878 4058774007:1741989022 2817596130:3307393908',
+  decode: 'held=3611 2430428444:3700320878 4058774007:1741989022 2817596130:1841535154',
   chain: 'held=2913 280568408:432347152 3067491810:3978456955 2730570165:2501872899',
   // both re-recorded 2026-12-28 for `SIM_PATCH` 23, no gate: 2D starts folded, and the 3D scene's ramp tap in its first
   // four ticks is kept (with that tap taken out, the 3D run is bit-identical to the code before)
-  biobuzz: 'held=1956 71225275:208296142 4173909831:2278548810 1463030398:1566016943',
+  biobuzz: 'held=1956 71225275:3819620650 4173909831:2103890094 1463030398:1210784267',
   // EVERY BIOBUZZ ROW HERE AND IN THE `_PATCHn` TABLES was re-recorded 2026-12-29 for `SIM_PATCH` 29, no gate: the dumper with
   // a ramp and two intakes is shorter, its ramp counting as it falls. With only that size undone, all 16 were the pins they had.
   // re-recorded again for `SIM_PATCH` 24, no gate: the intakes that fit 18 in are bolted on. With every intake folding
   // again it is the pin it had, held=706 3769757327:3120077562 997766378:923694026. The 2D one did not move
   // ...and 2026-12-30 for `SIM_PATCH` 30, the worldHash halves unchanged
-  bb3d: 'held=869 2572104423:2606419781 362924910:1087432639',
+  bb3d: 'held=869 2572104423:1343606433 362924910:4273263155',
 };
 const L2_MECH_PINS_PATCH29 = {
   decode: 'held=3611 2049313317:2420555697 2788731338:1198073570 1577943677:3474038497',

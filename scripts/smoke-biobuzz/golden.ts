@@ -62,7 +62,7 @@ const GOLDEN: Record<number, Record<string, string[]>> = {
     // `SIM_PATCH` 30 (2026-12-30): G407's time to let one go, the AUTO-to-TELEOP break, and G402's shoves (`putThere`) and
     // one foul for one crossing. Only penalty state moves; `fixed.ts`
     // pins the physics apart from it. Stamped 29, the scene still lands on the row it had.
-    'biobuzz 2v2 (2d)': ['25e8d6ec972b1b27', 'c7979034d1b14062', '7ae1af8c9891b6d3', '6de898d728fd2781', '96216f4688784783', '59edaded27c0ffa4'],
+    'biobuzz 2v2 (2d)': ['9edc59df5e756131', 'ab787e4507d46288', 'b097275bc992319a', 'b3da93e226b10025', '96216f4688784783', '8175a2c0a67ca942'],
     'biobuzz 2v2 (2d) @ patch 29': ['e73f4f09835c2a5a', '27f64560727c9c70', '9d19f1a53e220eed', 'd64c33f037509580', '3d1bfd2739841cd6', 'a15d7365ecffd994'],
     'biobuzz 2v2 (2d) @ patch 24': ['e73f4f09835c2a5a', 'ca9dfa55fb95560b', 'd5a4bf253edd92fd', 'e4914c7d9db812e8', '9a7617d8fb76888e', '899bbd351320f3a4'],
     'biobuzz 2v2 (2d) @ intake down': ['ec629ae50170c3db', 'dd42346db5c48c39', '6a25e70a06139728', 'a431b847689371f0', '722396467768f8bf', 'd5f347c019f56911'],
@@ -76,8 +76,9 @@ const GOLDEN: Record<number, Record<string, string[]>> = {
     // the intake held down the scene still lands on the row it had, which is '@ intake down'.
     // `SIM_PATCH` 24 (2026-12-28): the StarterBot's intake is bolted on, so this is the '@ intake down' row now. No gate.
     // With every intake folding again it lands on the row it had (a239d1bccdc2451a 44e235b7a46814d7 3a856df47903264a).
-    'biobuzz solo (3d)': ['27a3b3c27b32c55c', 'e12f9c74a7155f49', '10d4acf24b9d3603'],
-    'biobuzz solo (3d) @ intake down': ['27a3b3c27b32c55c', 'e12f9c74a7155f49', '10d4acf24b9d3603'],
+    'biobuzz solo (3d)': ['45c31c15a5da0a99', 'b49995c243dfdf42', 'b63243252933ba3f'],
+    'biobuzz solo (3d) @ patch 29': ['27a3b3c27b32c55c', 'e12f9c74a7155f49', '10d4acf24b9d3603'],
+    'biobuzz solo (3d) @ intake down': ['45c31c15a5da0a99', 'b49995c243dfdf42', 'b63243252933ba3f'],
     'biobuzz solo (3d) @ patch 16': ['d860a0b0ad95d853', '8e848e3749205423', '372d3bfa9ffebddd'],
   },
 };
@@ -274,6 +275,16 @@ export function goldenChecks(check: Check): void {
       name: 'biobuzz solo (3d)',
       game: 'biobuzz',
       build: () => armed(createBiobuzzWorld('match', 32, [setup(0, 'blue', preset(0), 0)], undefined, '3d')),
+      step: biobuzzStep,
+      command: bbCommand,
+      ticks: 900,
+      every: 300,
+    },
+    {
+      name: 'biobuzz solo (3d) @ patch 29',
+      game: 'biobuzz',
+      build: () => armed(createBiobuzzWorld('match', 32, [setup(0, 'blue', preset(0), 0)], undefined, '3d')),
+      patch: 29,
       step: biobuzzStep,
       command: bbCommand,
       ticks: 900,

@@ -1194,7 +1194,8 @@ export interface OverRule {
  * Nor does one an opponent is shoving this robot onto, unless its own driver is really pushing at it too.
  *
  * THE FIRST CALL SPENDS IT for the match (`pen.overFoul`; Baron's ruling, 2026-12-31): from then on a robot is over as
- * soon as it has too many. Only the wall keeps its time, because nothing else tells holding one there from arriving at it.
+ * soon as it has too many. Two keep their time: the wall, because nothing else tells holding one there from arriving at it,
+ * and one that lands on the robot (`on`), because its driver did nothing to get it.
  *
  * `ids` holds the ones in `on` too. `open` is the caller's: this robot's violation has been called and has not ended. Returns the count the rule reads,
  * which is at most the limit until the clock runs out.
@@ -1272,7 +1273,7 @@ export function overGrace(
 
   const n = taken + walled + pushed;
   let t = was?.t ?? 0;
-  if (fouled ? taken + pushed > rule.limit || (t >= 1 && n > rule.limit) : open) t = 1;
+  if (fouled ? taken - (on?.size ?? 0) + pushed > rule.limit || (t >= 1 && n > rule.limit) : open) t = 1;
   else if (t >= 1) t = 0; // that one is over: the next has its own grace
   else if (taken > rule.limit) t += dt / C.POSSESSION_TAKE_S;
   else if (taken + walled > rule.limit) t += dt / C.POSSESSION_WALL_S;
