@@ -403,7 +403,7 @@ that season has none) — then the bind panels —
   never a partner's or an opponent's. Watching a match shows none, and a replay has no event log.
 - **A CARD IS TOLD IN WORDS IN A MATCH, AND SHOWN WITH THE RESULTS** (2026-12-31, asked for by Baron; ⚠️ awaiting the
   owner's OK). The foul banner says it the moment it is given: a `.foul-card` chip in the card's colour, `YELLOW CARD`, or
-  `2ND YELLOW = RED CARD` for the second (`ToldCard`, `src/toastFeed.ts`). A foul and the card it brings are ONE banner
+  `RED CARD` for the second (`ToldCard`, `src/toastFeed.ts`). A foul and the card it brings are ONE banner
   (same tick, robot and rule code); a card with no foul has its own, without points. It is over every foul for
   `FOUL_TOAST_MS`, and when several come together each has `CARD_TURN_MS` to itself, the viewer's own first, so none is lost; its cue sounds, and a foul repeating under it does not tell it again. There is no picture: the
   CARD SIGNAL panel that stood in the status cluster is deleted, and `HudSnapshot.cards` (from `CardLedger`, which keeps the rule)

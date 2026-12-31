@@ -182,7 +182,9 @@
      --ds-gold is SUPPORTER, and --ds-red is the ALLIANCE red. Fills only, never type. */
   --ds-card-yellow: #ffd31a;
   --ds-card-red: #e8283c;
-  --ds-card-ink: #000000; /* white on the red is 4.4:1 */
+  --ds-card-ink: #1a1500; /* on the yellow */
+  --ds-card-red-told: #b00f24; /* the banner's red: white type on it, and darker than --ds-red-chip beside it */
+  --ds-card-red-ink: #ffffff;
 
   /* ---- THE THREE REWARD HUES — one job each, all CATEGORY 2 (fills with fixed ink) ----
        --ds-gold          SUPPORTER. Paid for. The ♥ badge and its membership surfaces.

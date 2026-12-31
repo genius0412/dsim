@@ -287,7 +287,7 @@ const hudPairs = (t) => {
     ['HUD .foul-banner.red', t('--ds-red-chip-ink'), t('--ds-red-chip'), AA],
     ['HUD .foul-banner.blue', t('--ds-blue-chip-ink'), t('--ds-blue-chip'), AA],
     ['HUD .foul-card.yellow', t('--ds-card-ink'), t('--ds-card-yellow'), AA],
-    ['HUD .foul-card.red', t('--ds-card-ink'), t('--ds-card-red'), AA],
+    ['HUD .foul-card.red', t('--ds-card-red-ink'), t('--ds-card-red-told'), AA],
 
     // The standing "you are still queued" chip — the one menu-shell surface that
     // ALSO floats over the field. Its fill is the panel, so its ink is measured

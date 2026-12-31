@@ -161,7 +161,7 @@ export class ToastFeed {
     let card = prev?.foul?.card;
     if (line.kind === 'card') {
       const by = said.banner!.who === 'YOUR' ? 'your' : said.banner!.who;
-      card = { colour: line.colour, said: line.colour === 'red' ? `${by} second yellow card, a red card` : `${by} yellow card` };
+      card = { colour: line.colour, said: line.colour === 'red' ? `${by} red card` : `${by} yellow card` };
       // the foul that brought it is a line of the same tick: one banner for both
       const its = this.list.find((t) => t.at === now && t.foul?.banner?.award && t.foul.banner.who === said.banner!.who && ruleCode(t.text) === ruleCode(line.rule));
       if (its) {

@@ -28917,8 +28917,8 @@ const dumperSetup = (): RobotSetup => {
     c.clear();
     c.push(cardEventText('red', 'red', '#4239', 'G408 REPEATED CONTROL of the opponent’s NECTAR'), 'red', 0, '#4239');
     const red = html(c.shown(0));
-    check('card banner: a second yellow says what it became, and with no foul there are no points',
-      red.includes('<span class="foul-card red"><span class="foul-card-why">2ND YELLOW = </span>RED CARD</span>') && red.includes('your second yellow card, a red card') && !red.includes('foul-award') && !red.includes('foul-grade'), red);
+    check('card banner: a second yellow is told as the red card it is, and with no foul there are no points',
+      red.includes('<span class="foul-card red">RED CARD</span>') && red.includes('your red card') && !red.includes('foul-award') && !red.includes('foul-grade'), red);
     const g = new ToastFeed();
     g.push(theirs[2], 'red', 0);
     check('foul banner: a plain warning stays a quiet line, and with messages off a foul is only spoken',

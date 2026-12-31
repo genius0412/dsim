@@ -60,10 +60,7 @@ function FoulFace({ who, grade, act, award, to, count, card }: FoulBanner & { ac
         )}
       </span>
       {card && (
-        <span className={`foul-card ${card.colour}`}>
-          {card.colour === 'red' && <span className="foul-card-why">2ND YELLOW = </span>}
-          {card.colour.toUpperCase()} CARD
-        </span>
+        <span className={`foul-card ${card.colour}`}>{card.colour.toUpperCase()} CARD</span>
       )}
       <span className="foul-act">{act}</span>
       {award && <span className={`foul-award ${to}`}>{award}</span>}

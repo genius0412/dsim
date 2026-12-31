@@ -1763,25 +1763,21 @@ button {
 .foul-card {
   flex: none;
   padding: 0 var(--ds-s-2);
-  border: 2px solid var(--ds-on-field); /* a red card on red's own banner */
+  border: 1px solid var(--ds-on-field); /* a red card on red's own banner */
   border-radius: var(--ds-round-sm);
-  color: var(--ds-card-ink);
 }
 .foul-card.yellow {
   background: var(--ds-card-yellow);
+  color: var(--ds-card-ink);
 }
 .foul-card.red {
-  background: var(--ds-card-red);
+  background: var(--ds-card-red-told);
+  color: var(--ds-card-red-ink);
 }
 /* a card and points: smaller, so that both fit whole beside a grade and a rule's code */
 @container (max-width: 720px) {
   .foul-face:has(.foul-card ~ .foul-award) {
     font-size: var(--ds-t-lg);
-  }
-}
-@container (max-width: 620px) {
-  .foul-card-why {
-    display: none;
   }
 }
 @container (max-width: 440px) {

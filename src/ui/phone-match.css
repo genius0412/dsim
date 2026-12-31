@@ -139,14 +139,17 @@
   display: inline;
 }
 .ph-match .foul-card {
-  padding: 0 var(--ds-s-0);
-  border-width: 1px;
   font-size: var(--ds-t-md);
+  white-space: nowrap;
+  padding: 0 var(--ds-s-0);
 }
 /* and small enough to end above the score */
 @media (max-width: 640px) {
   .ph-match .foul-face {
     font-size: var(--ds-t-md);
+  }
+  .ph-match .foul-card {
+    white-space: normal;
   }
   .ph-match .foul-award {
     padding: 0;
