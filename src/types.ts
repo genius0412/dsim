@@ -952,7 +952,7 @@ export interface MatchState {
   /** fouls COMMITTED BY each alliance (counts, for the HUD); the resulting
    * points land on the OTHER alliance's ScoreBreakdown.foulPoints */
   fouls: Record<Alliance, { minor: number; major: number }>;
-  /** how many of each alliance's ROBOTS are carded (for the HUD and the results screen).
+  /** how many of each alliance's ROBOTS are carded (for the results screen).
    * A red is not also counted as a yellow — a carded robot appears once, at its current
    * colour. Optional for back-compat with snapshots/replays predating cards. */
   cards?: Record<Alliance, { yellow: number; red: number }>;
@@ -1306,7 +1306,7 @@ export interface GameSettings {
     voice: boolean;
   };
   /** show the in-match EVENT LOG — the stack of messages in the field's top-left
-   *  corner (scoring, gate, penalty notices). Off hides it entirely; it is a
+   *  corner (scoring, gate) and the foul banner at the top. Off hides it entirely; it is a
    *  read-out, never a control, so nothing is lost but the reading. */
   showEventLog: boolean;
   /**

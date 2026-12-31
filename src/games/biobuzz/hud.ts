@@ -159,8 +159,7 @@ export interface BiobuzzFieldHud {
   /**
    * G408 WARNINGS this alliance has drawn this MATCH — CONTROL of the OPPONENT's NECTAR, one per
    * instance (`penalties.ts`, `bb.g408`). A count, for the same reason `warnings` is one. The
-   * second instance's YELLOW CARD needs nothing here: it is the shared card, and the shared
-   * chrome already shows a robot's card.
+   * second instance's YELLOW CARD needs nothing here: a card is shown with the results.
    */
   opponentNectar: Record<Alliance, number>;
   /** `world.time`: the clock a held line is timed on. The match clock does not run in free drive. */

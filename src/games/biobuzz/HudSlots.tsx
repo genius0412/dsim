@@ -348,8 +348,8 @@ export function BiobuzzPinnedNotice({ hud }: GameHudProps) {
           {majored ? 'CONTROL 5+ MAJOR' : 'CONTROL 5+'}
         </div>
       )}
-      {/* G408 — CONTROL of the opponent's NECTAR. A warning worth no points, like G407's, and
-          the second one this match is a YELLOW CARD (the shared card chip). */}
+      {/* G408 — CONTROL of the opponent's NECTAR. A warning worth no points, like G407's. The
+          second one this match is a YELLOW CARD, which only the results show. */}
       {robbed && <div className="eventlog-line eventlog-pinned">G408 OPPONENT NECTAR</div>}
       {/* G421 — a PIN, counting. 20 points every three seconds, and the clock runs in a
           referee's head, so `nextIn` is the only warning either driver gets. */}
@@ -373,8 +373,8 @@ export function BiobuzzPinnedNotice({ hud }: GameHudProps) {
  * a game that fills the `scoreBar` slot and forgets it simply gets the old, overlapping fit.
  *
  * The panels show the alliance TOTAL, read from the shared `ScoreBreakdown` rather than from
- * `score[a].total`: the shared number already folds in foul points and already reads 0 for a
- * VOIDED alliance, and a bar that disagreed with the results screen about who is winning
+ * `score[a].total`: the shared number already folds in foul points, and reads 0 for a VOIDED
+ * alliance once the results are out, and a bar that disagreed with the results screen about who is winning
  * would be worse than either number on its own.
  */
 export function BiobuzzScoreBar({ hud }: GameHudProps) {

@@ -74,20 +74,17 @@
   top: 144px;
   right: 108px;
 }
-/* the notes, left of the card; the marks that come and go (reversed, a referee's card) under them */
+/* the notes, left of the card; the marks that come and go (reversed) under them */
 .ph-match .hud .breakdown-row {
   top: var(--ds-s-3);
   right: calc(var(--ph-r) + var(--ph-card, 52px) + var(--ds-s-3));
   transform: none;
   min-width: 0;
 }
-.ph-match .hud :is(.sub-hud, .card-signal) {
+.ph-match .hud .sub-hud {
   position: absolute;
   top: 116px;
   right: 64px;
-}
-.ph-match .hud .card-signal {
-  top: 84px;
 }
 /* the tutorial's card: across the top between the sponsor and the hopper card, off
    the robot and both thumbs */
@@ -111,9 +108,23 @@
   max-width: min(320px, 38vw);
 }
 /* the log is already top centre here */
-.ph-match .eventlog-over {
+.ph-match :is(.eventlog-over, .foul-banner) {
   position: static;
   transform: none;
+}
+.ph-match .foul-banner {
+  max-width: 100%;
+  padding: var(--ds-s-1) var(--ds-s-2);
+}
+.ph-match :is(.foul-who, .foul-award) {
+  font-size: var(--ds-t-lg);
+}
+.ph-match .foul-act {
+  font-size: var(--ds-t-sm);
+}
+/* it takes the room of the lines that pass */
+.ph-match .foul-banner ~ .eventlog-line {
+  display: none;
 }
 /* two lines at most here, pinned ones counted (see `.eventlog` in styles.css) */
 .ph-match .eventlog > :nth-child(n + 3 of .eventlog-line):not(.eventlog-pinned) {
@@ -337,4 +348,8 @@ body:has(.ph-match .ph-match-menu) .ds-padhint {
 .tb-match .eventlog {
   top: 116px;
   left: var(--ds-s-3);
+}
+/* under the score, which is across the top here */
+.tb-match .foul-banner {
+  top: 116px;
 }

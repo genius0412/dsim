@@ -92,7 +92,8 @@ import { actionMode, effectiveBindings, type ControlBindings } from './input/bin
 import { Renderer } from './render/renderer';
 import { MatchAudio } from './audio';
 import { CardLedger, PenaltyCuePlayer, heldLine, overLine, pinViews, type FedEvent, type PinView } from './penaltyFeed';
-import { foulTally, selfIn, ToastFeed, type FoulTally, type Toast } from './toastFeed';
+import { earnedScore } from './liveScore';
+import { foulTally, ToastFeed, type FoulTally, type Toast } from './toastFeed';
 import { cardSubject, parsePenaltyEvent, type PenaltyLine } from './sim/penaltyLog';
 import type { MatchResultInfo, NetSession, NetStatus, Snapshot } from './net/session';
 import { fromSeat, localizeCommand } from './net/protocol';
@@ -426,10 +427,10 @@ export interface HudSnapshot {
   /** every carded robot on both alliances, the local one first. EMPTY UNTIL THE RESULTS ARE UP: at a
    * real event a card is shown with the match results, never during the match. */
   cards: HudCard[];
-  /** cards shown to each alliance's robots, for the results */
+  /** cards shown to each alliance's robots; absent until the results, like `cards` */
   cardCounts?: World['match']['cards'];
-  /** ...and whether the local alliance's score has been VOIDED by a red card, which is
-   * what the score bar and the results screen have to say rather than a number. */
+  /** the local alliance's score was VOIDED by a red card. False until the results; until then `score`,
+   * `oppTotal` and `oppScore` read what was earned (`earnedScore`) */
   voided: boolean;
   fieldCentric: boolean;
   aimAssist: boolean;
@@ -619,9 +620,9 @@ export class GameController {
   private prevFireTick: Record<number, number> = {};
   private prevIntakeTick: Record<number, number> = {};
   private prevGateOpen: Record<Alliance, boolean> = { red: false, blue: false };
-  /** fouls, cards, warnings and pin counts → at most one cue a frame, each line once
+  /** fouls, warnings and pin counts → at most one cue a frame, each line once; a card waits for the results
    *  (`src/penaltyFeed.ts`; `handlePenaltyAudio` feeds it) */
-  private readonly penaltyCues = new PenaltyCuePlayer((cue) => this.audio.sfxPenalty(cue));
+  private readonly penaltyCues = new PenaltyCuePlayer((cue) => this.audio.sfxPenalty(cue), false);
   /** ONLINE: this frame's authoritative lines, with their absolute log index as the id
    *  (`collectNetEvents` fills it beside `netEvents`, so a predicted line never reaches it) */
   private penaltyFeed: FedEvent[] = [];
@@ -631,7 +632,7 @@ export class GameController {
   private soloEventSeq = 0;
   /** ONLINE: the pins as the last snapshot had them, read before a replay re-steps the world */
   private authPins: PinView[] | null = null;
-  /** the rule that drew each card, for the card signal (the world keeps only the colour) */
+  /** the rule that drew each card, for the results (the world keeps only the colour) */
   private readonly cardLedger = new CardLedger();
   private readonly overHeld = { line: null as string | null, at: -Infinity };
   private prevBeamOn: Record<number, number> = {}; // wheels-on-a-beam per robot (CR terrain SFX)
@@ -1919,7 +1920,7 @@ export class GameController {
   }
 
   /**
-   * FOULS, CARDS, WARNINGS AND PIN COUNTS — sounded from the AUTHORITATIVE log, never the
+   * FOULS, WARNINGS AND PIN COUNTS (never a card: the results show it) — sounded from the AUTHORITATIVE log, never the
    * prediction. Online the lines come from `collectNetEvents` (the server's log, by absolute
    * index) and the pins from the last snapshot; solo has no other world, so it reads its own.
    * `PenaltyCuePlayer` drops an id it has already played, picks the strongest of the frame and
@@ -1961,6 +1962,11 @@ export class GameController {
     this.penaltyFeed = [];
     this.calls = [];
     this.authPins = null;
+  }
+
+  /** the results are out (`HudSnapshot.resultFinal` or `.resultLost`), so cards may be shown */
+  private cardsOut(): boolean {
+    return this.world.match.phase === 'post' && (this.settleDone || this.resultLost());
   }
 
   /** the carded robots, the local robot first */
@@ -2096,7 +2102,9 @@ export class GameController {
     // authoritative tail collected at reconcile), ignoring prediction/replay events.
     const drain = this.session ? this.netEvents : this.world.events;
     if (drain.length) {
-      for (const e of drain) this.toasts.push(e, this.penaltyViewer(), performance.now(), selfIn(e, this.world, this.localRobotId));
+      const me = this.world.robots.find((r) => r.id === this.localRobotId);
+      const self = me && cardSubject(me.spec, me.id); // as a foul line names it
+      for (const e of drain) this.toasts.push(e, this.penaltyViewer(), performance.now(), self);
     }
     drain.length = 0;
   }
@@ -2186,6 +2194,7 @@ export class GameController {
           // the SAME object every frame (its contract says a scene reads it and does not
           // retain it) — a fresh literal here would allocate 144 times a second
           insets: this.hudInsets,
+          holdCards: !this.cardsOut(),
         };
         this.scene.render(world, frame);
       } catch (err) {
@@ -3444,7 +3453,7 @@ export class GameController {
     }
     if (first) {
       // the history is adopted silently, cue-wise — but a joiner still learns which rule drew a
-      // card that is already on the field, so the card signal can name it
+      // card already given, so the results can name it
       for (const t of evs) this.cardLedger.noteText(t);
       this.penaltyCues.skipTo(evs.length - 1);
       this.shownEventCount = evs.length;
@@ -3930,6 +3939,9 @@ export class GameController {
         }
       : undefined;
     const mod = gameOf(w);
+    // a card is shown with the match results, never before: not itself, and not in the score it takes away
+    const cardsOut = this.cardsOut();
+    const scoreOf = (x: Alliance) => (cardsOut ? w.match.scores[x] : earnedScore(w, x));
     return {
       game: w.game ?? 'decode',
       spectator: this.spectator,
@@ -3942,14 +3954,14 @@ export class GameController {
       timeLeft: Math.max(0, w.match.phaseTimeLeft),
       alliance: a,
       motif: w.motif,
-      score: w.match.scores[a],
-      oppTotal: w.match.scores[opp].total,
-      oppScore: w.match.scores[opp],
+      score: scoreOf(a),
+      oppTotal: scoreOf(opp).total,
+      oppScore: scoreOf(opp),
       provisionalPattern: w.match.provisionalPattern[a],
       fouls: { red: { ...w.match.fouls.red }, blue: { ...w.match.fouls.blue } },
-      cards: w.match.phase === 'post' && (this.settleDone || this.resultLost()) ? this.hudCards(w) : [],
-      cardCounts: w.match.cards && structuredClone(w.match.cards),
-      voided: w.match.scores[a].voided ?? false,
+      cards: cardsOut ? this.hudCards(w) : [],
+      cardCounts: w.match.cards && cardsOut ? structuredClone(w.match.cards) : undefined,
+      voided: scoreOf(a).voided ?? false,
       fieldCentric: r.fieldCentric,
       aimAssist: r.aimAssist,
       autoIntake: r.autoIntake,

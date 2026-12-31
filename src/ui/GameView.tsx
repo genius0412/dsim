@@ -28,7 +28,6 @@ import { loadResults } from './resultsLoader';
 import { autoHudLine, autoPreNotice, autoPreValue } from './autoHud';
 import { FoulChip } from './FoulChip';
 import { EventLog } from './EventLog';
-import { CardSignal } from './CardSignal';
 import { AdSlot, useAdUnitActive } from './AdSlot';
 import { SponsorGameChip } from './Sponsor';
 import { ResultsHost } from './ResultsHost';
@@ -1657,7 +1656,7 @@ function Hud({
                       rather than a standing fact — shown whatever the messages toggle says;
                     · FOULS → `FoulChip`, in every game's breakdown row (design review C39);
                     · REVERSED / butterfly → the `.sub-hud` under this card; a referee's card →
-                      `CardSignal`, between the two;
+                      nowhere: it is shown with the results;
                     · Chain Reaction's mult/catalyst/hold state → `ChainHudChips` (`GameChips`
                       above), its ASCENDED/PARKED status → the `.park-status` card below;
                     · 🎮 gamepad → nowhere. A pad that is plugged in says so by driving the
@@ -1667,10 +1666,6 @@ function Hud({
                   one spectator chip took the band from 83px to 227px in BIOBUZZ. */}
             </div>}
           </div>
-          {/* A REFEREE'S CARD, directly under the game's own card: a sanction outranks the drive
-              modes below it, and it stands for the rest of the match. Not in `[data-hud-band]`
-              (like the sub-hud), so its arrival never re-frames the 3D field. */}
-          <CardSignal cards={hud.cards} />
           {/* a SECOND card, below the first — rows for state that's active only sometimes
               (reversed drive, a butterfly's wheel set, a fixed flywheel), so it appears and grows downward
               rather than permanently reserving chip width in the row above.

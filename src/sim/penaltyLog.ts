@@ -85,7 +85,7 @@ export const foulEventText = (
 
 /**
  * How a card line NAMES its robot: the team number, else the robot's name, else its seat. The
- * one formula, so the HUD's card signal can find the line for the robot it is drawing (the world
+ * one formula, so the results can find the line of the robot they name (the world
  * keeps a card's colour and nothing else).
  *
  * A robot's name is typed by a player: line breaks and other control characters, and the ones that turn the text

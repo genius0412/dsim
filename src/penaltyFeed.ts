@@ -27,7 +27,8 @@ import { parsePenaltyEvent, type CardLine, type PenaltyLine } from './sim/penalt
  * ── WHOSE SANCTIONS ────────────────────────────────────────────────────────────────────────────
  * A cue is a call to action, so a DRIVER hears their own ALLIANCE's: the fouls it commits, the
  * cards and warnings its robots draw, the pins its robots hold. The opponent's land on the
- * scoreboard and in the event log. A SPECTATOR (and a replay with no driver) has no side and
+ * scoreboard and in the event log. A CARD has no cue in a match being played: the results show and sound
+ * it, as at a real event, and a replay sounds it where it was given. A SPECTATOR (and a replay with no driver) has no side and
  * hears both — `viewer` null.
  *
  * ── NEVER TWICE ────────────────────────────────────────────────────────────────────────────────
@@ -235,7 +236,9 @@ export class PenaltyCuePlayer {
   private readonly gate = new PenaltyCueGate();
   private readonly pins = new PinWatch();
 
-  constructor(private readonly play: (cue: PenaltyCue) => void) {}
+  /** `cards` false is a match being played: a card has no cue until the results, and is dropped BEFORE the
+   * strongest is picked so that the foul it came with still sounds */
+  constructor(private readonly play: (cue: PenaltyCue) => void, private readonly cards = true) {}
 
   /** the log restarted (a new world: restart, rematch, rejoin keyframe, a replay rebuilt) */
   reset(): void {
@@ -261,7 +264,8 @@ export class PenaltyCuePlayer {
     for (const e of events) {
       if (e.id <= this.highWater) continue;
       this.highWater = e.id;
-      cues.push(cueForEvent(e.text, this.viewer));
+      const c = cueForEvent(e.text, this.viewer);
+      if (this.cards || (c !== 'yellow' && c !== 'red')) cues.push(c);
     }
     if (pins) cues.push(...this.pins.update(pins, this.viewer, now));
     const cue = strongestCue(cues);
@@ -272,10 +276,10 @@ export class PenaltyCuePlayer {
 }
 
 /* ------------------------------------------------------------------------------------------------
- * THE CARD SIGNAL'S RULE. `world.penalties.carded` holds a robot's card COLOUR and nothing else;
+ * WHICH RULE DREW A CARD. `world.penalties.carded` holds a robot's card COLOUR and nothing else;
  * the rule that drew it is only in the event line. So the client keeps the lines it has seen,
- * keyed the way the line names the robot (`cardSubject`), and the HUD looks the rule up from the
- * robot it is drawing. A mid-match joiner seeds it from the log history it adopted silently.
+ * keyed the way the line names the robot (`cardSubject`), and the results look the rule up from
+ * the robot they name. A mid-match joiner seeds it from the log history it adopted silently.
  * --------------------------------------------------------------------------------------------- */
 
 export class CardLedger {

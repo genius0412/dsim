@@ -445,7 +445,8 @@ import {
   strongestCue,
   type PenaltyCue,
 } from '../src/penaltyFeed';
-import { FOUL_TOAST_MS, foulTally, selfIn, TOAST_MS, ToastFeed } from '../src/toastFeed';
+import { FOUL_TOAST_MS, foulTally, TOAST_MS, ToastFeed, type Toast } from '../src/toastFeed';
+import { earnedScore } from '../src/liveScore';
 import { bbAwardFoul } from '../src/games/biobuzz/penalties';
 import { EMPTY_ACTIVITY, averageMatch, playtimeLong, playtimeText } from '../src/playtime';
 import { routeTarget } from '../server/routing';
@@ -21524,6 +21525,15 @@ const recordDrive: CommandSource = (tick) => {
   // Room.summary() lists the live match for the Watch Live list
   const sum = room.summary();
   check('spectate: Room.summary() reports the live match', sum !== null && sum.mode === '1v1' && sum.spectators === 1 && sum.players.length === 2);
+  {
+    const w = (room as unknown as { world: World }).world;
+    const kept = structuredClone(w);
+    addClassified(w, 'red');
+    const before = room.summary()!.score.red;
+    for (let i = 0; i < 2; i++) awardCard(w, w.robots.find((r) => r.alliance === 'red')!, 'G408 excessive control');
+    check('spectate: a red card is not told by the live list', before > 0 && w.match.scores.red.total === 0 && room.summary()!.score.red === before, `${before} ${room.summary()!.score.red}`);
+    (room as unknown as { world: World }).world = kept;
+  }
 
   // players are TOLD how many people are watching — edge-triggered, not on the
   // snapshot path (it moves a handful of times a match; the hot loop runs at 30 Hz)
@@ -28346,7 +28356,7 @@ const dumperSetup = (): RobotSetup => {
 }
 
 /* ============================================================================
-   PENALTY CUES AND THE CARD SIGNAL (`src/penaltyFeed.ts`) — what a sanction sounds like,
+   PENALTY CUES, AND WHICH RULE DREW A CARD (`src/penaltyFeed.ts`) — what a sanction sounds like,
    when it may sound, and that it never sounds twice.
    ============================================================================
 
@@ -28481,6 +28491,15 @@ const dumperSetup = (): RobotSetup => {
     const before = heard.length;
     q.frame([{ id: 2, text: redL }, { id: 3, text: majorL }], null, 0);
     check('penalty cue: lines skipped by a join or a seek never sound', heard.length === before);
+    // A MATCH BEING PLAYED: a card is shown and heard with the results, and the foul it came with is not lost to it
+    const both = [{ id: 0, text: minorL }, { id: 1, text: yellowL }];
+    const live = new PenaltyCuePlayer(() => {}, false);
+    const replay = new PenaltyCuePlayer(() => {});
+    check('penalty cue: in a match being played a card is silent and its foul sounds; a replay sounds the card',
+      live.frame(both, null, 0) === 'minor' && live.frame([{ id: 2, text: redL }], null, 5000) === null && replay.frame(both, null, 0) === 'yellow');
+    check('penalty cue: the match on screen is the one that holds cards back, the replay viewer does not',
+      readFileSync('src/game.ts', 'utf8').includes('new PenaltyCuePlayer((cue) => this.audio.sfxPenalty(cue), false)') &&
+        readFileSync('src/ui/ReplayView.tsx', 'utf8').includes('new PenaltyCuePlayer((cue) => cueAudio.current?.sfxPenalty(cue))'));
   }
 
   // PINS, from the sim's own state shape
@@ -28513,7 +28532,7 @@ const dumperSetup = (): RobotSetup => {
     check('pin cue: a pin already counting when the client joins is latched without a cue', adopt.update(views, 'red', 0).length === 0);
   }
 
-  // THE CARD SIGNAL'S RULE: the ledger finds a card's line again from the robot it draws
+  // WHICH RULE DREW A CARD: the ledger finds a card's line again from the robot the results name
   {
     const cw = mk();
     cw.events.length = 0;
@@ -28522,12 +28541,12 @@ const dumperSetup = (): RobotSetup => {
     for (const t of cw.events) ledger.noteText(t);
     const who = cardSubject(cw.robots[0].spec, cw.robots[0].id);
     check(
-      'card signal: the rule that drew a card is found from the carded robot (cardSubject is the line\'s own naming)',
+      'cards: the rule that drew a card is found from the carded robot (cardSubject is the line\'s own naming)',
       who === '#4239' && ledger.ruleFor('red', who, 'yellow') === 'G408 excessive control' && ledger.ruleFor('red', who, 'red') === null,
       `${who} ${cw.events.join(' | ')}`,
     );
     check(
-      'card signal: a rule is shortened to its code for the HUD line',
+      'cards: a rule is shortened to its code',
       ruleCode('G408 excessive control') === 'G408' &&
         ruleCode('G408 REPEATED CONTROL of the opponent’s NECTAR') === 'G408' &&
         ruleCode('G05 contact in the alliance section') === 'G05',
@@ -28640,7 +28659,7 @@ const dumperSetup = (): RobotSetup => {
   const toast = new ToastFeed();
   toast.push(foulEventText('major', 'blue', 20, 'G421 PINNING an opponent for more than 3 s'), 'red', 0);
   check('foul list: BIOBUZZ too, a warning is no foul, and the reason is the toast’s own',
-    bb.length === 1 && bb[0].count === 2 && bb[0].points === 40 && toast.shown(0)[0].text.includes(bb[0].act.toUpperCase()), JSON.stringify(bb));
+    bb.length === 1 && bb[0].count === 2 && bb[0].points === 40 && toast.shown(0)[0].text === bb[0].act, JSON.stringify(bb));
   calls.length = 0;
   const g402 = ['G402 crossing into the opponent’s half in AUTO', 'G402 taking a SCORING ELEMENT from the opponent’s half in AUTO'];
   for (const r of g402) bbAwardFoul(w, 'red', 'major', r);
@@ -28649,7 +28668,7 @@ const dumperSetup = (): RobotSetup => {
   const two = new ToastFeed();
   for (const r of g402) two.push(foulEventText('major', 'blue', 20, r), 'red', 0);
   check('foul list: two acts under one rule are two lines, and neither counts as the other in the toast',
-    acts.map((t) => `${t.act} ${t.count}`).join('|') === 'G402 crossing in AUTO 1|G402 taking from the other half 1' && !two.shown(0)[0].text.includes('×'), `${JSON.stringify(acts)} ${two.shown(0)[0].text}`);
+    acts.map((t) => `${t.act} ${t.count}`).join('|') === 'G402 crossing in AUTO 1|G402 taking from the other half 1' && two.shown(0)[0].foul!.count === 1, `${JSON.stringify(acts)} ${two.shown(0)[0].text}`);
 }
 
 /* ---- a page that did not load says so and can be asked again (`ui/LoadFailed.tsx`) ---- */
@@ -28699,6 +28718,11 @@ const dumperSetup = (): RobotSetup => {
   awardCard(w, w.robots[0], 'G408 excessive control');
   const card = w.events.splice(0)[0];
 
+  /** a foul as its banner reads: who and grade, the act, the points */
+  const face = (t: Toast): string => {
+    const b = t.foul?.banner;
+    return b ? `${b.who} ${b.grade}${t.foul!.count > 1 ? ` ×${t.foul!.count}` : ''} · ${t.text} · ${b.award}` : t.text;
+  };
   const f = new ToastFeed();
   for (const e of ['GATE OPEN', ...theirs, ...decode, 'LEAVE +3']) f.push(e, 'red', 1000);
   const shown = f.shown(1000);
@@ -28707,51 +28731,91 @@ const dumperSetup = (): RobotSetup => {
     shown.length === 3 && !!shown[0].foul && !shown[1].foul && shown[1].text === 'LEAVE +3' && shown[2].text === 'GATE OPEN',
     JSON.stringify(shown.map((t) => t.text)),
   );
-  check('foul log: own fouls win, repeats of one rule count up with their points', shown[0].text === 'YOUR FOUL G408 OVER-POSSESSION ×3 · +15 BLUE', shown[0].text);
+  check('foul log: own fouls win, repeats of one rule count up with their points', face(shown[0]) === 'YOUR MINOR FOUL ×3 · G408 over-possession · +15 BLUE', face(shown[0]));
   check('foul log: a screen reader hears no count, so a repeat is not announced', shown[0].foul!.said === 'your minor foul, G408 over-possession, 5 points to blue', shown[0].foul!.said);
   f.push(card, 'red', 1100);
-  check('foul log: your card takes the line from your foul', f.shown(1100)[0].text === 'YELLOW CARD · YOU · G408 EXCESSIVE CONTROL', f.shown(1100)[0].text);
+  const only = new ToastFeed();
+  only.push(card, 'red', 0);
+  only.push(card, null, 0);
+  check('foul log: a card has no line in a match, for a driver or a watcher, and its foul keeps its own',
+    card.startsWith('YELLOW CARD') && only.shown(0).length === 0 && face(f.shown(1100)[0]) === face(shown[0]) && !JSON.stringify(f.shown(1100)).includes('CARD'), face(f.shown(1100)[0]));
   const other = new ToastFeed();
   for (const e of theirs) other.push(e, 'red', 0);
-  check('foul log: somebody else’s says whose, and who gets the points', other.shown(0)[0].text === 'BLUE MAJOR G421 PINNING · +20 YOU', other.shown(0)[0].text);
+  check('foul log: somebody else’s says whose, and who gets the points', face(other.shown(0)[0]) === 'BLUE MAJOR FOUL · G421 PINNING · +20 YOU', face(other.shown(0)[0]));
   const spec = new ToastFeed();
   spec.push(decode[0], null, 0);
-  check('foul log: a spectator has no "you"', spec.shown(0)[0].text === 'RED FOUL G408 OVER-POSSESSION · +5 BLUE', spec.shown(0)[0].text);
+  check('foul log: a spectator has no "you"', face(spec.shown(0)[0]) === 'RED MINOR FOUL · G408 over-possession · +5 BLUE', face(spec.shown(0)[0]));
   spec.push(decode[0], null, 3000);
-  check('foul log: a charge repeating every 3 s stays one line', spec.shown(3100)[0]?.text === 'RED FOUL G408 OVER-POSSESSION ×2 · +10 BLUE');
+  check('foul log: a charge repeating every 3 s stays one line', face(spec.shown(3100)[0]) === 'RED MINOR FOUL ×2 · G408 over-possession · +10 BLUE');
   {
     const said = (texts: string[], self?: string): string => {
       const g = new ToastFeed();
       for (const t of texts) g.push(t, 'red', 0, self);
-      return g.shown(0)[0].text;
+      return face(g.shown(0)[0]);
     };
     const warning = warningEventText('red', 'G407 CONTROL of 5+ elements', '#4239');
     const theirPin = foulEventText('major', 'red', 20, 'G421 PINNING an opponent for more than 3 s', 'Robot (v2)');
     const ourPin = foulEventText('major', 'blue', 20, 'G421 PINNING an opponent for more than 3 s', '#4239');
     const top = said([theirPin, warning], '#4239');
-    check('foul log: the opponent’s +20 shows over your own warning, and names the robot', top === 'BLUE Robot (v2) MAJOR G421 PINNING · +20 YOU', top);
-    check('foul log: your own foul first among fouls, and yours needs no name', said([ourPin, theirPin], '#4239') === 'YOUR MAJOR G421 PINNING · +20 BLUE', said([ourPin, theirPin], '#4239'));
-    check('foul log: a partner’s foul and card name the partner, not you',
-      said([ourPin], '#7') === '#4239 MAJOR G421 PINNING · +20 BLUE' && said([card], '#7') === 'YELLOW CARD · #4239 · G408 EXCESSIVE CONTROL' && said([card], '#4239') === 'YELLOW CARD · YOU · G408 EXCESSIVE CONTROL',
-      `${said([ourPin], '#7')} | ${said([card], '#7')} | ${said([card], '#4239')}`);
+    check('foul log: the opponent’s +20 shows over your own warning, and names the robot', top === 'BLUE Robot (v2) MAJOR FOUL · G421 PINNING · +20 YOU', top);
+    check('foul log: your own foul first among fouls, and yours needs no name', said([ourPin, theirPin], '#4239') === 'YOUR MAJOR FOUL · G421 PINNING · +20 BLUE', said([ourPin, theirPin], '#4239'));
+    check('foul log: a partner’s foul names the partner, not you', said([ourPin], '#7') === '#4239 MAJOR FOUL · G421 PINNING · +20 BLUE', said([ourPin], '#7'));
     const partners = [ourPin, foulEventText('major', 'blue', 20, 'G421 PINNING an opponent for more than 3 s', '#7')];
-    {
-      // two partners with one name and no number: a foul line cannot say which, so it is yours; a card is whoever holds it
-      const w = createWorld('match', 3, [0, 1, 2].map((id) => setup(id, 'red', { name: id < 2 ? 'Twin' : 'Other', teamNumber: 0 }, id & 1)));
-      const foul = foulEventText('major', 'blue', 20, 'G421 PINNING an opponent for more than 3 s', 'Twin');
-      const twin = cardEventText('yellow', 'red', 'Twin', 'G408 excessive control');
-      w.penalties.carded[1] = 'yellow';
-      const seen = [0, 1, 2].map((id) => [foul, twin].map((e) => said([e], selfIn(e, w, id))).join(' / '));
-      check('foul log: two partners with the same name: the foul reads as yours, the card only for the one that has it',
-        seen[0] === 'YOUR MAJOR G421 PINNING · +20 BLUE / YELLOW CARD · Twin · G408 EXCESSIVE CONTROL' && seen[1] === 'YOUR MAJOR G421 PINNING · +20 BLUE / YELLOW CARD · YOU · G408 EXCESSIVE CONTROL' && seen[2].startsWith('Twin MAJOR'), seen.join(' | '));
-    }
     check('foul log: two robots’ fouls are not counted as one robot’s', !said(partners, '#4239').includes('×'), said(partners, '#4239'));
+  }
+  {
+    const { createElement } = await import('react');
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const { EventLog } = await import('../src/ui/EventLog');
+    const html = (toasts: Toast[], show = true): string =>
+      renderToStaticMarkup(createElement(EventLog, { hud: { overLine: 'HOLDING 4 · LET ONE GO', toasts, phase: 'teleop' } as unknown as HudSnapshot, show }));
+    const foul = html(f.shown(1100).slice(0, 1));
+    check('foul banner: in the colour of who fouled, the points in the colour of who got them, after LET ONE GO, spoken once without a count',
+      foul.includes('class="foul-banner red"') && foul.includes('class="foul-award blue">+15 BLUE<') && foul.indexOf('eventlog-over') < foul.indexOf('foul-banner') &&
+        foul.includes('<div class="foul-face" aria-hidden="true">') && foul.includes(`<span class="ds-sr">${shown[0].foul!.said}</span>`), foul);
+    const g = new ToastFeed();
+    g.push(theirs[2], 'red', 0);
+    check('foul banner: a plain warning stays a quiet line, and with messages off a foul is only spoken',
+      html(g.shown(0)).includes('eventlog-line eventlog-foul') && !html(g.shown(0)).includes('foul-banner') && html(f.shown(1100).slice(0, 1), false).includes('<div class="ds-sr"><div class="foul-face"'));
   }
   spec.push('GATE OPEN', null, 3000);
   check(
     'foul log: lines age out, sanctions later than the rest',
     spec.shown(3000 + TOAST_MS).length === 1 && spec.shown(3000 + FOUL_TOAST_MS).length === 0,
   );
+}
+
+/* ---- a red card takes nothing off a live score (`src/liveScore.ts`): it is told with the results ---- */
+{
+  for (const game of ['decode', 'biobuzz', 'chain'] as const) {
+    const mod = simModuleFor(game);
+    /** the same match with and without a red card on red */
+    const play = (red: boolean): World => {
+      const w = mod.createWorld('match', 7, [0, 1].map((id) => ({ id, alliance: id ? 'blue' as const : 'red' as const, spec: DEFAULT_SPEC, assists: { ...DEFAULT_ASSISTS }, startIndex: 0 })));
+      w.match.phase = 'teleop';
+      w.match.phaseTimeLeft = 60;
+      const step = (): void => mod.step(w, SIM_DT, new Map());
+      step();
+      if (game === 'decode') addClassified(w, 'red');
+      if (game === 'chain') w.chain!.particlePoints.red = 12;
+      if (game === 'biobuzz') w.biobuzz!.leave[0] = true;
+      awardFoul(w, 'blue', 'major', 'G417 touching an opponent gate');
+      if (red) for (let i = 0; i < 2; i++) awardCard(w, w.robots[0], 'G408 excessive control');
+      if (game !== 'decode') step(); // these two set the total at the end of the tick
+      return w;
+    };
+    const plain = play(false).match.scores.red;
+    const carded = play(true);
+    const live = earnedScore(carded, 'red');
+    check(`live score (${game}): with a red card it still reads what was earned, fouls included, and is not marked void`,
+      plain.total > plain.foulPoints && plain.foulPoints > 0 && live.total === plain.total && !live.voided, `${plain.total} vs ${live.total}`);
+    check(`live score (${game}): the world is left as the sim has it, and an alliance with no card reads its own`,
+      carded.match.scores.red.voided === true && (game === 'chain' || carded.match.scores.red.total === 0) && earnedScore(carded, 'blue') === carded.match.scores.blue);
+  }
+  const src = readFileSync('src/game.ts', 'utf8');
+  check('live score: every score, card and count on the HUD waits for the results',
+    src.includes('const scoreOf = (x: Alliance) => (cardsOut ? w.match.scores[x] : earnedScore(w, x));') &&
+      ['score: scoreOf(a),', 'oppTotal: scoreOf(opp).total,', 'oppScore: scoreOf(opp),', 'voided: scoreOf(a).voided', 'cards: cardsOut ?', 'cardCounts: w.match.cards && cardsOut ?', 'holdCards: !this.cardsOut(),'].every((s) => src.includes(s)));
 }
 
 /* ---- the live PIN line (BIOBUZZ G421): which side of it you are on, and what it costs ---- */

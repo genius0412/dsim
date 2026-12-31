@@ -236,8 +236,8 @@ export function AudioSection({
           />
           {/* per device, like the theme, and only while there is something to turn off (`src/winter.ts`) */}
           {winterSeason() && <ToggleRow label="Winter decorations" value={winter} onPick={setWinter} />}
-          {/* the stack of messages in the field's top-left corner during a match
-              (scoring, gate, penalties). It is a read-out and never a control, so
+          {/* the messages in the field's top-left corner during a match (scoring, gate)
+              and the foul banner at the top. It is a read-out and never a control, so
               turning it off costs nothing but the reading. */}
           <ToggleRow
             label="In-match messages"

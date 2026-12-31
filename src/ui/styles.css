@@ -885,7 +885,7 @@ button {
 }
 
 /* a second card below `.robot-status`, rendered only while at least one row in it is
-   true — reversed drive, a butterfly's wheel set, a card — so it appears and grows
+   true — reversed drive, a butterfly's wheel set — so it appears and grows
    downward rather than permanently reserving chip width in the row above. */
 .sub-hud {
   display: flex;
@@ -986,81 +986,6 @@ button {
 .butterfly-icon.mecanum::before,
 .butterfly-icon.mecanum::after {
   background: var(--ds-purple);
-}
-
-/* THE CARD SIGNAL (`CardSignal.tsx`) — a referee's card, raised: the card in its own colour,
-   the colour in WORDS beside it (design review 17-06: never hue alone), and one line naming the
-   rule's code and the robot. Its own HUD card under the game's card, the same surface and edge
-   as `.sub-hud`, so it reads as HUD chrome and not as a popup over the field. */
-.card-signal {
-  display: flex;
-  flex-direction: column;
-  gap: var(--ds-s-2);
-  background: var(--ds-hud);
-  border: 1px solid var(--ds-hud-line);
-  border-radius: var(--ds-round-md);
-  padding: var(--ds-s-2) var(--ds-s-3);
-}
-
-.card-sig {
-  display: flex;
-  align-items: center;
-  gap: var(--ds-s-3);
-}
-
-/* the CARD: a real referee card's 3:4 portrait, tilted the way a raised card is held. A FIXED fill
-   (category 2), so it is the same card in both themes and on the 3D scrim; the --ds-mut rim is
-   what bounds the yellow on the light card (~1.5:1 by fill), the pips' doctrine. Drawn with
-   `transform` and `box-shadow`, which move nothing (§1.4). */
-.card-sig-card {
-  flex: none;
-  /* one-off geometry: a card's 3:4 at the size the two text lines stand beside */
-  width: 15px;
-  height: 20px;
-  border-radius: var(--ds-round-sm);
-  box-shadow: 0 0 0 1px var(--ds-mut);
-  transform: rotate(-8deg);
-}
-
-.card-sig.yellow .card-sig-card {
-  background: var(--ds-card-yellow);
-}
-
-.card-sig.red .card-sig-card {
-  background: var(--ds-card-red);
-}
-
-.card-sig-text {
-  display: flex;
-  flex-direction: column;
-  gap: var(--ds-s-0);
-  min-width: 0;
-  font-family: var(--ds-font-mono);
-  font-size: var(--ds-t-xs);
-  font-weight: 700;
-  letter-spacing: var(--ds-track-caps);
-  line-height: var(--ds-lh-tight);
-  white-space: nowrap;
-}
-
-/* the colour, as type: the THEMED inks the rest of the HUD speaks caution and danger in (both are
-   redefined on the 3D scrim), never the fills, which fail as text on the light card */
-.card-sig.yellow .card-sig-head {
-  color: var(--ds-warn);
-}
-
-.card-sig.red .card-sig-head,
-.card-sig-sub.void {
-  color: var(--ds-red-ink);
-}
-
-/* a robot name is the player's own (up to 24 characters): it ellipsizes rather than widening the
-   cluster across the field */
-.card-sig-sub {
-  max-width: 20ch;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: var(--ds-ink-dim);
 }
 
 .hopper {
@@ -1707,10 +1632,10 @@ button {
 .eventlog > :nth-child(n + 4 of .eventlog-line):not(.eventlog-pinned) {
   display: none;
 }
-/* a foul line lives a second longer (`FOUL_TOAST_MS`); `.again` is the same fade under a
+/* a warning lives as long as a foul (`FOUL_TOAST_MS`); `.again` is the same fade under a
    second name, so each repeat restarts it */
 .eventlog-foul {
-  animation-delay: 3s;
+  animation-delay: 4s;
 }
 .eventlog-foul.again {
   animation-name: log-out-again;
@@ -1754,6 +1679,93 @@ button {
   transform: translateX(-50%);
   z-index: 10;
   font-size: var(--ds-t-lg);
+}
+
+/* A FOUL: a banner at the top centre, in the colour of the alliance that fouled, over a chip in the
+   colour of the one that got the points. No `data-hud-band`, so it never re-frames the 3D field. */
+.foul-banner {
+  position: fixed;
+  top: 52px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 10;
+  box-sizing: border-box;
+  max-width: min(480px, 46vw);
+  padding: var(--ds-s-2) var(--ds-s-3);
+  border: 1px solid var(--ds-on-field-dim);
+  border-radius: var(--ds-round);
+  font-family: var(--ds-font-ui);
+  line-height: var(--ds-lh-heading);
+  animation:
+    foul-in var(--ds-dur-screen) var(--ds-ease),
+    log-out 0.5s ease-in 4s forwards;
+}
+.foul-banner.again {
+  animation-name: foul-in, log-out-again;
+}
+/* under LET ONE GO, which has 1.5 s to be acted on, and under the ranked queue's chip */
+.eventlog-over ~ .foul-banner,
+:where(body:has(.ds-queuechip)) .foul-banner {
+  top: 96px;
+}
+.foul-banner.red,
+.foul-award.red {
+  background: var(--ds-red-chip);
+  color: var(--ds-red-chip-ink);
+}
+.foul-banner.blue,
+.foul-award.blue {
+  background: var(--ds-blue-chip);
+  color: var(--ds-blue-chip-ink);
+}
+.foul-face {
+  text-align: left;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 var(--ds-s-3);
+  align-items: center;
+}
+.foul-who {
+  display: flex;
+  gap: 0.3em;
+  font-size: var(--ds-t-h2);
+  font-weight: 800;
+  white-space: nowrap;
+}
+/* a robot's name is the player's own, up to 24 characters: it gives way, the grade never does */
+.foul-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.foul-award {
+  grid-row: 1 / span 2;
+  grid-column: 2;
+  padding: var(--ds-s-1) var(--ds-s-2);
+  border: 1px solid var(--ds-on-field);
+  border-radius: var(--ds-round-sm);
+  font-size: var(--ds-t-h2);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.foul-act {
+  font-size: var(--ds-t-control);
+  font-weight: 600;
+}
+@keyframes foul-in {
+  from {
+    opacity: 0;
+    translate: 0 -8px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .foul-banner {
+    animation-name: none, log-out;
+  }
+  .foul-banner.again {
+    animation-name: none, log-out-again;
+  }
 }
 
 /* the CONTROL 5+ MAJOR escalation — same slot as the plain warning, `--ds-red-ink` in place
@@ -2658,10 +2670,18 @@ button {
     flex-wrap: wrap;
     align-items: flex-start;
     /* (3) ABOVE THE EVENT LOG. Both start under the top row here, and the log comes later in
-       the DOM, so a penalty toast (the longest lines it prints) painted straight over the card
-       signal for the 2.5 s it lasted, the very moment the card landed (captured 2026-11-04). The
-       standing state wins over the fading copy of it. */
+       the DOM, so its longest lines painted over what stands here. The standing state wins. */
     z-index: 1;
+  }
+  /* the foul banner under the status card, as wide as the screen: between the corners it had 180px */
+  .eventlog .foul-banner {
+    top: calc(max(6px, env(safe-area-inset-top)) + 182px);
+    left: var(--ds-s-2);
+    right: var(--ds-s-2);
+    transform: none;
+    width: fit-content;
+    max-width: none;
+    margin: 0 auto;
   }
 }
 
@@ -2815,28 +2835,6 @@ button {
     padding: 4px 8px;
     flex-wrap: nowrap;
     overflow: hidden;
-  }
-  /* THE CARD SIGNAL, ONE LINE: the card and its colour word. At two lines it was ~120px wide, and
-     beside BIOBUZZ's card in a gutter the 2D/3D cap narrows it fell under the card and pushed the
-     read-out down over the chip column (844 x 390, captured 2026-11-04). The rule, the robot and
-     SCORE VOID stay for a screen reader (`.ds-sr`'s technique) and are in the event log line. */
-  .card-signal {
-    padding: 4px 8px;
-  }
-  .card-sig {
-    gap: var(--ds-s-2);
-  }
-  .card-sig-card {
-    width: 12px;
-    height: 16px;
-  }
-  .card-sig-word,
-  .card-sig-sub {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
   }
   /* the DRIVE / TURN label goes INSIDE the ring's top: above it, it lay across the score stack's
      last tile in the left gutter (844 × 390, measured). The handle starts 33px down. */

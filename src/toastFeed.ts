@@ -1,34 +1,45 @@
-import type { Alliance, RobotState, World } from './types';
-import { simPatchAtLeast } from './config';
-import { cardSubject, parsePenaltyEvent, type PenaltyLine } from './sim/penaltyLog';
+import type { Alliance } from './types';
+import { parsePenaltyEvent, type FoulLine, type PenaltyLine, type WarningLine } from './sim/penaltyLog';
 
 /**
  * WHAT THE EVENT LOG SHOWS. A scripted 2v2 DECODE match logged 62 sanction lines and stood five
  * of them on screen at once (owner: "foul/penalty notifications flood the screen"), so fouls get
- * ONE line, repeats count up in it, and everything else keeps its own room. Display only: the
- * strings, the wire and the replay log are untouched. DOM-free and clock-free.
+ * ONE line, repeats count up in it, and everything else keeps its own room. A CARD has no line at all: it is
+ * shown with the results. Display only: the strings, the wire and the replay log are untouched. DOM-free and
+ * clock-free.
  */
 
 export const TOAST_MS = 2500;
-/** a foul line outlives the 3 s repeat of a continuing charge or a held pin, so it counts up in
- *  place instead of blinking back */
-export const FOUL_TOAST_MS = 3500;
+/** a foul outlives the 3 s repeat of a continuing charge or a held pin, so it counts up in
+ *  place instead of blinking back. `.foul-banner`'s fade in styles.css ends with it */
+export const FOUL_TOAST_MS = 4500;
 /** ...and the most lines of any kind; a phone trims to two in CSS, where the pinned lines are */
 export const MAX_TOASTS = 3;
 
+/** a foul with points, as the banner at the top of the screen says it */
+export interface FoulBanner {
+  /** who fouled, and in which alliance's colour it is drawn */
+  who: string;
+  offender: Alliance;
+  grade: 'MAJOR FOUL' | 'MINOR FOUL';
+  /** the points so far and who has them */
+  award: string;
+  to: Alliance;
+}
+
 export interface Toast {
   id: number;
+  /** the line; a foul's is its act, under the rest of its `banner` */
   text: string;
   at: number; // performance.now() ms of the latest occurrence
   /** present on a sanction line. `said` is what a screen reader hears: no count, so a repeat
    *  changes nothing in the live region and is not announced again */
-  foul?: { key: string; rank: number; count: number; points: number; said: string };
+  foul?: { key: string; rank: number; count: number; points: number; said: string; banner?: FoulBanner };
 }
 
-/** what moves points or gives a card over any plain warning; in each of the two own side first, then the most serious */
-function rankOf(line: PenaltyLine, mine: boolean): number {
-  const weight =
-    line.kind === 'card' ? (line.colour === 'red' ? 5 : 4) : line.kind === 'warning' ? 1 : line.severity === 'major' ? 3 : 2;
+/** what moves points over any plain warning; in each of the two own side first, then the most serious */
+function rankOf(line: FoulLine | WarningLine, mine: boolean): number {
+  const weight = line.kind === 'warning' ? 1 : line.severity === 'major' ? 3 : 2;
   return (line.kind === 'warning' ? 0 : 20) + (mine ? 10 : 0) + weight;
 }
 
@@ -69,7 +80,7 @@ export function foulTally(calls: readonly { tick: number; line: PenaltyLine }[])
  * `viewer` null is a spectator: no "you", both sides named. `self` is the viewer's own robot as a line names it
  * (`cardSubject`): it reads YOU, and a partner reads its name.
  */
-function describe(line: PenaltyLine, viewer: Alliance | null, self: string | undefined, count: number, points: number): { text: string; said: string } {
+function describe(line: FoulLine | WarningLine, viewer: Alliance | null, self: string | undefined, count: number, points: number): { text: string; said: string; banner?: FoulBanner } {
   const offender = line.kind === 'foul' ? line.offender : line.alliance;
   const mine = offender === viewer;
   const partner = mine && self !== undefined && line.who !== undefined && line.who !== self;
@@ -77,40 +88,21 @@ function describe(line: PenaltyLine, viewer: Alliance | null, self: string | und
   const by = partner ? line.who! : mine ? 'your' : side;
   const who = partner ? by : mine ? 'YOUR' : [offender.toUpperCase(), line.who].filter(Boolean).join(' ');
   const rule = actOf(line.rule);
-  const act = rule.toUpperCase();
-  const times = count > 1 ? ` ×${count}` : '';
-  if (line.kind === 'card') {
-    const name = `${line.colour.toUpperCase()} CARD`;
-    return {
-      text: `${name} · ${mine && !partner ? 'YOU' : who} · ${act}${times}`,
-      said: `${name.toLowerCase()} for ${mine && !partner ? 'you' : by}, ${rule}`,
-    };
-  }
   if (line.kind === 'warning') {
-    return { text: `${who} WARNING ${act}${times}`, said: `${by} warning, ${rule}` };
+    return { text: `${who} WARNING ${rule.toUpperCase()}${count > 1 ? ` ×${count}` : ''}`, said: `${by} warning, ${rule}` };
   }
   const to = line.awardedTo === viewer ? 'you' : line.awardedTo;
-  const major = line.severity === 'major';
   return {
-    text: `${who} ${major ? 'MAJOR' : 'FOUL'} ${act}${times} · +${points} ${to.toUpperCase()}`,
+    text: rule,
     said: `${by} ${line.severity} foul, ${rule}, ${line.points} points to ${to}`,
+    banner: {
+      who,
+      offender,
+      grade: line.severity === 'major' ? 'MAJOR FOUL' : 'MINOR FOUL',
+      award: `+${points} ${to.toUpperCase()}`,
+      to: line.awardedTo,
+    },
   };
-}
-
-/**
- * THE VIEWER'S ROBOT AS THIS LINE NAMES IT, or '' when the line is not about it. A line carries a name and no id, so when a
- * partner has the same name a card is settled by who holds one (`carded`); a foul cannot be, and reads as the viewer's.
- */
-export function selfIn(text: string, world: World, id: number): string | undefined {
-  const me = world.robots.find((r) => r.id === id);
-  if (!me) return undefined;
-  const line = parsePenaltyEvent(text);
-  if (line?.kind === 'card' && line.alliance === me.alliance) {
-    const name = (r: RobotState): string => cardSubject(r.spec, r.id, simPatchAtLeast(world, 30));
-    const held = world.robots.filter((r) => r.alliance === me.alliance && name(r) === line.who && world.penalties.carded[r.id] === line.colour);
-    return held.length === 0 || held.includes(me) ? name(me) : '';
-  }
-  return cardSubject(me.spec, me.id);
 }
 
 export class ToastFeed {
@@ -120,18 +112,19 @@ export class ToastFeed {
   push(text: string, viewer: Alliance | null, now: number, self?: string): void {
     this.prune(now);
     const line = parsePenaltyEvent(text);
+    if (line?.kind === 'card') return;
     if (!line) {
       this.list.push({ id: ++this.nextId, text, at: now });
       return;
     }
     const offender = line.kind === 'foul' ? line.offender : line.alliance;
-    const grade = line.kind === 'foul' ? line.severity : line.kind === 'card' ? line.colour : '';
+    const grade = line.kind === 'foul' ? line.severity : '';
     const key = `${line.kind} ${grade} ${offender} ${line.who ?? ''} ${actOf(line.rule)}`;
     const prev = this.list.find((t) => t.foul?.key === key);
     const count = (prev?.foul?.count ?? 0) + 1;
     const points = (prev?.foul?.points ?? 0) + (line.kind === 'foul' ? line.points : 0);
     const said = describe(line, viewer, self, count, points);
-    const foul = { key, rank: rankOf(line, offender === viewer), count, points, said: said.said };
+    const foul = { key, rank: rankOf(line, offender === viewer), count, points, said: said.said, banner: said.banner };
     if (prev) Object.assign(prev, { text: said.text, at: now, foul });
     else this.list.push({ id: ++this.nextId, text: said.text, at: now, foul });
   }
