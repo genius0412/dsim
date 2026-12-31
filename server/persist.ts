@@ -252,7 +252,8 @@ async function archiveMatch(o: MatchOutcome, archived: ArchivedIds): Promise<Per
         rank,
         total,
         isPB: prevBest === null || score > prevBest,
-        isWR: rank === 1,
+        // `rank` is the driver's BEST run's, so the holder of No. 1 has it after any run at all
+        isWR: rank === 1 && (prevBest === null || score > prevBest),
       };
       console.log(
         `[persist] WROTE record ${id}: user=${primary.userId} score=${score} dt=${drivetrain} rank=${rank}/${total} pb=${info.isPB} wr=${info.isWR} season=${bv}`,
