@@ -1016,8 +1016,8 @@ export interface PenaltyState {
    * drains at POSSESSION_LEAK while under, so a violation broken into repeated flicks still
    * reaches POSSESSION_GRACE. It is NOT reset when the foul fires — the continuing tariff is
    * measured against this same reading, so it has to keep running for as long as the
-   * violation does. Cleared outside auto/teleop. From `SIM_PATCH` 30 `over` decides when, and this only
-   * times the continuing tariff inside one violation. */
+   * violation does. Cleared outside auto/teleop. From `SIM_PATCH` 30 `over` and `overFoul` do the
+   * work of this and `possessionRebill` in DECODE. */
   possession: Record<number, number>;
   /** how many artifacts OVER the limit have already been billed in the current G408
    * episode, so a pile that grows while the violation is held tops the tariff up rather
@@ -1063,6 +1063,10 @@ export interface PenaltyState {
    * much of `POSSESSION_CREEP_DIST` each one in its intake has come with it (`c`, 1 is all of it).
    * Absent unless a robot is over, or has more at its intake than it may take. */
   over?: Record<number, { t: number; n: number; c?: Record<number, number> }>;
+  /** `world.time` of each robot's last over-possession foul (`overFoulDue`, `SIM_PATCH` 30; G407's WARNING counts).
+   * Having one is what ends its time to let one go, for the match. Absent until the first; the AUTO-to-TELEOP
+   * break moves it along, so that is not counted. */
+  overFoul?: Record<number, number>;
   /** how many clause-B stretches have run longer than MOMENTARY this match */
   controlInstances: Record<number, number>;
   carded: Record<number, CardColor>;

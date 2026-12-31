@@ -332,7 +332,7 @@ CONTINUOUS > ~10 s, REPEATED = more than once per match, STRATEGIC = for advanta
 | G304 | start position (see §3) | match will not start | `bbEvalStart` (A/C/D/E) + the anchor snap at spawn; `startLegality: false` (the shared ready-up gate is DECODE's `evalStartPose`, see `sim.ts`) |
 | G402 | no AUTO opponent interference; red side = columns A–C, blue = D–F | MAJOR per match (+ card if STRATEGIC) | DECODE's G402 shape: crosser on the wrong side + contact during AUTO |
 | G405 | don't eject elements from the field | MAJOR per element | structural (nothing leaves the field) |
-| G407 | **CONTROL no more than 4 SCORING ELEMENTS** | VERBAL; MAJOR + card if STRATEGIC (example A: 6+) | hopper cap 4; CONTROL of 5+ (hopper + herded) is a VERBAL WARNING, escalating to a MAJOR once per MATCH per robot when 6+ is sustained past MOMENTARY or this is a second-or-later >MOMENTARY instance of 5+ (owner ruling 2026-09-19). Card not modelled |
+| G407 | **CONTROL no more than 4 SCORING ELEMENTS** | VERBAL; MAJOR + card if STRATEGIC (example A: 6+) | hopper cap 4; CONTROL of 5+ (hopper + herded). Per robot: WARNING, then a MAJOR and a YELLOW CARD, then a MAJOR and a RED, then MAJORs (Baron's ruling 2026-12-31, stricter than the manual, awaiting the owner's OK) |
 | G408 | don't CONTROL opponent NECTAR | VERBAL; card if STRATEGIC | held, on the frame, or pushed for 3 s, past 140 in/s, or into your own GARDEN/HIVE; a brief push is bulldozing |
 | G409 | don't catch elements spilling from a TIPPED HIVE | VERBAL; card if STRATEGIC | not modelled (spill lands on tiles) |
 | **G410** | **no NECTAR into a FLOWER before 1:00 left** | **MAJOR per NECTAR** | element entry event; the achievement still scores |

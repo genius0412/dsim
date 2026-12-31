@@ -412,10 +412,10 @@ export const SIM_VERSION = 7;
  *
  *  30  BIOBUZZ and DECODE fouls, one release in parts; what each part changes is listed here. 2026-12-30, `alpha`.
  *      · OVER-POSSESSION: a loose artifact stops counting `POSSESSION_BRIDGE_S` after the robot leaves it, both games.
- *        BIOBUZZ G407 gives a driver time to let one go (`overGrace`), one hold draws one MAJOR at most, and an
- *        unbroken hold is a new instance every `BB_CONTROL_AGAIN_S`. DECODE G408 gives the same time, at the same price
- *        as before, and one violation lasts until the robot has been within the limit for `PENALTY_CLEAR`. Neither game
- *        counts a loose one an opponent is shoving the robot onto (`POSSESSION_SHOVED_STICK`).
+ *        A driver has time to let one go (`overGrace`), and neither game counts a loose one an opponent is shoving the
+ *        robot onto (`POSSESSION_SHOVED_STICK`). The first call (BIOBUZZ G407's WARNING, DECODE G408's MINORs) ends that
+ *        time for the match: from then on a robot is called whenever it is over, and every `POSSESSION_REBILL_S` it
+ *        stays over (`overFoulDue`). G407 is a WARNING, then a MAJOR and a card each time. Baron's ruling, 2026-12-31.
  *      · THE AUTO-TO-TELEOP BREAK, both games: a foul already billed at the buzzer is not billed again for the same
  *        contact, and a count still running at the buzzer starts over (`holdEpisodes`).
  *
@@ -813,7 +813,9 @@ export const POSSESSION_OWN_STICK = 0.5;
  * is way too lenient." Three seconds is at least the manual's own cadence for a continuing
  * foul, so the house rule borrows the number rather than inventing that too.
  *
- * SET THIS TO Infinity TO GET THE RULE AS WRITTEN — nothing else depends on the re-billing.
+ * SET THIS TO Infinity TO GET THE RULE AS WRITTEN — nothing else depends on the re-billing. (From `SIM_PATCH` 30 that is
+ * one assessment a MATCH: it is also the least time between two fouls when the robot lets go in between, and BIOBUZZ
+ * G407's interval for one hold. G407 gives no interval either; 3 s is what G421 has. Baron's ruling, 2026-12-31.)
  */
 export const POSSESSION_REBILL_S = 3;
 /**

@@ -107,9 +107,21 @@ const ALLIANCES: Alliance[] = ['red', 'blue'];
  * THE AUTO-TO-TELEOP BREAK DOES NOT RE-ARM A FOUL (`SIM_PATCH` 30). Robots are frozen for it, so whatever was already
  * billed at the buzzer is still going on when play resumes, and is the same instance.
  */
-export function holdEpisodes(world: World): void {
+export function holdEpisodes(world: World, dt: number): void {
   const eps = world.penalties.episodes;
   for (const k of Object.keys(eps)) if (world.time - eps[k] <= C.PENALTY_CLEAR) eps[k] = world.time;
+  const last = world.penalties.overFoul; // its `POSSESSION_REBILL_S` stands still for the break
+  for (const r of world.robots) if (last?.[r.id] !== undefined) last[r.id] += dt;
+}
+
+/** Is `r`, over its limit, due an over-possession foul now (`SIM_PATCH` 30)? The first at once, then one every
+ *  `POSSESSION_REBILL_S`, or sooner if it is over `again` after letting go. Notes the time when it is. */
+export function overFoulDue(world: World, r: RobotState, again = false): boolean {
+  const pen = world.penalties;
+  const last = pen.overFoul?.[r.id];
+  if (last !== undefined && !again && world.time - last < C.POSSESSION_REBILL_S - 1e-6) return false; // (`time` is a sum of ticks)
+  (pen.overFoul ??= {})[r.id] = world.time;
+  return true;
 }
 
 export function updatePenalties(
@@ -162,7 +174,7 @@ export function updatePenalties(
     if (C.simPatchAtLeast(world, 30)) {
       delete pen.over;
       pen.pins = {}; // ...and a pin that was still being counted
-      if (phase === 'transition') holdEpisodes(world);
+      if (phase === 'transition') holdEpisodes(world, dt);
     }
     return;
   }
@@ -394,13 +406,13 @@ function updatePossession(
     // for zero fouls, where the shove drew three and a card. A penalty the evasive version
     // of the same act dodges is worse than no penalty — it does not deter the behaviour, it
     // just selects for the technique.
-    // (from `SIM_PATCH` 30 `overGrace` has that clock, and this one times the continuing charge inside one violation)
+    // (from `SIM_PATCH` 30 `overGrace` has that clock, and `overFoul` the continuing charge)
     let t = v30 && !open ? 0 : pen.possession[r.id] ?? 0;
     if (over > 0) {
       t += dt;
     } else {
       t = Math.max(0, t - dt * C.POSSESSION_LEAK);
-      if (v30 ? !open : t === 0) {
+      if (v30 ? pen.overFoul?.[r.id] === undefined : t === 0) {
         pen.possessionBilled[r.id] = 0; // fully drained — the next episode bills fresh
         pen.possessionRebill[r.id] = 0;
       }
@@ -413,7 +425,11 @@ function updatePossession(
     if (over > 0 && (v30 || t >= C.POSSESSION_GRACE)) {
       // ONE episode, but N fouls — `fire` owns the edge-debounce (a held violation is one
       // episode, not a stream) and bills the first artifact over the limit.
-      if (fire(`G408:${r.id}`, r.alliance, 'minor', 'G408 over-possession')) {
+      // From `SIM_PATCH` 30 it is due at once, then every POSSESSION_REBILL_S the robot is over (`overFoulDue`).
+      const due = v30 && overFoulDue(world, r);
+      if (due) pen.possessionBilled[r.id] = 0;
+      if (v30) pen.episodes[`G408:${r.id}`] = world.time;
+      else if (fire(`G408:${r.id}`, r.alliance, 'minor', 'G408 over-possession')) {
         pen.possessionBilled[r.id] = 1;
       }
       // ...and the rest of the tariff TOPS UP as the pile grows. Billing only at the
@@ -422,7 +438,7 @@ function updatePossession(
       // one. It is a MINOR "per SCORING ELEMENT over the limit" — all of them.
       const billed = pen.possessionBilled[r.id] ?? 0;
       for (let i = billed; i < over; i++) {
-        awardFoul(world, r.alliance, 'minor', 'G408 over-possession');
+        awardFoul(world, r.alliance, 'minor', due && open ? 'G408 over-possession (continuing)' : 'G408 over-possession');
       }
       if (over > billed) pen.possessionBilled[r.id] = over;
 
@@ -447,7 +463,7 @@ function updatePossession(
         since = t;
         pen.possessionRebill[r.id] = t;
       }
-      if (t - since >= C.POSSESSION_REBILL_S) {
+      if (!v30 && t - since >= C.POSSESSION_REBILL_S) {
         pen.possessionRebill[r.id] = t;
         {
           for (let i = 0; i < over; i++) {
@@ -1048,6 +1064,9 @@ export interface OverRule {
  * stops the clock when the driver lets go, rather than `POSSESSION_BRIDGE_S` later, and what leaves a parked robot out.
  * Nor does one an opponent is shoving this robot onto, unless its own driver is really pushing at it too.
  *
+ * THE FIRST CALL SPENDS IT for the match (`pen.overFoul`; Baron's ruling, 2026-12-31): from then on a robot is over as
+ * soon as it has too many. Only the wall keeps its time, because nothing else tells holding one there from arriving at it.
+ *
  * `ids` holds the ones in `on` too. `open` is the caller's: this robot's violation has been called and has not ended. Returns the count the rule reads,
  * which is at most the limit until the clock runs out.
  */
@@ -1064,6 +1083,7 @@ export function overGrace(
 ): number {
   const pen = world.penalties;
   const was = pen.over?.[r.id];
+  const fouled = pen.overFoul?.[r.id] !== undefined;
   const radius = (b: Artifact): number => b.r ?? geom?.radius ?? C.BALL_RADIUS;
   const isLoose = geom?.loose ?? ((b: Artifact): boolean => b.state.kind === 'ground');
   const zone = geom?.carveOut ? geom.carveOut(r.alliance) : loadZone(r.alliance);
@@ -1081,7 +1101,7 @@ export function overGrace(
   const aboard = r.hopper.length + (on?.size ?? 0);
   const mouth = new Set(world.balls.filter((b) => !on?.has(b.id) && isLoose(b) && inMouth(b)));
   const most = aboard + mouth.size;
-  if (!was && !open && Math.max(most, r.hopper.length + ids.size) <= rule.limit) return r.hopper.length + ids.size;
+  if (!was && (!open || fouled) && Math.max(most, r.hopper.length + ids.size) <= rule.limit) return r.hopper.length + ids.size;
 
   const stick = driveIntent(r, commands.get(r.id));
   const push = hyp(stick.x, stick.y);
@@ -1131,7 +1151,7 @@ export function overGrace(
 
   const n = taken + walled + pushed;
   let t = was?.t ?? 0;
-  if (open) t = 1;
+  if (fouled ? taken + pushed > rule.limit || (t >= 1 && n > rule.limit) : open) t = 1;
   else if (t >= 1) t = 0; // that one is over: the next has its own grace
   else if (taken > rule.limit) t += dt / C.POSSESSION_TAKE_S;
   else if (taken + walled > rule.limit) t += dt / C.POSSESSION_WALL_S;

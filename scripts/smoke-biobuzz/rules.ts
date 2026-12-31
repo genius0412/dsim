@@ -1,3 +1,4 @@
+import { stampReplayRules } from '../../src/sim/replay';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -1506,17 +1507,15 @@ function g407DrivenChecks(check: Check): void {
       check(`G407 DRIVEN (${physics}): ...and the line names the rule and the count`,
         warn[0] === `WARNING - BLUE (G407 CONTROL of ${BB_CONTROL_LIMIT + 1}+ elements)`, warn[0] ?? '(none)');
       /**
-       * ...AND IT ESCALATES. Six sustained past `BB_MOMENTARY_S` is Table 10-4's clause (A)
-       * outright — "picks up and CONTROLS 6 or more SCORING ELEMENTS, moving them to a scoring
-       * location" — so a six-second shove is a MAJOR on the first instance, not a second one.
+       * ...AND IT ESCALATES: a six-second shove outlasts `POSSESSION_REBILL_S` from its WARNING, once.
        */
-      check(`G407 DRIVEN (${physics}): a sustained 6+ shove escalates to the STRATEGIC MAJOR`,
+      check(`G407 DRIVEN (${physics}): a shove kept up escalates to the MAJOR`,
         major.length === 1 && s.w.match.fouls.blue.major === 1,
         `${major.length} major, tally ${s.w.match.fouls.blue.major}`);
       check(`G407 DRIVEN (${physics}): ...and the MAJOR moves ${BB_PTS.foulMajor} points to RED`,
         s.w.match.scores.red.foulPoints === BB_PTS.foulMajor, String(s.w.match.scores.red.foulPoints));
       check(`G407 DRIVEN (${physics}): the warning tally reaches the HUD slice`,
-        biobuzzFieldHud(s.w).warnings.blue === 1, String(biobuzzFieldHud(s.w).warnings.blue));
+        biobuzzFieldHud(s.w).warnings.blue === 2, String(biobuzzFieldHud(s.w).warnings.blue));
       // the per-element clock is what the 3D bug zeroed; assert the MECHANISM, not just the tally
       check(`G407 DRIVEN (${physics}): at least one element's hold clock actually latched`,
         Object.values(s.w.penalties.ballHold).some((t) => t >= 0.45),
@@ -1987,15 +1986,15 @@ function penaltyChecks(check: Check): void {
       over.major.red === 0 && over.minor.red === 0 && over.major.blue === 0 && over.minor.blue === 0);
     check('G407: and the foul tally is untouched', legal.major.red === 0 && over.major.red === 0);
 
-    // back to 4 and up again: a SECOND instance is a SECOND warning (§10.6, per instance) — once
+    // back to 4 and up again: a SECOND instance is a MAJOR and a YELLOW CARD (`SIM_PATCH` 30) — once
     // it has been back at 4 for longer than the re-arm window (`SIM_PATCH` 13, `BB_CONTROL_REARM_S`)
     r.hopper = ['yellow', 'yellow', 'yellow', 'yellow'];
     const back = bill(w, ticks(BB_CONTROL_REARM_S) + 10);
     check('G407: dropping back to 4 warns nothing', warnings() === 1, String(warnings()));
     r.hopper = ['yellow', 'yellow', 'yellow', 'yellow', 'yellow'];
     bill(w, 10);
-    check('G407: climbing to 5 AGAIN warns again', warnings() === 2, String(warnings()));
-    check('G407: still no points after two warnings', back.pts.blue === 0 && w.match.scores.blue.foulPoints === 0);
+    check('G407: climbing to 5 AGAIN is a MAJOR and a YELLOW CARD, not a second warning', warnings() === 3 && w.match.fouls.red.major === 1 && w.penalties.carded[r.id] === 'yellow', String(warnings()));
+    check('G407: ...worth 20 points, where the WARNING was worth none', back.pts.blue === 0 && w.match.scores.blue.foulPoints === BB_PTS.foulMajor);
 
     // the HUD chip — a sanction worth no points is invisible without it
     const hud = biobuzzFieldHud(w);
@@ -2003,7 +2002,49 @@ function penaltyChecks(check: Check): void {
     check('HUD: and it is per ALLIANCE — blue drew none', hud.warnings.blue === 0, String(hud.warnings.blue));
   }
 
-  // ── G407: STRATEGIC — a MAJOR for 6+ past MOMENTARY, or a second 5+ instance ─
+  // ── G407 on the HUD: `controlMajor` counts, and its line stands for 3 s ─────
+  {
+    const w = bare([{ id: 0, alliance: 'red' }]);
+    w.match.phase = 'teleop';
+    w.match.phaseTimeLeft = 90;
+    // the MAJOR line as the driver's HUD samples it: how long each showing of it lasted, in seconds
+    const seen: HeldBump = { count: 0, at: -Infinity };
+    const shows: number[] = [];
+    let up = false;
+    const hold = (n: number, seconds: number) => {
+      w.robots[0].hopper = Array(n).fill('yellow');
+      for (let i = 0; i < ticks(seconds); i++) {
+        bill(w, 1);
+        const f = biobuzzFieldHud(w);
+        const now = heldBump(seen, f.controlMajor.red, f.time, 3);
+        if (now && !up) shows.push(0);
+        if (now) shows[shows.length - 1] += SIM_DT;
+        up = now;
+      }
+    };
+    hold(5, 0.5);
+    const warned = biobuzzFieldHud(w).controlMajor.red;
+    hold(4, 4);
+    hold(5, 0.5);
+    const hud = biobuzzFieldHud(w);
+    check('HUD: controlMajor counts for the offending alliance once the MAJOR bills',
+      warned === 0 && hud.controlMajor.red === 1 && hud.controlMajor.blue === 0,
+      `warned=${warned} red=${hud.controlMajor.red} blue=${hud.controlMajor.blue}`);
+    hold(4, 4);
+    hold(5, 0.5);
+    hold(4, 4);
+    check('HUD: the CONTROL 5+ MAJOR line leaves after 3 s and shows again for the second one',
+      shows.length === 2 && shows.every((s) => Math.abs(s - 3) < 0.05), shows.map((s) => s.toFixed(2)).join(', '));
+    // a server from before the count sends only the flag, and one from before the rule neither
+    const old = structuredClone(w);
+    delete old.biobuzz!.g407;
+    const flag = biobuzzFieldHud(old).controlMajor.red;
+    old.biobuzz!.held = {};
+    check('HUD: controlMajor reads an older server’s flag as one MAJOR, and nothing as none',
+      flag === 1 && biobuzzFieldHud(old).controlMajor.red === 0, String(flag));
+  }
+
+  // ── G407 before `SIM_PATCH` 30: STRATEGIC — a MAJOR for 6+ past MOMENTARY, or a second 5+ instance ─
   /**
    * Owner ruling 2026-09-19 (manual-distilled p108, verbatim examples): likely STRATEGIC is (A)
    * "A ROBOT that picks up and CONTROLS 6 or more SCORING ELEMENTS, moving them to a scoring
@@ -2014,24 +2055,14 @@ function penaltyChecks(check: Check): void {
    */
   {
     const w = bare([{ id: 0, alliance: 'red' }]);
+    stampReplayRules(w, [], 29);
     w.match.phase = 'teleop';
     w.match.phaseTimeLeft = 90;
     const r = w.robots[0];
     const majors = () => w.match.fouls.red.major;
-    // the MAJOR line as the driver's HUD samples it: how long each showing of it lasted, in seconds
-    const seen: HeldBump = { count: 0, at: -Infinity };
-    const shows: number[] = [];
-    let up = false;
     const hold = (n: number, seconds: number) => {
       r.hopper = Array(n).fill('yellow');
-      for (let i = 0; i < ticks(seconds); i++) {
-        bill(w, 1);
-        const f = biobuzzFieldHud(w);
-        const now = heldBump(seen, f.controlMajor.red, f.time, 3);
-        if (now && !up) shows.push(0);
-        if (now) shows[shows.length - 1] += SIM_DT;
-        up = now;
-      }
+      bill(w, ticks(seconds));
     };
 
     // 5, MOMENTARILY, then back to 4 — the manual's "reversed quickly" case.
@@ -2050,12 +2081,6 @@ function penaltyChecks(check: Check): void {
       majors() === 1 && w.match.scores.blue.foulPoints === BB_PTS.foulMajor,
       `major=${majors()} pts=${w.match.scores.blue.foulPoints}`);
 
-    // the HUD line escalates from WARNED to MAJORED — same slot, `.eventlog-pinned.bad` in `HudSlots.tsx`.
-    const hud = biobuzzFieldHud(w);
-    check('HUD: controlMajor counts for the offending alliance once the MAJOR bills',
-      hud.controlMajor.red === 1 && hud.controlMajor.blue === 0,
-      `red=${hud.controlMajor.red} blue=${hud.controlMajor.blue}`);
-
     /**
      * ...and a THIRD instance draws a THIRD MAJOR. Owner ruling 2026-09-22: the per-robot
      * `g407billed` latch is gone and every STRATEGIC instance bills. Under clause (B) the
@@ -2066,20 +2091,11 @@ function penaltyChecks(check: Check): void {
     check('G407 STRATEGIC: a third instance draws a SECOND MAJOR — no per-MATCH cap (2026-09-22)',
       majors() === 2 && w.match.scores.blue.foulPoints === 2 * BB_PTS.foulMajor,
       `major=${majors()} pts=${w.match.scores.blue.foulPoints}`);
-    hold(4, 4);
-    check('HUD: the CONTROL 5+ MAJOR line leaves after 3 s and shows again for the second one',
-      shows.length === 2 && shows.every((s) => Math.abs(s - 3) < 0.05), shows.map((s) => s.toFixed(2)).join(', '));
-    // a server from before the count sends only the flag, and one from before the rule neither
-    const old = structuredClone(w);
-    delete old.biobuzz!.g407;
-    const flag = biobuzzFieldHud(old).controlMajor.red;
-    old.biobuzz!.held = {};
-    check('HUD: controlMajor reads an older server’s flag as one MAJOR, and nothing as none',
-      flag === 1 && biobuzzFieldHud(old).controlMajor.red === 0, String(flag));
   }
 
   {
     const w = bare([{ id: 0, alliance: 'blue' }]);
+    stampReplayRules(w, [], 29);
     w.match.phase = 'teleop';
     w.match.phaseTimeLeft = 90;
 
@@ -2108,6 +2124,7 @@ function penaltyChecks(check: Check): void {
 
     // 6, for a SINGLE tick: not sustained, so no MAJOR — "a referee could not see it".
     const w2 = bare([{ id: 0, alliance: 'blue' }]);
+    stampReplayRules(w2, [], 29);
     w2.match.phase = 'teleop';
     w2.match.phaseTimeLeft = 90;
     w2.robots[0].hopper = Array(6).fill('yellow');
@@ -2118,6 +2135,7 @@ function penaltyChecks(check: Check): void {
   {
     // a PASSIVE robot is counted (its clocks still drain) but never sanctioned.
     const w = bare([{ id: 0, alliance: 'red' }]);
+    stampReplayRules(w, [], 29);
     w.match.phase = 'teleop';
     w.match.phaseTimeLeft = 90;
     w.robots[0].passive = true;
@@ -2133,6 +2151,7 @@ function penaltyChecks(check: Check): void {
       { id: 0, alliance: 'red' },
       { id: 1, alliance: 'red' },
     ]);
+    stampReplayRules(w, [], 29);
     w.match.phase = 'teleop';
     w.match.phaseTimeLeft = 90;
     w.robots[0].hopper = Array(6).fill('yellow');
@@ -2236,7 +2255,7 @@ function penaltyChecks(check: Check): void {
     const line = (id: number): string | null => overLine(w, id, simModuleFor('biobuzz').controlLimit);
     check('HUD: ...and its driver is told, but no other robot’s', line(0) === 'HOLDING 5 · LET ONE GO' && line(1) === null, `${line(0)} / ${line(1)}`);
     herd(five, POSSESSION_TAKE_S, 30);
-    check('HUD: ...and still told once it is called, because holding on is charged again', line(0) === 'HOLDING 5 · LET ONE GO', String(line(0)));
+    check('HUD: ...and once it is called, what holding on costs', line(0) === 'HOLDING 5 · FOUL EVERY 3 S', String(line(0)));
     check('G407: a HERDED pile of five warns — and the hopper is EMPTY', warnings() === 1, String(warnings()));
     check('G407: ...and the line names the COUNT, which is now hopper + herded',
       w.events.some((e) => e === 'WARNING - BLUE (G407 CONTROL of 5+ elements)'),
@@ -2262,7 +2281,7 @@ function penaltyChecks(check: Check): void {
     // ...and a SECOND shove after letting go is a SECOND instance (§10.6, per instance).
     const again = stagePile(5);
     herd(again, SHOVE_S, 30);
-    check('G407: herding five AGAIN after letting go warns again', warnings() === four4 + 1, String(warnings() - four4));
+    check('G407: herding five AGAIN after letting go is the MAJOR, not another warning', warnings() === four4 && w.match.fouls.blue.major >= 1, `${warnings() - four4} ${w.match.fouls.blue.major}`);
 
     /**
      * THE INTAKE-MOUTH CARVE-OUT, which is on for every default robot: the element the rollers
@@ -2272,19 +2291,15 @@ function penaltyChecks(check: Check): void {
      * chance to be taken and whatever is happening to it, it is being pushed along.
      */
     herd(stagePile(4), BB_CONTROL_REARM_S + 0.1, 0); // the shove above is let go of first, or this is still it
-    const mouthed = warnings();
+    const mouthed = w.match.fouls.blue.major;
     const mouth = stagePile(5);
     r.autoIntake = true;
     herd(mouth, 0.7, 30);
     check('G407: with the intake running, the element in the MOUTH is not a fifth element',
-      warnings() === mouthed, String(warnings() - mouthed));
+      w.match.fouls.blue.major === mouthed, String(w.match.fouls.blue.major - mouthed));
     herd(mouth, 0.5 + POSSESSION_TAKE_S, 30);
-    check('G407: ...and the exemption AGES OUT, so a long shove warns anyway',
-      warnings() === mouthed + 1, String(warnings() - mouthed));
-    check('G407: ...and that is this robot’s THIRD instance, so it is STRATEGIC however short: one MAJOR, one YELLOW CARD',
-      w.events.filter((e) => e.startsWith('MAJOR') && e.includes('G407 REPEATED')).length === 1 &&
-        w.events.filter((e) => e.startsWith('YELLOW') && e.includes('G407')).length === 1,
-      w.events.filter((e) => e.includes('G407') && !e.startsWith('WARNING')).join(' | '));
+    check('G407: ...and the exemption AGES OUT, so a long shove is called anyway',
+      w.match.fouls.blue.major > mouthed, String(w.match.fouls.blue.major - mouthed));
     r.autoIntake = false;
 
     /**
