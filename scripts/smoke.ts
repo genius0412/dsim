@@ -28842,6 +28842,33 @@ const dumperSetup = (): RobotSetup => {
     const theirCard = cardEventText('yellow', 'blue', '#99', 'G408 CONTROL of the opponent’s NECTAR past MOMENTARY');
     check('card banner: a card is over every foul, your own too, whichever came last',
       said([theirCard, ourPin, theirPin], '#4239').startsWith('BLUE #99 [yellow]') && said([...g408, theirCard], '#4239').startsWith('YOUR [red]'), said([theirCard, ourPin, theirPin], '#4239'));
+    {
+      // cards that come together: each has the banner to itself, your own first, and none is lost
+      const turns = (lines: [number, string][]): string => {
+        const q = new ToastFeed();
+        const out: string[] = [];
+        for (let at = 0; at <= 14000; at += 100) {
+          for (const [t, line] of lines) if (t === at) q.push(line, 'red', at, '#4239');
+          const top = q.shown(at)[0];
+          const now = top?.foul?.card ? `${top.foul.banner!.who} ${top.foul.card.colour}` : '';
+          if (now && now !== out[out.length - 1]) out.push(now);
+        }
+        return out.join(', ');
+      };
+      const mine = cardEventText('yellow', 'red', '#4239', 'G408 excessive control');
+      const partner = cardEventText('yellow', 'red', '#7', 'G408 excessive control');
+      const theirRed = [foulEventText('major', 'red', 20, 'G407 REPEATED CONTROL of 5+ elements', '#99'), cardEventText('red', 'blue', '#99', 'G407 REPEATED CONTROL of 5+ elements')];
+      const got = [
+        turns([[0, mine], [0, partner], [0, theirCard]]),
+        turns([[0, theirCard], [0, mine]]),
+        turns([...g407.map((t): [number, string] => [0, t]), ...theirRed.map((t): [number, string] => [100, t])]),
+      ];
+      check('card banner: two cards at once are both told, one after the other, yours first',
+        got.join(' | ') === 'YOUR yellow, #7 yellow, BLUE #99 yellow | YOUR yellow, BLUE #99 yellow | YOUR yellow, BLUE #99 red', got.join(' | '));
+      const pair = new ToastFeed();
+      const beats = [0, 3000, 6000].map((at) => { for (let i = 0; i < 2; i++) pair.push(foulEventText('minor', 'blue', 5, 'G408 over-possession', '#4239'), 'red', at, '#4239'); return pair.shown(at)[0].foul!; });
+      check('foul banner: two called at a time still restart its fade every time', beats.map((b) => `${b.count}:${b.times}`).join(' ') === '2:1 4:2 6:3' && readFileSync('src/ui/EventLog.tsx', 'utf8').includes('t.foul.times % 2 === 0'), beats.map((b) => `${b.count}:${b.times}`).join(' '));
+    }
     const g = new ToastFeed();
     for (const t of g407) g.push(t, 'red', 0, '#4239');
     const first = g.shown(0)[0];
@@ -28865,6 +28892,9 @@ const dumperSetup = (): RobotSetup => {
       w.penalties.carded[1] = 'yellow';
       const seen = [0, 1, 2].map((id) => said([twin], selfIn(twin, w, id)).split(' [')[0]);
       check('card banner: two partners with the same name: the card is only yours if you hold it', seen.join('|') === 'Twin|YOUR|Twin', seen.join('|'));
+      w.penalties.carded[0] = 'yellow';
+      const both = [0, 1].map((id) => said([twin], selfIn(twin, w, id)).split(' [')[0]);
+      check('card banner: ...and when you both hold one it is told by the name, not as yours again', both.join('|') === 'Twin|Twin', both.join('|'));
     }
   }
   {

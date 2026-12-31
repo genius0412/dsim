@@ -405,7 +405,7 @@ that season has none) — then the bind panels —
   owner's OK). The foul banner says it the moment it is given: a `.foul-card` chip in the card's colour, `YELLOW CARD`, or
   `2ND YELLOW = RED CARD` for the second (`ToldCard`, `src/toastFeed.ts`). A foul and the card it brings are ONE banner
   (same tick, robot and rule code); a card with no foul has its own, without points. It is over every foul for
-  `FOUL_TOAST_MS`, its cue sounds, and a foul repeating under it does not tell it again. There is no picture: the
+  `FOUL_TOAST_MS`, and when several come together each has `CARD_TURN_MS` to itself, the viewer's own first, so none is lost; its cue sounds, and a foul repeating under it does not tell it again. There is no picture: the
   CARD SIGNAL panel that stood in the status cluster is deleted, and `HudSnapshot.cards` (from `CardLedger`, which keeps the rule)
   and `cardCounts` are empty until `resultFinal` or `resultLost`. A replay shows and sounds cards as before.
   - ⚠️ **WHAT A RED TAKES WAITS FOR THE RESULTS.** The sim zeroes a voided total at once. Everything that shows a LIVE score reads

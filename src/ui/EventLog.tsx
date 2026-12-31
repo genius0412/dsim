@@ -28,7 +28,7 @@ export function EventLog({ hud, show, Pinned, hint }: { hud: HudSnapshot; show: 
       {/* a counted-up foul restarts its fade by swapping keyframes: remounting it would announce
           it again */}
       {hud.toasts.map((t) => (
-        <div key={t.id} className={!show ? 'ds-sr' : `${t.foul?.banner ? `foul-banner ${t.foul.banner.offender}` : `eventlog-line${t.foul ? ' eventlog-foul' : ''}`}${t.foul && t.foul.count % 2 === 0 ? ' again' : ''}`}>
+        <div key={t.id} className={!show ? 'ds-sr' : `${t.foul?.banner ? `foul-banner ${t.foul.banner.offender}` : `eventlog-line${t.foul ? ' eventlog-foul' : ''}`}${t.foul && t.foul.times % 2 === 0 ? ' again' : ''}`}>
           {t.foul ? (
             <>
               {t.foul.banner ? <FoulFace act={t.text} count={t.foul.count} card={t.foul.card} {...t.foul.banner} /> : <span aria-hidden="true">{t.text}</span>}

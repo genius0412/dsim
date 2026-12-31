@@ -15,6 +15,8 @@ export const TOAST_MS = 2500;
 /** a foul outlives the 3 s repeat of a continuing charge or a held pin, so it counts up in
  *  place instead of blinking back. `.foul-banner`'s fade in styles.css ends with it */
 export const FOUL_TOAST_MS = 4500;
+/** how long a card has the banner to itself while another one waits */
+export const CARD_TURN_MS = 2000;
 /** ...and the most lines of any kind; a phone trims to two in CSS, where the pinned lines are */
 export const MAX_TOASTS = 3;
 
@@ -30,12 +32,13 @@ export interface FoulBanner {
   to?: Alliance;
 }
 
-/** a card, for `FOUL_TOAST_MS` from when it was given: a foul repeating under it does not tell it again */
+/** a card, for `FOUL_TOAST_MS` from when it is first on screen: a foul repeating under it does not tell it again */
 export interface ToldCard {
   /** red is always a second yellow (`awardCard`) */
   colour: CardColor;
   said: string;
-  at: number;
+  /** absent while it waits for another card's `CARD_TURN_MS`: every card is told */
+  at?: number;
 }
 
 export interface Toast {
@@ -45,16 +48,14 @@ export interface Toast {
   at: number; // performance.now() ms of the latest occurrence
   /** present on a sanction line. `said` is what a screen reader hears: no count, so a repeat
    *  changes nothing in the live region and is not announced again */
-  foul?: { key: string; rank: number; count: number; points: number; said: string; banner?: FoulBanner; card?: ToldCard };
+  foul?: { key: string; rank: number; count: number; /** the ticks it was called on: a new one restarts its fade */ times: number; points: number; said: string; banner?: FoulBanner; card?: ToldCard };
 }
 
-/** what moves points over any plain warning; in each of the two own side first, then the most serious */
-function rankOf(line: PenaltyLine, mine: boolean): number {
+/** what moves points over any plain warning; in each of the two own side first, then the most serious, then your own robot */
+function rankOf(line: PenaltyLine, mine: boolean, yours: boolean): number {
   const weight = line.kind === 'foul' ? (line.severity === 'major' ? 3 : 2) : 1;
-  return (line.kind === 'warning' ? 0 : 20) + (mine ? 10 : 0) + weight;
+  return (line.kind === 'warning' ? 0 : 20) + (mine ? 10 : 0) + weight + (yours ? 0.5 : 0);
 }
-/** ...and a card over them all for as long as it is told */
-const rankNow = ({ rank, card }: NonNullable<Toast['foul']>): number => rank + (card ? (card.colour === 'red' ? 45 : 40) : 0);
 
 /** the rules too long to read at a glance, cut to the act. Any other is shown whole, and the replay's list always is */
 const SHORT: Record<string, string> = {
@@ -123,7 +124,8 @@ function describe(line: PenaltyLine, viewer: Alliance | null, self: string | und
 
 /**
  * THE VIEWER'S ROBOT AS THIS LINE NAMES IT, or '' when the line is not about it. A line carries a name and no id, so when a
- * partner has the same name a card is settled by who holds one (`carded`); a foul cannot be, and reads as the viewer's.
+ * partner has the same name a card is settled by who holds one (`carded`), and is told by the name when that does not settle
+ * it; a foul cannot be, and reads as the viewer's.
  */
 export function selfIn(text: string, world: World, id: number): string | undefined {
   const me = world.robots.find((r) => r.id === id);
@@ -131,8 +133,9 @@ export function selfIn(text: string, world: World, id: number): string | undefin
   const line = parsePenaltyEvent(text);
   if (line?.kind === 'card' && line.alliance === me.alliance) {
     const name = (r: RobotState): string => cardSubject(r.spec, r.id, simPatchAtLeast(world, 30));
-    const held = world.robots.filter((r) => r.alliance === me.alliance && name(r) === line.who && world.penalties.carded[r.id] === line.colour);
-    return held.length === 0 || held.includes(me) ? name(me) : '';
+    const twins = world.robots.filter((r) => r.alliance === me.alliance && name(r) === line.who);
+    const held = twins.filter((r) => world.penalties.carded[r.id] === line.colour);
+    return twins.length < 2 || (held.length === 1 && held[0] === me) ? name(me) : '';
   }
   return cardSubject(me.spec, me.id);
 }
@@ -158,7 +161,7 @@ export class ToastFeed {
     let card = prev?.foul?.card;
     if (line.kind === 'card') {
       const by = said.banner!.who === 'YOUR' ? 'your' : said.banner!.who;
-      card = { colour: line.colour, said: line.colour === 'red' ? `${by} second yellow card, a red card` : `${by} yellow card`, at: now };
+      card = { colour: line.colour, said: line.colour === 'red' ? `${by} second yellow card, a red card` : `${by} yellow card` };
       // the foul that brought it is a line of the same tick: one banner for both
       const its = this.list.find((t) => t.at === now && t.foul?.banner?.award && t.foul.banner.who === said.banner!.who && ruleCode(t.text) === ruleCode(line.rule));
       if (its) {
@@ -166,18 +169,28 @@ export class ToastFeed {
         return;
       }
     }
-    const foul = { key, rank: rankOf(line, offender === viewer), count, points, said: said.said, banner: said.banner, card };
+    const foul = { key, rank: rankOf(line, offender === viewer, said.banner?.who === 'YOUR'), count, times: (prev?.foul?.times ?? 0) + (prev?.at === now ? 0 : 1), points, said: said.said, banner: said.banner, card };
     if (prev) Object.assign(prev, { text: said.text, at: now, foul });
     else this.list.push({ id: ++this.nextId, text: said.text, at: now, foul });
   }
 
-  /** the lines to draw: the one foul line that matters most, then the newest of the rest */
+  /** the lines to draw: the one foul line that matters most (`top`), then the newest of the rest */
   shown(now: number): Toast[] {
     this.prune(now);
-    // newest FIRST APPEARANCE breaks a tie, so two repeating rules do not trade places
-    const foul = this.list.filter((t) => t.foul).sort((a, b) => rankNow(b.foul!) - rankNow(a.foul!) || b.id - a.id)[0];
+    const foul = this.top(now);
     const rest = this.list.filter((t) => !t.foul).reverse();
     return (foul ? [foul, ...rest] : rest).slice(0, MAX_TOASTS).map((t) => ({ ...t }));
+  }
+
+  /** a card over every foul, one at a time: the one being told, for its turn, then the next that has not been */
+  private top(now: number): Toast | undefined {
+    // newest FIRST APPEARANCE breaks a tie, so two repeating rules do not trade places
+    const fouls = this.list.filter((t) => t.foul).sort((a, b) => b.foul!.rank - a.foul!.rank || b.id - a.id);
+    const told = fouls.filter((t) => t.foul!.card?.at !== undefined).sort((a, b) => b.foul!.card!.at! - a.foul!.card!.at!)[0];
+    const next = fouls.find((t) => t.foul!.card && t.foul!.card.at === undefined);
+    if (!next || (told && now - told.foul!.card!.at! < CARD_TURN_MS)) return told ?? fouls[0];
+    next.foul = { ...next.foul!, card: { ...next.foul!.card!, at: now } };
+    return next;
   }
 
   clear(): void {
@@ -185,7 +198,7 @@ export class ToastFeed {
   }
 
   private prune(now: number): void {
-    this.list = this.list.filter((t) => now - t.at < (t.foul ? FOUL_TOAST_MS : TOAST_MS));
-    for (const t of this.list) if (t.foul?.card && now - t.foul.card.at >= FOUL_TOAST_MS) t.foul = { ...t.foul, card: undefined };
+    for (const t of this.list) if (t.foul?.card?.at !== undefined && now - t.foul.card.at >= FOUL_TOAST_MS) t.foul = { ...t.foul, card: undefined };
+    this.list = this.list.filter((t) => t.foul?.card || now - t.at < (t.foul ? FOUL_TOAST_MS : TOAST_MS));
   }
 }
