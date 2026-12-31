@@ -18,6 +18,7 @@ export function ProfileFriendActions({
   friends: FriendsCtx;
 }) {
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
   if (friends.unavailable) return null;
 
   const { friends: list, incoming, outgoing, blocked } = friends.data;
@@ -33,18 +34,29 @@ export function ProfileFriendActions({
 
   const run = (fn: () => Promise<unknown>): void => {
     setBusy(true);
-    void fn().finally(() => setBusy(false));
+    setError('');
+    void fn()
+      .catch((e: unknown) => setError(e instanceof Error ? e.message : 'That didn’t work. Try again.'))
+      .finally(() => setBusy(false));
   };
+  const said = error && (
+    <span className="ds-hint" role="alert">
+      <span className="err">{error}</span>
+    </span>
+  );
 
   if (isBlocked) {
     return (
-      <button
-        className="ds-btn ghost small"
-        disabled={busy}
-        onClick={() => run(() => friends.unblock(username))}
-      >
-        Blocked · Unblock
-      </button>
+      <span className="ds-profile-friend-actions">
+        <button
+          className="ds-btn ghost small"
+          disabled={busy}
+          onClick={() => run(() => friends.unblock(username))}
+        >
+          Blocked · Unblock
+        </button>
+        {said}
+      </span>
     );
   }
 
@@ -71,6 +83,7 @@ export function ProfileFriendActions({
         <button className="ds-btn ghost small" disabled={busy} onClick={() => confirmBlock(username) && run(() => friends.block(username))}>
           Block
         </button>
+        {said}
       </span>
     );
   }
@@ -86,15 +99,19 @@ export function ProfileFriendActions({
         <button className="ds-btn ghost small" disabled={busy} onClick={() => run(() => friends.decline(username))}>
           Decline
         </button>
+        {said}
       </span>
     );
   }
 
   if (outgoingReq) {
     return (
-      <button className="ds-btn ghost small" disabled={busy} onClick={() => run(() => friends.cancel(username))}>
-        Request sent · Cancel
-      </button>
+      <span className="ds-profile-friend-actions">
+        <button className="ds-btn ghost small" disabled={busy} onClick={() => run(() => friends.cancel(username))}>
+          Request sent · Cancel
+        </button>
+        {said}
+      </span>
     );
   }
 
@@ -106,6 +123,7 @@ export function ProfileFriendActions({
       <button className="ds-btn ghost small" disabled={busy} onClick={() => confirmBlock(username) && run(() => friends.block(username))}>
         Block
       </button>
+      {said}
     </span>
   );
 }

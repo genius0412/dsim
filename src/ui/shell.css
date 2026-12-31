@@ -2474,6 +2474,7 @@ button.ds-key:where(:not(:disabled)):active,
   letter-spacing: var(--ds-track-tight);
   margin: 0 0 8px;
   text-wrap: balance;
+  overflow-wrap: anywhere; /* a player's name can be 24 letters with no space */
 }
 .ds-h2 {
   font-size: var(--ds-t-h2);

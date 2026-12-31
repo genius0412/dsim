@@ -157,6 +157,17 @@ function fetchAuthed(token: string, url: string, init: RequestInit = {}): Promis
 /** what an account action says when it has no token to send (UI COPY: a failure, then the fix) */
 const SIGN_IN_AGAIN = 'Couldn’t confirm your sign-in. Sign in again, then retry.';
 
+/** `fetchAuthed` for an answer a player reads: the server's own words for a refusal, and never "Failed to fetch",
+ *  "internal error" or "sign in required", which are for the log */
+async function fetchSaid(token: string, url: string, init?: RequestInit): Promise<Response> {
+  const res = await fetchAuthed(token, url, init).catch(() => {
+    throw new Error('Couldn’t reach the server. Try again.');
+  });
+  if (res.status === 401) throw new Error(SIGN_IN_AGAIN);
+  if (res.status >= 500 && res.status !== 503) throw new Error(`That didn’t work (error ${res.status}). Try again in a moment.`);
+  return res;
+}
+
 async function getJson<T>(path: string): Promise<T> {
   const base = gameServerHttpUrl();
   if (!base) throw new Error('Leaderboards need the game server, and this build has none.');
@@ -731,7 +742,7 @@ export async function updateUsername(username: string): Promise<{ username: stri
   if (!base) throw new Error('Setting a username needs the game server, and this build has none.');
   const token = await getAuthToken();
   if (!token) throw new Error(SIGN_IN_AGAIN);
-  const res = await fetchAuthed(token, base + '/api/user/username', {
+  const res = await fetchSaid(token, base + '/api/user/username', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ username: username.trim().toLowerCase() }),
@@ -779,7 +790,7 @@ export async function updateHandle(handle: string): Promise<{ userId: string; ha
   if (!base) throw new Error('Changing your name needs the game server, and this build has none.');
   const token = await getAuthToken();
   if (!token) throw new Error(SIGN_IN_AGAIN);
-  const res = await fetchAuthed(token, base + '/api/user/handle', {
+  const res = await fetchSaid(token, base + '/api/user/handle', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ handle }),
@@ -2262,7 +2273,7 @@ async function authedJson<T>(path: string, init?: RequestInit): Promise<T> {
   // error. Only once, so a genuinely signed-out client fails fast instead of looping.
   const token = await getAuthToken();
   if (!token) throw new Error(SIGN_IN_AGAIN);
-  const res = await fetchAuthed(token, base + path, {
+  const res = await fetchSaid(token, base + path, {
     ...init,
     headers: {
       ...(init?.body ? { 'content-type': 'application/json' } : {}),
