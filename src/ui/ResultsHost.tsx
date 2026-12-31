@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { ResultsProps } from './Results';
 import { loadResults, resultsModule } from './resultsLoader';
+import { engineRetry } from './engineGate';
 import { OverlayDialog } from './OverlayDialog';
 
 /**
@@ -13,6 +14,7 @@ import { OverlayDialog } from './OverlayDialog';
 export function ResultsHost(props: ResultsProps) {
   const [mod, setMod] = useState(resultsModule);
   const [failed, setFailed] = useState(false);
+  const [tries, setTries] = useState(0);
   const due = props.final || props.lost;
   useEffect(() => {
     if (!due || mod || failed) return;
@@ -30,6 +32,11 @@ export function ResultsHost(props: ResultsProps) {
   if (due && mod) return <mod.Results {...props} />;
   if (due && failed) {
     const { hud } = props;
+    // a tab older than the last release asks for a file that is gone, so the second failure offers the reload
+    const again = engineRetry(tries > 0, () => {
+      setTries((n) => n + 1);
+      setFailed(false);
+    });
     const red = hud.alliance === 'red' ? hud.score.total : hud.oppTotal;
     const blue = hud.alliance === 'red' ? hud.oppTotal : hud.score.total;
     return (
@@ -39,8 +46,8 @@ export function ResultsHost(props: ResultsProps) {
           <button className="secondary" onClick={props.onExit}>
             MENU
           </button>
-          <button className="primary" onClick={() => setFailed(false)}>
-            TRY AGAIN
+          <button className="primary" onClick={again.press}>
+            {again.label.toUpperCase()}
           </button>
         </div>
       </OverlayDialog>

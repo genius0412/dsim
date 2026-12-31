@@ -33340,6 +33340,10 @@ const dumperSetup = (): RobotSetup => {
     /if \(sessionStorage\.getItem\(CHUNK_RELOAD_KEY\) === build\) return;\s*sessionStorage\.setItem\(CHUNK_RELOAD_KEY, build\);/.test(main),
     "a bare '1' never cleared: a long-lived tab reloaded for the first deploy and showed the error page for every one after",
   );
+  check(
+    'stale chunk: the page reloads only when the site has another build, never because it is offline',
+    /fetch\('\/version\.json[^)]*\)[\s\S]{0,160}if \(!live\.build \|\| live\.build === build\) return;[\s\S]{0,200}location\.reload\(\);/.test(main) && !/preventDefault/.test(main.slice(main.indexOf('vite:preloadError'), main.indexOf('THE SITE STATUS BEFORE'))),
+  );
   const aa = rd('src/ui/AdminAnalytics.tsx');
   check(
     'admin analytics: an older load landing after a newer one is discarded',

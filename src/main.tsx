@@ -88,8 +88,9 @@ const lanReady = adoptLanFromOrigin().catch(() => false);
 
 // A STALE CHUNK AFTER A DEPLOY. A tab opened before a deploy still asks for the old hashed
 // `assets/<name>-<hash>.js`, which is gone, and Vite fires this before the lazy import rejects.
-// Reload ONCE PER BUILD to pick up the new one; the session entry stops a loop when the file is
-// missing for some other reason (offline), which `LoadBoundary` then reports on the page.
+// Reload ONCE PER BUILD to pick up the new one, and only when the site has a new one: a file that
+// failed for any other reason (offline) is `LoadBoundary`'s to report, and a reload then would put
+// the browser's own "No internet" page in place of the app.
 //
 // ⚠️ PER BUILD, not once per tab. The entry used to be a bare '1' that nothing ever cleared, so
 // a long-lived tab — the desktop shell loading the live site, a Discord Activity — reloaded for
@@ -100,14 +101,15 @@ window.addEventListener('vite:preloadError', (e) => {
   // a chunk the app runs without (the BIOBUZZ robot kit) handles its own failure: `optionalChunks.ts`
   if (optionalChunkFailed(e.payload)) return;
   const build = appBuild();
-  try {
-    if (sessionStorage.getItem(CHUNK_RELOAD_KEY) === build) return;
-    sessionStorage.setItem(CHUNK_RELOAD_KEY, build);
-  } catch {
-    return; // no storage, no loop guard: let LoadBoundary show the error instead
-  }
-  e.preventDefault();
-  location.reload();
+  void fetch('/version.json?t=' + Date.now(), { cache: 'no-store' })
+    .then((r) => (r.ok ? r.json() : {}))
+    .then((live: { build?: string }) => {
+      if (!live.build || live.build === build) return;
+      if (sessionStorage.getItem(CHUNK_RELOAD_KEY) === build) return;
+      sessionStorage.setItem(CHUNK_RELOAD_KEY, build);
+      location.reload();
+    })
+    .catch(() => {}); // offline, or no storage and so no loop guard
 });
 
 /*
