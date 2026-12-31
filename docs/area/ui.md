@@ -401,13 +401,14 @@ that season has none) — then the bind panels —
   against `GameSimModule.controlLimit`. So it is the same in 2D, 3D and on a phone, the "In-match messages"
   toggle does not hide it (no pinned line is hidden), the log's polite live region reads it out, and it is
   never a partner's or an opponent's. Watching a match shows none, and a replay has no event log.
-- **NO CARD IS SHOWN IN A MATCH** (2026-12-30, asked for by Baron; ⚠️ awaiting the owner's OK). At a real event a card
-  is shown with the match results, so until `resultFinal` or `resultLost` nothing says one was given, to a driver
-  or a watcher, solo or online, in 2D, 3D or VR. The CARD SIGNAL panel that stood in the status cluster is deleted; a
-  card has no line in the event log, no spoken text and no cue (`PenaltyCuePlayer(play, false)` drops it BEFORE it
-  picks the strongest, or it would silence the foul it came with). `HudSnapshot.cards` (from `CardLedger`, which
-  keeps the rule) and `cardCounts` are empty until then. A replay is a review tool and shows and sounds cards as before.
-  - ⚠️ **THE SCORE MUST NOT TELL EITHER.** The sim zeroes a voided total at once. Everything that shows a LIVE score reads
+- **A CARD IS TOLD IN WORDS IN A MATCH, AND SHOWN WITH THE RESULTS** (2026-12-31, asked for by Baron; ⚠️ awaiting the
+  owner's OK). The foul banner says it the moment it is given: a `.foul-card` chip in the card's colour, `YELLOW CARD`, or
+  `2ND YELLOW = RED CARD` for the second (`ToldCard`, `src/toastFeed.ts`). A foul and the card it brings are ONE banner
+  (same tick, robot and rule code); a card with no foul has its own, without points. It is over every foul for
+  `FOUL_TOAST_MS`, its cue sounds, and a foul repeating under it does not tell it again. There is no picture: the
+  CARD SIGNAL panel that stood in the status cluster is deleted, and `HudSnapshot.cards` (from `CardLedger`, which keeps the rule)
+  and `cardCounts` are empty until `resultFinal` or `resultLost`. A replay shows and sounds cards as before.
+  - ⚠️ **WHAT A RED TAKES WAITS FOR THE RESULTS.** The sim zeroes a voided total at once. Everything that shows a LIVE score reads
     `earnedScore` (`src/liveScore.ts`): the HUD snapshot (so the score bars and the pace chip), the VR scoreboard and a
     modeled venue's LED wall (`SceneFrame.holdCards`), and `Room.summary()` (Watch, admin and competition lists; a SERVER
     change). The world, checksum, wire, replay and result keep the void. A new live score reads it too.

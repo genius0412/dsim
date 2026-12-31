@@ -58,6 +58,8 @@ const rankNow = ({ rank, card }: NonNullable<Toast['foul']>): number => rank + (
 
 /** the rules too long to read at a glance, cut to the act. Any other is shown whole, and the replay's list always is */
 const SHORT: Record<string, string> = {
+  'G407 REPEATED CONTROL of 5+ elements': 'G407 over-possession',
+  'G407 STRATEGIC CONTROL of 5+ elements': 'G407 over-possession',
   'G421 PINNING an opponent for more than 3 s': 'G421 PINNING',
   'G402 crossing into the opponent’s half in AUTO': 'G402 crossing in AUTO',
   'G402 taking a SCORING ELEMENT from the opponent’s half in AUTO': 'G402 taking from the other half',

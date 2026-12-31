@@ -1740,6 +1740,9 @@ button {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.foul-name.yours {
+  flex: none;
+}
 /* down to its rule's code */
 .foul-act {
   flex-shrink: 999;
@@ -1760,6 +1763,7 @@ button {
 .foul-card {
   flex: none;
   padding: 0 var(--ds-s-2);
+  border: 2px solid var(--ds-on-field); /* a red card on red's own banner */
   border-radius: var(--ds-round-sm);
   color: var(--ds-card-ink);
 }
@@ -1775,7 +1779,7 @@ button {
     font-size: var(--ds-t-lg);
   }
 }
-@container (max-width: 540px) {
+@container (max-width: 620px) {
   .foul-card-why {
     display: none;
   }
@@ -1805,6 +1809,9 @@ button {
   }
 }
 @container (max-width: 270px) {
+  .foul-name.yours {
+    display: none; /* the colour says it */
+  }
   .foul-face {
     font-size: var(--ds-t-control);
   }

@@ -51,7 +51,7 @@ function FoulFace({ who, grade, act, award, to, count, card }: FoulBanner & { ac
     // a new function each render, so the row is measured again as the buttons, the text and the window change
     <div className="foul-face" aria-hidden="true" ref={(el) => el && fitRow(el.parentElement!)}>
       <span className="foul-who">
-        <span className="foul-name">{who}</span>
+        <span className={`foul-name${who === 'YOUR' ? ' yours' : ''}`}>{who}</span>
         {grade && (
           <span className="foul-grade">
             {grade}

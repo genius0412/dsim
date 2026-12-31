@@ -139,7 +139,8 @@
   display: inline;
 }
 .ph-match .foul-card {
-  padding: 0;
+  padding: 0 var(--ds-s-0);
+  border-width: 1px;
   font-size: var(--ds-t-md);
 }
 /* and small enough to end above the score */

@@ -28852,6 +28852,13 @@ const dumperSetup = (): RobotSetup => {
       again.id === first.id && again.foul!.card === first.foul!.card && again.foul!.said === first.foul!.said && face(again).startsWith('YOUR MAJOR FOUL ×2 [yellow]') &&
         later.id === first.id && face(later) === 'YOUR MAJOR FOUL ×2 · G407 CONTROL of 6+ elements · +40 BLUE', `${face(again)} | ${face(later)}`);
     {
+      // the over-possession order as the sim logs it: the second MAJOR is the first one's banner, and tells the card that is new
+      const h = new ToastFeed();
+      w.penalties.carded = {};
+      const order = [1, 2, 3].map((_, i) => { major('G407 REPEATED CONTROL of 5+ elements'); awardCard(w, w.robots[0], 'G407 REPEATED CONTROL of 5+ elements'); for (const t of w.events.splice(0)) h.push(t, 'red', i * 3000, '#4239'); return face(h.shown(i * 3000)[0]).split(' · ')[0]; });
+      check('card banner: G407 held on to tells the yellow, then the red, then no new card', order.join(' | ') === 'YOUR MAJOR FOUL [yellow] | YOUR MAJOR FOUL ×2 [red] | YOUR MAJOR FOUL ×3 [red]' && h.shown(6000)[0].foul!.card!.at === 3000, order.join(' | '));
+    }
+    {
       // two partners with one name and no number: a foul line cannot say which, so it is yours; a card is whoever holds it
       const w = createWorld('match', 3, [0, 1, 2].map((id) => ({ id, alliance: 'red' as const, spec: { ...DEFAULT_SPEC, name: id < 2 ? 'Twin' : 'Other', teamNumber: 0 }, assists: { ...DEFAULT_ASSISTS }, startIndex: id & 1 })));
       const twin = cardEventText('yellow', 'red', 'Twin', 'G408 excessive control');
