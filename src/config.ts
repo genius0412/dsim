@@ -429,6 +429,7 @@ export const SIM_VERSION = 7;
  *      · CHAIN REACTION G05 and G06: one contact is one MAJOR until the two have been apart for `PENALTY_CLEAR`, and a
  *        robot that keeps driving at the other is billed again every `CHAIN_FOUL_REPEAT_S`. G06 bills nobody when both
  *        are at home, and otherwise only a robot that goes for the other or stands in its half.
+ *      · DECODE and CHAIN REACTION: a practice dummy commits no foul (`awardFoul`), as in BIOBUZZ.
  *      · THE FOUL LINE names the robot, without the control characters a typed name may hold (`cardSubject`).
  *      · DECODE HUMAN PLAYER: stands down only for a robot of its own alliance with hopper room that is not parked in
  *        BASE, and an opponent holds up a grab slot only by standing on it. A hand-loaded artifact gets an id of its
