@@ -526,8 +526,10 @@ total. An older note here claimed the manual said 10/30; that was a PREVIOUS sea
     - An artifact an opponent is shoving the robot onto does not count, unless the robot's own stick is half in or more
       toward it: rammed from behind, a full robot used to be charged for the ones at its mouth.
     - **THE PRICE IS UNCHANGED**: a MINOR per artifact over, topped up as the pile grows, and again every
-      `POSSESSION_REBILL_S`. A count that flickers inside one violation bills nothing twice and is one clause-B instance. A
-      full second within the limit (`PENALTY_CLEAR`) ends it, and the next has its own time.
+      `POSSESSION_REBILL_S`. A count that flickers inside one violation is one clause-B instance.
+    - **THE TIME IS FOR A ROBOT'S FIRST FOUL ONLY** (Baron's ruling, 2026-12-31; ⚠️ awaiting the owner's OK). After it, for the
+      match, one too many is charged as soon as it is controlled, `POSSESSION_REBILL_S` after the last at the soonest
+      (`overFoulDue`). Only the wall keeps its 2 s.
     - From first contact a full robot taking one along is called at about 2.2 s: 0.75 s until it is herding, then the 1.5.
     - The 72 in start when the artifact counts, about 25 in after contact. At 96 one straight push from wall to wall ended with
       the clock at 0.85 to 0.98 and was free.
