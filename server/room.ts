@@ -276,6 +276,8 @@ import { round3 } from './wire';
  * enough to cover a full page reload / navigate-away-and-come-back (the "rejoin your
  * match" flow), not just a transient socket blip. The robot coasts to ZERO meanwhile. */
 const RECONNECT_GRACE_MS = 45000;
+/** a reloading host's place and crown (`detach`): a reload takes a few seconds, a closed tab never comes back */
+const HOST_RELOAD_MS = 10_000;
 
 /** the shortest spacing between two roster broadcasts caused by `update` frames. 50 ms is
  *  three frames of a 60 Hz UI: a burst of patches (the name editor, a builder drag) still
@@ -2023,7 +2025,8 @@ export class Room {
     const s = this.settings;
     if (!s || !s.listed || this.config.kind !== 'versus' || this.ranked || this.group !== '') return null;
     const host = this.clients.get(this.hostId);
-    if (!host?.userId) return null;
+    // somebody pressing Join would land beside an empty seat, and the host's next room could not be listed
+    if (!host?.userId || !host.connected) return null;
     // a finished match only holds its players on the results screen
     if (this.world && this.world.match.phase === 'post') return null;
     const playing = this.phase === 'match';
@@ -2244,10 +2247,14 @@ export class Room {
        * A LOST CONNECTION IN AN OPEN CUSTOM LOBBY KEEPS THE SEAT for the reconnect grace: robot, side,
        * start, crown and the room itself. Everyone sees `away` on the row, START waits, and the host
        * may kick it. Only for a client that comes back with `rejoin` (`LOBBY_HOLD_CAP`).
+       *
+       * A HOST WHO RELOADS (1001) is held too, for `HOST_RELOAD_MS`: the crown used to go to whoever was left, for
+       * good, who could then kick or ban them out of their own room. A closed tab sends the same code, so not longer.
        */
-      if (dropped && !clean && this.mayKick() && c.caps?.includes(LOBBY_HOLD_CAP)) {
+      const hostReload = !dropped && id === this.hostId && [...this.clients.values()].some((o) => o.id !== id && o.connected);
+      if ((dropped || hostReload) && !clean && this.mayKick() && c.caps?.includes(LOBBY_HOLD_CAP)) {
         c.connected = false;
-        c.disconnectAt = Date.now();
+        c.disconnectAt = Date.now() - (hostReload ? RECONNECT_GRACE_MS - HOST_RELOAD_MS : 0);
         c.player.ready = false;
         this.broadcastRoster();
         this.armGraceReap();
