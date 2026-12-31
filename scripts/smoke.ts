@@ -13428,6 +13428,17 @@ const acquireTicks = (speed: number): number => Math.round(acquireSecs(speed) / 
     return w.match.scores.blue.foulPoints + w.match.fouls.red.minor + w.events.length;
   };
   check('penalties: a practice dummy commits no foul, and a driven robot does', run(true) === 0 && run(false) > 0 && run(true, 29) > 0, `${run(true)} ${run(false)} ${run(true, 29)}`);
+  // six in hand at once is a G408 yellow card for a driver; a dummy shoved into a pile has none coming
+  const carded = (passive: boolean, patch?: number): boolean => {
+    const w = foulWorld();
+    if (patch !== undefined) stampReplayRules(w, [], patch);
+    const r = w.robots[0];
+    r.passive = passive;
+    r.hopper = Array.from({ length: 6 }, () => 'green' as const);
+    for (let i = 0; i < 180; i++) { w.time = i / 60; updatePenalties(w, 1 / 60, new Map()); }
+    return !!w.penalties.carded[r.id];
+  };
+  check('penalties: nor is a practice dummy shown a card', !carded(true) && carded(false) && carded(true, 29), `${carded(true)} ${carded(false)} ${carded(true, 29)}`);
 }
 // ---- G426 loading zone (MINOR): opponent contacts you in your own zone ------
 {
