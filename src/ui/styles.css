@@ -1820,6 +1820,17 @@ button {
     font-size: var(--ds-t-md);
   }
 }
+/* a small, short window: the card before the points, which the score shows */
+@container (max-width: 200px) {
+  .foul-card ~ .foul-award {
+    display: none;
+  }
+  .foul-grade {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
 @keyframes foul-in {
   from {
     opacity: 0;
