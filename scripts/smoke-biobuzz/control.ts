@@ -1,6 +1,6 @@
 import { stampReplayRules } from '../../src/sim/replay';
 import type { Alliance, Artifact, ArtifactColor, RobotCommand, RobotSpec, World } from '../../src/types';
-import { POSSESSION_CONFIRM, POSSESSION_REBILL_S, POSSESSION_SHOVE_DIST, POSSESSION_SHOVE_S, POSSESSION_TAKE_S, POSSESSION_WALL_S, SIM_DT } from '../../src/config';
+import { POSSESSION_CONFIRM, POSSESSION_SHOVE_DIST, POSSESSION_SHOVE_S, POSSESSION_TAKE_S, POSSESSION_WALL_S, SIM_DT } from '../../src/config';
 import { createBiobuzzWorld } from '../../src/games/biobuzz/spawn';
 import { biobuzzStep } from '../../src/games/biobuzz/step';
 import { BB_NECTAR_R, BB_POLLEN_R } from '../../src/games/biobuzz/config';
@@ -667,7 +667,7 @@ export function controlChecks(check: Check): void {
   }
   for (const physics of ['2d', '3d'] as const) {
     for (const patch of [undefined, 12] as const) {
-      // six herded across the floor for six seconds: STRATEGIC by (A), the MAJOR — and the card
+      // six herded across the floor for six seconds and scored nowhere
       const w = field(physics, [{ id: 0, alliance: 'blue' }], patch);
       pose(w, 0, -55, 40, 0);
       const e = footprintExtents(w.robots[0].spec);
@@ -675,8 +675,8 @@ export function controlChecks(check: Check): void {
       drive(w, { 0: cmd({ driveY: 1 }) }, 6);
       if (patch === undefined) {
         check(
-          `G407 STRATEGIC (${physics}): six herded past MOMENTARY is a MAJOR and a YELLOW CARD, the card once`,
-          majors(w, 'G407') >= 1 && cards(w, 'G407') === 1 && w.penalties.carded[0] === 'yellow',
+          `G407 (${physics}): six herded for six seconds is the WARNING alone`,
+          warns(w, 'G407') === 1 && majors(w, 'G407') === 0 && w.penalties.carded[0] === undefined,
           lines(w, 'G407').join(' | '),
         );
       } else {
@@ -892,7 +892,7 @@ function overGraceChecks(check: Check): void {
       w.robots[0].hopper = Array.from({ length: n }, () => 'yellow' as const);
       return w;
     };
-    /** `w` with robot 0 already warned, longer than `POSSESSION_REBILL_S` ago */
+    /** `w` with robot 0 already warned */
     const fouled = (w: World): World => {
       w.penalties.overFoul = { 0: w.time - 10 };
       return w;
@@ -924,11 +924,11 @@ function overGraceChecks(check: Check): void {
     }
     {
       const w = holding(8);
-      const at = stand(w, 12.5);
-      check('G407: eight never let go is the same steps, POSSESSION_REBILL_S apart', near(at, [1, 2, 3, 4].map((i) => SIM_DT + i * POSSESSION_REBILL_S)) && drew(w) === 'WMYMRMM', `${secs(at)} ${drew(w)}`);
-      check('G407: ...and the line says what holding on costs', overLine(w, 0, 4) === 'HOLDING 8 · FOUL EVERY 3 S', String(overLine(w, 0, 4)));
+      stand(w, 30);
+      check('G407: eight never let go is the WARNING and nothing more', drew(w) === 'W', said(w));
+      check('G407: ...and the line still says to let go', overLine(w, 0, 4) === 'HOLDING 8 · LET 4 GO', String(overLine(w, 0, 4)));
       holding(4, w);
-      check('G407: letting go stops it', stand(w, 20).length === 0 && overLine(w, 0, 4) === null && w.penalties.over === undefined, said(w));
+      check('G407: letting go ends it', stand(w, 20).length === 0 && overLine(w, 0, 4) === null && w.penalties.over === undefined && Object.keys(w.biobuzz!.g407hold!).length === 0, said(w));
       check('G407: ...and a fifth picked up later is a MAJOR at once', stand(holding(5, w), SIM_DT).length === 1 && warns(w, 'G407') === 1, said(w));
     }
     {
@@ -955,7 +955,6 @@ function overGraceChecks(check: Check): void {
       check('G407: the robot beside it still has its own WARNING', before === 1 && warns(w, 'G407') === 2 && at.length === 0, said(w));
     }
     {
-      // 1 s after the second time over the buzzer goes: the other 2 s are TELEOP's
       const w = holding(8);
       w.match.phase = 'auto';
       stand(w, 4);
@@ -963,16 +962,42 @@ function overGraceChecks(check: Check): void {
       const frozen = stand(w, 8);
       w.match.phase = 'teleop';
       const at = stand(w, 5.5);
-      check('BREAK G407 once warned: the break neither bills nor starts the 3 s over', frozen.length === 0 && near(at, [14, 17]) && warns(w, 'G407') === 1, secs(at));
+      check('BREAK G407: five held over the break is the same time over', frozen.length === 0 && at.length === 0 && drew(w) === 'W', said(w));
     }
     {
       const w = holding(8);
       stand(w, 7);
       const copy = JSON.parse(JSON.stringify(w)) as World;
-      const [a, b] = [stand(w, 10), stand(copy, 10)];
-      check('G407 once warned: a snapshot restored part way draws the same fouls', a.length === 3 && secs(a) === secs(b) && JSON.stringify(w.penalties) === JSON.stringify(copy.penalties), `${secs(a)} / ${secs(b)}`);
+      const on = (x: World): number[] => [...stand(x, 3), ...stand(holding(4, x), 2), ...stand(holding(5, x), 3)];
+      const [a, b] = [on(w), on(copy)];
+      check('G407 once warned: a snapshot restored part way draws the same fouls', a.length === 1 && secs(a) === secs(b) && JSON.stringify(w.penalties) === JSON.stringify(copy.penalties), `${secs(a)} / ${secs(b)}`);
+    }
+    {
+      // stopping is not letting go: they are still in front of it
+      const { w } = scene('3d', { n: 4 });
+      for (let i = 0; i < 5; i++) {
+        drive(w, { 0: cmd({ driveY: 0.35 }) }, 1.8);
+        drive(w, { 0: cmd({}) }, 2.5);
+      }
+      check('G407 (3d): one push with five stops in it is one time over', drew(w) === 'W', said(w));
     }
     for (const physics of ['2d', '3d'] as const) {
+      {
+        /** `extra` at the intake of a full robot, taken along until it is called, then all four launched */
+        const shoot = (extra: number, first?: (w: World) => void): World => {
+          const { w } = scene(physics, { n: extra });
+          const r = w.robots[0];
+          r.aimAssist = false;
+          for (let slot = 0; slot < 4; slot++) put(w, physics, 'yellow', r.pos.x, r.pos.y).state = { kind: 'held', robot: 0, slot, lx: 0, ly: 0, side: 0 };
+          first?.(w);
+          drive(w, { 0: cmd({ driveY: 0.4 }) }, 4);
+          drive(w, { 0: cmd({ fire: true }) }, 3);
+          return w;
+        };
+        const [five, six, again] = [shoot(1), shoot(2), shoot(2, fouled)];
+        check(`G407 shot (${physics}): launching with six on it is one MAJOR and a YELLOW CARD, with five nothing more`, drew(five) === 'W' && drew(six) === 'WMY' && six.robots[0].hopper.length === 0, [five, six].map(said).join(' / '));
+        check(`G407 shot (${physics}): ...and nothing more in a time over that drew its MAJOR already`, drew(again) === 'MY', said(again));
+      }
       {
         const { w } = scene(physics);
         fouled(w);
@@ -1039,8 +1064,6 @@ function breakChecks(check: Check): void {
     check(`BREAK ${rule}: ${what} billed in AUTO is not billed again when TELEOP starts`, billed(rule, 1)(now), lines(now, rule).join(' | '));
     check(`BREAK ${rule} replay: ...and a world stamped one patch earlier still bills it twice`, lines(was, rule).length >= 2, lines(was, rule).join(' | '));
   }
-  const longer = across((w) => (five(w), void (w.match.phaseTimeLeft = BB_MOMENTARY_S + 1)), BB_MOMENTARY_S + 1);
-  check('BREAK G407: the freeze is not time spent holding', warns(longer, 'G407') === 1 && majors(longer, 'G407') === 2, lines(longer, 'G407').join(' | '));
   const kept = across(theirs, BB_MOMENTARY_S - 0.2);
   check('BREAK G408: the driver has all of BB_MOMENTARY_S of TELEOP to eject it', cards(kept, 'G408') === 0, lines(kept, 'G408').join(' | '));
   drive(kept, { 0: cmd({}) }, 0.5);

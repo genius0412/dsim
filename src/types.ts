@@ -1067,7 +1067,7 @@ export interface PenaltyState {
    * robot: -1 is an opponent's shove, anything else the `world.time` the robot last drove there itself. Only kept for
    * a robot near one of them. */
   put?: Record<string, number>;
-  /** `world.time` of each robot's last over-possession foul (`overFoulDue`, `SIM_PATCH` 30; G407's WARNING counts).
+  /** `world.time` of each robot's last over-possession foul (`overFoulDue`, `SIM_PATCH` 30); in BIOBUZZ, of its G407 WARNING.
    * Having one is what ends its time to let one go, for the match. Absent until the first; the AUTO-to-TELEOP
    * break moves it along, so that is not counted. */
   overFoul?: Record<number, number>;

@@ -2900,13 +2900,16 @@ lowered mouths and its solids.
   | 3rd | MAJOR and a second YELLOW CARD, which is a RED (§10.6.1) |
   | after that | MAJOR |
 
-  Once warned there is no time to let one go (`overGrace` reads `pen.overFoul`; only the wall keeps its 2 s, and one that lands on the robot its 1.5 s), and the line is
-  `HOLDING 8 · FOUL EVERY 3 S`. A "time" is a new one after `BB_CONTROL_REARM_S` at four or fewer, or `POSSESSION_REBILL_S`, 3 s, more of
-  the same hold (`overFoulDue`). So eight never let go is the WARNING, then steps 3, 6 and 9 s later. A YELLOW from G408
-  counts: the next step is then the RED.
-- **It is stricter than the manual**, which gives G407 one MAJOR and one YELLOW CARD per MATCH, only if STRATEGIC, and no
-  interval for holding on. 3 s is what G421 has, and DECODE here. The STRATEGIC tests (6+ for 3 s, a second long five, a third
-  short one) are only for worlds before `SIM_PATCH` 30.
+  Once warned there is no time to let one go (`overGrace` reads `pen.overFoul`; only the wall keeps its 2 s, and one that
+  lands on the robot its 1.5 s). A YELLOW from G408 counts: the next step is then the RED.
+- **HOLDING ON COSTS NOTHING MORE.** A "time" lasts until the extra ones have been off the robot for `BB_CONTROL_REARM_S`
+  (`bbStillOn`: aboard, against it, or against one that is), so eight held all match is the WARNING alone. Stopping is not
+  letting go: the CONTROL count drops to the hopper when the robot stops, and by that count a push with two pauses in it was a RED.
+- **LAUNCHING WITH SIX OR MORE ON THE ROBOT** (`BB_G407_SHOT_N`, `bb.g407hold`) turns a time that drew only the WARNING into a
+  MAJOR and a YELLOW CARD, once, however many are launched. This is the manual's (A): "CONTROLS 6 or more SCORING ELEMENTS,
+  moving them to a scoring location". With five it is nothing more: the manual names no price for scoring them.
+- **It is stricter than the manual** in one thing: that gives G407 one MAJOR and one YELLOW CARD per MATCH. The other STRATEGIC
+  tests (6+ for 3 s, a second long five, a third short one) are only for worlds before `SIM_PATCH` 30.
 - **Known gaps.** A full-speed run up the field ends before 1.5 s is up. Pulses of half stick or more throw the ball 5
   to 25 in ahead, so it is in the intake for under a quarter of the run and one crossing draws nothing. Two partners each
   have their own clock. Tapping extras along on a flat side with pulses, and creeping them on a flat side under 22 in/s, are
@@ -2917,7 +2920,7 @@ lowered mouths and its solids.
 
 **THE AUTO-TO-TELEOP BREAK.** Robots are frozen for it, so what was billed at the buzzer is the same instance when play
 resumes, and what was still being counted is forgotten. `holdEpisodes` keeps the live episode keys current, `bb.foulEdge`
-and the live G408 instances are kept, and the herd, grace and pin clocks are cleared. An over-possession's 3 s stand still for it. Before, the first tick of TELEOP
+and the live G408 instances are kept, and the herd, grace and pin clocks are cleared. An over-possession still held is the same one. Before, the first tick of TELEOP
 billed a NECTAR in a FLOWER, a held pile and a held opponent NECTAR all over again. A held opponent NECTAR keeps its one
 WARNING, and its 3 s to be ejected run from the start of TELEOP. Checks: the CONTROL lane (`overGraceChecks`, `breakChecks`).
 
