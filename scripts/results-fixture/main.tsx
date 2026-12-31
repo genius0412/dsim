@@ -8,6 +8,8 @@
  *   ?case=bbVersus | bbSolo | decodeVersus | decodeSolo | chainVersus | bbRecord | decodeRecord | chainRecord
  *   &ranked=1  &two=1  &wait=1  &lost=1  &tie=1  &void=1  &long=1
  *   &calls=1  the fouls by rule, long names among them   &names=1  the drivers' own names beside their robots
+ *   &cards=0y.2r  the carded robots, by seat and colour (a red one voids its alliance)   &void=1  a red card nobody here saw given
+ *   &wide=1  every robot a name of 24 characters and no team number
  *   &standing=wr | pb | rank | pending | anon   (a record run)
  *   &theme=light | dark
  *   &reveal=1  the score reveal plays first (without it reduced motion is asked for by the page, and they open at rest)
@@ -54,13 +56,14 @@ const hudOf = (over: Record<string, unknown>): HudSnapshot =>
     game: 'decode', mode: 'match', phase: 'post', timeLeft: 0, alliance: 'red',
     score: decodeScore(), oppScore: decodeScore(),
     fouls: { red: { minor: 0, major: 0 }, blue: { minor: 0, major: 0 } },
-    resultFinal: true, resultLost: false, rematch: null, windowFocused: true,
+    cards: [], resultFinal: true, resultLost: false, rematch: null, windowFocused: true,
     ...over,
   }) as unknown as HudSnapshot;
 
+const wide = qp.get('wide') === '1';
 const seat = (id: number, alliance: 'red' | 'blue', driver: string) => ({
   id, alliance, passive: false,
-  spec: { name: driver, teamName: `Team ${id}`, teamNumber: 10000 + id, drivetrain: 'mecanum' },
+  spec: { name: wide ? `Maximiliano Featherston ${id}` : driver, teamName: `Team ${id}`, teamNumber: wide ? 0 : 10000 + id, drivetrain: 'mecanum' },
   assists: {}, startIndex: 0,
 });
 
@@ -126,6 +129,18 @@ if (viewer === 'blue' && hud.chain) {
 }
 if (viewer === 'none') hud = { ...hud, spectator: true };
 if (qp.get('tie') === '1') hud = { ...hud, oppScore: hud.score };
+const carded = (qp.get('cards') ?? '').split('.').filter(Boolean).map((k) => ({ seat: setups[+k[0]], colour: k[1] === 'r' ? ('red' as const) : ('yellow' as const) }));
+if (carded.length) {
+  const count = (a: string) => ({ yellow: carded.filter((x) => x.seat.alliance === a && x.colour === 'yellow').length, red: carded.filter((x) => x.seat.alliance === a && x.colour === 'red').length });
+  const after = (s: HudSnapshot['score'], a: string) => (count(a).red ? { ...s, voided: true, total: 0 } : s);
+  hud = {
+    ...hud,
+    cards: carded.map(({ seat: s, colour }) => ({ alliance: s.alliance, colour, who: wide ? s.spec.name : `#${s.spec.teamNumber}`, rule: 'G408 excessive control', mine: s.id === (viewer === 'red' ? 0 : -1) })),
+    cardCounts: { red: count('red'), blue: count('blue') },
+    score: after(hud.score, hud.alliance),
+    oppScore: after(hud.oppScore, hud.alliance === 'red' ? 'blue' : 'red'),
+  };
+}
 if (qp.get('void') === '1') hud = { ...hud, oppScore: { ...hud.oppScore, voided: true, total: 0 } };
 
 // ?calls=1: what was called, adding up to the DECODE board's points (a solo run's are its own)

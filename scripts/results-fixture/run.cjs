@@ -27,6 +27,7 @@ const CASES = [
   'bbVersus&ranked=1', 'bbVersus&ranked=1&two=1&long=1&own=blue', 'decodeVersus&ranked=1&return=300&vote=1', 'decodeVersus&ranked=1&void=1&two=1',
   'bbVersus&tie=1', 'chainVersus', 'bbSolo&beaten=1', 'decodeSolo&own=blue&foul=1', 'chainSolo&zero=1', 'bbRecord&standing=wr', 'decodeRecord&standing=anon&two=1&foul=1',
   'bbVersus&ranked=1&lost=1',
+  'bbVersus&ranked=1&cards=0y', 'bbVersus&ranked=1&two=1&wide=1&cards=2r.3y', 'decodeVersus&cards=0r.1y', 'bbSolo&cards=0y', 'bbRecord&standing=rank&cards=0r',
 ];
 /** [width, height]. 1366x625 and 1280x600 are a laptop's browser, 390x844 and 844x390 a phone, 1180x820 an iPad. */
 const SIZES = [
@@ -40,17 +41,25 @@ const REVEALS = [
   ['bbVersus&ranked=1&own=blue&return=28&vote=1', LAPTOP], ['bbVersus&ranked=1&close=1&two=1&late=1500', LAPTOP], ['decodeVersus&void=1&ranked=1', LAPTOP],
   ['bbVersus&tie=1', LAPTOP], ['chainVersus', LAPTOP], ['bbVersus&own=none&ranked=1', LAPTOP], ['bbSolo&own=blue', LAPTOP], ['bbSolo&zero=1', LAPTOP],
   ['bbSolo&beaten=1', LAPTOP], ['decodeRecord&standing=wr&late=1200', LAPTOP], ['bbRecord&standing=pending&two=1', LAPTOP],
+  // the cards: a yellow on the loser, a red on who had more, both sides, two robots of one, a red each, a run
+  ['bbVersus&ranked=1&cards=0y', LAPTOP], ['bbVersus&ranked=1&own=blue&cards=1r', LAPTOP], ['decodeVersus&ranked=1&cards=0r.1y', LAPTOP],
+  ['bbVersus&ranked=1&two=1&wide=1&cards=2r.3y', LAPTOP], ['chainVersus&cards=0r.1r', LAPTOP], ['bbSolo&beaten=1&cards=0y', LAPTOP], ['bbRecord&standing=rank&cards=0r', LAPTOP],
+  ...PHONES.map((s) => ['bbVersus&ranked=1&two=1&wide=1&cards=2r.3y', s]),
   ...PHONES.flatMap((s) => [['bbVersus&ranked=1&own=blue&return=28&vote=1', s], ['decodeSolo&beaten=1', s]]),
 ];
 /** skipped from every phase (the panels, the lines, the verdict, the hold), each a different way */
 const SKIPS = [
   ['bbVersus&ranked=1&own=blue', LAPTOP, [150, 1900, 4100, 5200]], ['chainVersus', LAPTOP, [150, 1100, 1700, 2300]], ['bbRecord&standing=wr', LAPTOP, [100, 700, 1500, 2300]],
   ['decodeVersus&ranked=1', PHONES[0], [150, 1900]], ['bbSolo', PHONES[1], [700, 1900]],
+  // ...with the card on its way up, up, and the total dropping
+  ['bbVersus&ranked=1&cards=1r', LAPTOP, [4200, 4700, 5100]],
 ];
 const REPORT_SIZES = ['1280x720', '390x844', '844x390'];
 /** the longest a reveal may run, and a solo one, from the score landing to live actions */
 const REVEAL_MAX_MS = 6700;
 const SINGLE_MAX_MS = 4300;
+/** ...and what cards may add to either */
+const CARDS_MAX_MS = 2500;
 const only = arg('cases', '');
 const onlySize = arg('sizes', '');
 const pickCase = (c) => !only || only.split(',').includes(c);
@@ -108,14 +117,19 @@ const CHECK = `(() => {
   // NOTHING RUNS OFF THE WINDOW. Only the lines may scroll, and only where they cannot be read all at once.
   if (getComputedStyle(rv).overflowY !== 'clip') fail('fits', 'the screen itself can scroll');
   const over = mid.scrollHeight - mid.clientHeight;
-  const tall = rv.querySelector('.rv-card') || rv.querySelector('.rv-tie');
+  const tall = rv.querySelector('.rv-card.red') || rv.querySelector('.rv-tie');
   if (over > 1 && land && H >= (tall ? 760 : 600)) fail('scroll', 'the lines scroll by ' + over + ' px in a window with room for them');
   // A PHONE ON ITS SIDE SHOWS EVERY SCORE LINE AT ONCE (a TIE over them scrolls); the note under them may wait
   const last = all('.rv-line', mid).at(-1);
   if (land && phone && !tall && last && last.offsetTop + last.offsetHeight > mid.clientHeight + 1) fail('scroll', 'the last score line is under the foot of a phone held sideways');
-  for (const e of all('.rv-word h2 > span, .rv-num strong, .rv-seat .rv-you, .rv-team, .rv-rate, .rv-standing, .rv-card, .rv-info p, .rv-corner')) {
-    const b = T.ink(e);
+  for (const e of all('.rv-word h2 > span, .rv-num strong, .rv-seat .rv-you, .rv-team, .rv-rate, .rv-standing, .rv-card-text > b, .rv-card-by, .rv-info p, .rv-corner')) {
+    const b = e.matches('.rv-card-by') ? e.getBoundingClientRect() : T.ink(e);
     if (b.width && (b.left < -1 || b.right > W + 1 || b.top < -b.height * 0.14 || b.bottom > H + 1)) fail('fits', e.className + ' "' + e.textContent + '" runs off the window');
+  }
+
+  if (land && rv.querySelector('.rv-card')) for (const e of all('.rv-half > .rv-side :is(.rv-seat, .rv-card, .rv-standing)')) {
+    const under = e.getBoundingClientRect().bottom - rv.querySelector('.rv-bar').getBoundingClientRect().top;
+    if (under > 1) fail('fits', '"' + e.textContent + '" is ' + under.toFixed(0) + ' px under the bar');
   }
 
   // EVERY ACTION IS ON SCREEN AND TAPPABLE: inside the window, and the topmost thing at its centre
@@ -138,7 +152,7 @@ const CHECK = `(() => {
   const gap = (what, px, min) => { tightest = Math.min(tightest, px); if (px < min - 1) fail('gap', what + ' is ' + px.toFixed(1) + ' px from the edge, under ' + min.toFixed(0)); };
   for (const half of halves) {
     const inside = T.first(half) ? 1 : -1;
-    for (const e of all('.rv-num strong, .rv-word h2 > span, .rv-rate, .rv-team', half.querySelector('.rv-side'))) {
+    for (const e of all('.rv-num strong, .rv-word h2 > span, .rv-rate, .rv-team, .rv-card-text > b, .rv-card-by > span:last-child', half.querySelector('.rv-side'))) {
       const b = T.ink(e);
       if (!b.width) continue;
       // a big figure's side bearing is not ink (0.035 em)
@@ -188,7 +202,7 @@ const CHECK = `(() => {
     const a = half.classList.contains('red') ? 'red' : 'blue';
     const shade = +getComputedStyle(half.querySelector('.rv-shade')).opacity;
     const ground = on(stage, shade, token('--ds-' + a + '-chip'));
-    for (const e of all(':scope > .rv-side :is(strong, .rv-word span, .rv-seat .ds-marquee-text, .rv-team, .rv-rate, .rv-standing, .rv-card)', half)) read(e, ground);
+    for (const e of all(':scope > .rv-side :is(strong, .rv-word span, .rv-seat .ds-marquee-text, .rv-team, .rv-rate, .rv-standing, .rv-card-text > b, .rv-card-by)', half)) read(e, ground);
     if (rv.classList.contains('best')) for (const e of half.querySelectorAll('.rv-gold :is(strong, h2, .rv-team, .rv-standing)')) read(e, token('--ds-podium-gold'));
   }
   const scrim = rgb(getComputedStyle(rv.querySelector('.rv-scrim')).backgroundColor);
@@ -200,7 +214,7 @@ const CHECK = `(() => {
 })()`;
 
 /** where everything is: nothing at rest moves (`steady`) */
-const BOXES = `Object.fromEntries(['.rv-panel', '.rv-half:last-of-type .rv-panel', '.rv-word', '.rv-num strong', '.rv-who', '.rv-seat:last-child', '.rv-mode', '.rv-group', '.rv-group:last-child', '.rv-bar', '.rv-actions button:last-child'].map((s) => {
+const BOXES = `Object.fromEntries(['.rv-panel', '.rv-half:last-of-type .rv-panel', '.rv-word', '.rv-num strong', '.rv-who', '.rv-face', '.rv-card:last-child .rv-card-text', '.rv-seat:last-child', '.rv-mode', '.rv-group', '.rv-group:last-child', '.rv-bar', '.rv-actions button:last-child'].map((s) => {
   const b = document.querySelector(s)?.getBoundingClientRect();
   return [s, b ? [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 2) / 2).join(',') : 'none'];
 }))`;
@@ -226,6 +240,36 @@ const RECORD = `(() => {
         if (at > 1000 && !rv.classList.contains('open')) put(a + ' first figure', T.land() ? T.left(i) : i.left);
         const text = T.ink(n);
         if (at > 950 && (text.left < -2 || text.right > innerWidth + 2)) log.out[a + ' total ' + n.textContent] = 1;
+      }
+      // A CARD IS SHOWN BETWEEN THE COUNT AND THE VERDICT: nothing says so before, and what was counted is what was earned
+      const cards = [...rv.querySelectorAll('.rv-half > .rv-side .rv-card')];
+      if (cards.length && !rv.classList.contains('open')) {
+        const nums = [...rv.querySelectorAll('.rv-half > .rv-side .rv-num strong')];
+        const lines = [...rv.querySelectorAll('.rv-line.sum')];
+        const taken = lines.find((e) => /RED CARD/.test(e.textContent));
+        const up = cards.filter(T.seen);
+        if (taken && T.seen(taken) && !up.some((e) => e.matches('.red'))) log.out['the RED CARD line before the card'] = 1;
+        if (up.length && !log.card) {
+          log.card = at;
+          nums.forEach((n, i) => {
+            const sum = lines.filter((e) => e !== taken).reduce((t, e) => t + Number(e.querySelectorAll('.rv-v')[i].textContent.replace('−', '-')), 0);
+            if (Number(n.textContent) !== Math.max(0, sum)) log.out['a card at ' + n.textContent + ', with ' + sum + ' earned'] = 1;
+          });
+        }
+        // the last frame before the verdict: all of them up, clear of the figures, the words and the names
+        log.held = [];
+        if (up.length !== cards.length) log.held.push(cards.length - up.length + ' cards not up at the verdict');
+        for (const f of rv.querySelectorAll('.rv-half > .rv-side :is(.rv-face, .rv-card-text > b, .rv-card-by)')) {
+          const a = f.matches('.rv-face') ? f.getBoundingClientRect() : T.ink(f);
+          if (a.left < 0 || a.right > innerWidth || a.top < 0) log.held.push('a card runs off the window');
+          for (const e of rv.querySelectorAll('.rv-half > .rv-side :is(.rv-num strong, .rv-word h2, .rv-name, .rv-team), .rv-line > span')) {
+            if (e.closest('.rv-mid') && !(T.land() && T.seen(e))) continue;
+            // the word without its WINS, which is not up yet
+            const b = T.ink(e.matches('h2') ? e.firstChild : e);
+            const trim = b.height * 0.16;
+            if (b.width && Math.min(a.right, b.right) - Math.max(a.left, b.left) > 2 && Math.min(a.bottom, b.bottom - trim) - Math.max(a.top, b.top + trim) > 2) log.held.push('a card over "' + e.textContent + '"');
+          }
+        }
       }
       const c = rv.querySelector('.rv-corner button');
       if (c && T.seen(c)) {
@@ -454,11 +498,14 @@ app.whenReady().then(async () => {
     }
     if (!(await until(REST, 12000))) fail('reveal', 'it did not end');
     const took = await js(`Math.round(window.__restAt - window.__shownAt)`);
-    if (!(took <= (single ? SINGLE_MAX_MS : REVEAL_MAX_MS))) fail('length', `${took} ms`);
+    if (!(took <= (single ? SINGLE_MAX_MS : REVEAL_MAX_MS) + (/cards=|void=/.test(c) ? CARDS_MAX_MS : 0))) fail('length', `${took} ms`);
     if (VERBOSE) console.log(`reveal ${c} ${w}x${h}: ${took} ms to rest`);
     const log = await js('window.__log');
     if (log.frames < 20) fail('reveal', `only ${log.frames} frames were seen`);
     for (const o of Object.keys(log.out)) fail('fits', o);
+    if (/cards=|void=/.test(c) && !log.card) fail('card', 'it was not shown before the verdict');
+    for (const o of new Set(log.held ?? [])) fail('card', o);
+    if (/cards=/.test(c) && !/card/.test(await js(`document.querySelector('.rv > .ds-sr').textContent`))) fail('announce', 'the card was never said');
     // NO BOUNCE: a thing that travels never turns back, and never goes past where it stops
     for (const [k, v] of Object.entries(log.tracks)) {
       if (k.endsWith('first figure')) {

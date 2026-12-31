@@ -22,6 +22,8 @@
  *   settling         the results are over the field before the score is final
  *   reveal, length   it does not play, does not end, or runs too long
  *   bounce, jitter   something turns back or passes its place, or a counting number moves
+ *   card             a referee's card shown before the count is in or not at all, with less counted than was earned, or
+ *                    over a number, a name or a line
  *   landing, steady  it comes to rest off its own layout, or something moves at rest
  *   skip             a mouse, key or pad press does not bring the actions at once, or also does something else
  *   once             the same match plays it twice
