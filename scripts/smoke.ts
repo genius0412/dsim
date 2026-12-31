@@ -60913,6 +60913,7 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
         const rows = table(g);
         return rows[0].keys.join() === 'W,A,S,D' && rows.some((r) => r.id === 'fire' && r.keys.length === 1 && r.pad.length === 1) && new Set(rows.map((r) => r.label)).size === rows.length;
       }) && table('decode', 'traditional', 'tank').slice(0, 2).map((r) => r.label).join() === 'Left side,Right side');
+    check('match menu: a tank is not told to strafe', table('decode', 'normal', 'tank')[0].keys.join() === 'W,S', table('decode', 'normal', 'tank')[0].keys.join());
   }
   check('controller: its events bring the touch pad back, and a missed frame of getGamepads cannot',
     text('src/ui/usePad.ts').includes("'gamepaddisconnected', on)") && /return pad;\n\}/.test(text('src/ui/usePad.ts')) && gv.includes('const pad = usePad();'));
