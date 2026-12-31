@@ -13419,6 +13419,16 @@ const acquireTicks = (speed: number): number => Math.round(acquireSecs(speed) / 
   );
 }
 
+// ---- a practice dummy commits no foul, whatever it touches (`SIM_PATCH` 30); stamped 29 it still does ----
+{
+  const run = (passive: boolean, patch?: number): number => {
+    const w = createWorld('match', 1, [0, 1].map((id) => ({ id, alliance: id ? ('red' as const) : ('blue' as const), spec: { ...DEFAULT_SPEC }, assists: { ...DEFAULT_ASSISTS }, startIndex: 0, passive: !!id && passive })));
+    if (patch !== undefined) stampReplayRules(w, [], patch);
+    awardFoul(w, 'red', 'minor', 'G426 contact in the loading zone', w.robots[1]);
+    return w.match.scores.blue.foulPoints + w.match.fouls.red.minor + w.events.length;
+  };
+  check('penalties: a practice dummy commits no foul, and a driven robot does', run(true) === 0 && run(false) > 0 && run(true, 29) > 0, `${run(true)} ${run(false)} ${run(true, 29)}`);
+}
 // ---- G426 loading zone (MINOR): opponent contacts you in your own zone ------
 {
   const w = foulWorld();
@@ -61088,6 +61098,7 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
         const rows = table(g);
         return rows[0].keys.join() === 'W,A,S,D' && rows.some((r) => r.id === 'fire' && r.keys.length === 1 && r.pad.length === 1) && new Set(rows.map((r) => r.label)).size === rows.length;
       }) && table('decode', 'traditional', 'tank').slice(0, 2).map((r) => r.label).join() === 'Left side,Right side');
+    check('match menu: a tank is not told to strafe', table('decode', 'normal', 'tank')[0].keys.join() === 'W,S', table('decode', 'normal', 'tank')[0].keys.join());
   }
   check('controller: its events bring the touch pad back, and a missed frame of getGamepads cannot',
     text('src/ui/usePad.ts').includes("'gamepaddisconnected', on)") && /return pad;\n\}/.test(text('src/ui/usePad.ts')) && gv.includes('const pad = usePad();'));

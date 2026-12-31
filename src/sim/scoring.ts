@@ -50,6 +50,7 @@ export function awardFoul(
   rule: string,
   by?: RobotState,
 ): void {
+  if (by?.passive && C.simPatchAtLeast(world, 30)) return; // a practice dummy: nobody is driving it
   const victim = other(offender);
   const pts = severity === 'major' ? C.PTS_FOUL_MAJOR : C.PTS_FOUL_MINOR;
   world.match.scores[victim].foulPoints += pts;
