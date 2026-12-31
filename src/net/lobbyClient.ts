@@ -181,12 +181,14 @@ export class LobbyClient {
    * `stagedStart.ts` the socket is dropped and the CURRENT `error` handler is called, which is the
    * screen's when it is up and the queue keeper's when it is parked, so both handle it as the
    * cancellation it is. Stopped by the first of the three frames, and by `dispose`.
+   *
+   * `extraMs`: a competition's room waits for its whole call, minutes, before it answers.
    */
-  watchStagedStart(): void {
+  watchStagedStart(extraMs = 0): void {
     if (this.stagedWatch) return;
     const assignedAt = Date.now();
     this.stagedWatch = setInterval(() => {
-      if (!stagedStartOverdue(assignedAt, this.joinSentAt, Date.now())) return;
+      if (!stagedStartOverdue(assignedAt, this.joinSentAt, Date.now() - extraMs)) return;
       console.warn('[ranked] the match room never answered; giving up on it');
       this.dispose();
       this.handlers.error?.(STAGED_TIMEOUT_MESSAGE, 'match_gone');

@@ -1752,7 +1752,7 @@ async function postAction(
       const live = st.entries.filter((e) => e.status !== 'withdrawn').length;
       const patch = await readEdit(b, comp, live);
       if (patch.capacity !== undefined && (patch.capacity as number) < st.entries.filter((e) => e.status === 'registered').length) {
-        refuse(409, 'More people are already registered than that capacity holds. Move some to the waitlist first.');
+        refuse(409, 'More people are already registered than that capacity holds. Remove some first.');
       }
       // A DRAWN SCHEDULE GOES WITH THE SETTINGS IT WAS DRAWN FROM, in one step under the lock the
       // start takes, so a start at the same moment cannot keep the old matches
@@ -2355,6 +2355,7 @@ async function entriesRoute(
       return {};
     case 'seed': {
       const seed = b.seed === null || b.seed === '' ? null : intIn(b.seed, 1, 999);
+      if (seed === null && b.seed !== null && b.seed !== '') refuse(400, 'A seed is a whole number from 1 to 999.');
       await db.updateEntry(entry.id, { seed });
       await db.addLog(comp.id, user.userId, 'entry.seed', { entry: entry.id, name, seed, users: usersOf(entry) }, false);
       return {};
@@ -2612,6 +2613,7 @@ async function matchRoute(
     }
     case 'reset': {
       if (match.status === 'scheduled') refuse(409, `${label} hasn’t been played.`);
+      if (match.stage === 'qual' && comp.status !== 'qualification') refuse(409, 'Qualifications are over, so it can’t be played again. Correct its result or void it instead.');
       playoffGuard(null);
       await db.clearResult(match.id, note);
       // a reset drops the referee's cards with the result they were shown on: the log says which,

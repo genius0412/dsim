@@ -152,7 +152,9 @@ export function CompDetail({
   const mine = v.entryId !== null ? (entries.get(v.entryId) ?? null) : null;
   const myCalled = data.matches.find((m) => m.status === 'called' && inMatch(m, v.entryId)) ?? null;
   const upcoming = data.matches.filter((m) => m.status === 'scheduled' || m.status === 'called');
-  const mineLeft = v.entryId !== null ? upcoming.filter((m) => m.status === 'scheduled' && inMatch(m, v.entryId)) : [];
+  // a match left on the schedule of a stage that is over, or of an event that is, will not be called
+  const playing = { qual: 'qualification', playoff: 'playoffs' } as const;
+  const mineLeft = v.entryId !== null ? upcoming.filter((m) => m.status === 'scheduled' && c.status === playing[m.stage] && inMatch(m, v.entryId)) : [];
   const myHeld = mineLeft.find((m) => m.held) ?? null;
   const myNext = mineLeft.find((m) => !m.held) ?? null;
   const ahead = myNext ? upcoming.filter((m) => !m.held && m.stage === myNext.stage && m.number < myNext.number && m.status === 'scheduled').length : 0;
@@ -659,7 +661,7 @@ function Entrants({
                               {e.checkedIn ? 'Undo check-in' : 'Check in'}
                             </button>
                           )}
-                          {manager && e.status === 'waitlist' && (
+                          {manager && before && e.status === 'waitlist' && (
                             <button className="ds-btn ghost small" disabled={busy} onClick={() => act(e.id, 'promote')}>
                               Let in
                             </button>
@@ -670,7 +672,7 @@ function Entrants({
                               disabled={busy}
                               onClick={() => {
                                 const s = window.prompt(`Seed for ${e.name} (blank clears it)`, e.seed ? String(e.seed) : '');
-                                if (s !== null) act(e.id, 'seed', { seed: s.trim() === '' ? null : Number(s) });
+                                if (s !== null) act(e.id, 'seed', { seed: s.trim() === '' ? null : /^\d+$/.test(s.trim()) ? Number(s) : s });
                               }}
                             >
                               Seed
@@ -693,7 +695,7 @@ function Entrants({
                               Reinstate
                             </button>
                           )}
-                          {manager && !before && e.status === 'registered' && (
+                          {manager && !before && !over && e.status === 'registered' && (
                             <button
                               className="ds-btn ghost small danger"
                               disabled={busy}
@@ -705,7 +707,7 @@ function Entrants({
                               Disqualify
                             </button>
                           )}
-                          {manager && e.status !== 'withdrawn' && (
+                          {manager && !over && e.status !== 'withdrawn' && (
                             <button
                               className="ds-btn ghost small danger"
                               disabled={busy}

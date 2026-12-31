@@ -1378,10 +1378,13 @@ check(
     /\{ title: screen === 'competitions' \? 'Events' : [^\n]*, onBack: phoneBack \}/.test(src('src/ui/App.tsx')) && /\.ph-frame-body > \.ds-comp > \.ds-back \{\n\s*display: none;/.test(src('src/ui/competitions.css')));
   const detail = src('src/ui/CompDetail.tsx');
   check('comp page FEAT-8: Reinstate is offered for a withdrawn entry too, until the event is over', /manager && !over && !e\.neverDrawn && \(e\.status === 'disqualified' \|\| e\.status === 'withdrawn'\)/.test(detail));
+  check('comp page: a match of a stage or an event that is over is nobody’s next match, and its entries get no buttons that are refused',
+    /c\.status === playing\[m\.stage\]/.test(detail) && /manager && before && e\.status === 'waitlist'/.test(detail) && /!before && !over && e\.status === 'registered'/.test(detail) && /manager && !over && e\.status !== 'withdrawn'/.test(detail));
+  check('comp page: the first driver to join a called match waits for the whole call, not ranked’s 35 s', /watchStagedStart\(Math\.max\(0, \(called\.graceEndsAt \?\? 0\) - \(Date\.now\(\) \+ skew\)\)\)/.test(src('src/ui/CompMatchPlay.tsx')));
   check('comp page FEAT-9: disqualifying a 2v2 solo entry says the partner plays on alone', /partnerLeft = c\.format === '2v2' && c\.teamMode === 'solo'/.test(detail) && /partnerLeft \? 'Their partner plays the remaining matches alone\.'/.test(detail));
   const manage = src('src/ui/CompManage.tsx');
   check('comp page FEAT-11: ending qualifications with Swiss rounds left to draw asks, then sends the override', /force: open > 0 \|\| early/.test(manage));
-  check('comp page: before the start the match desk is there and offers the note alone', /referee=\{referee\}/.test(detail) && /if \(before\) \{\n\s*return \(\n\s*<form[\s\S]{0,200}act\('note'\)/.test(manage));
+  check('comp page: before the start, and once it is over, the match desk is there and offers the note alone', /referee=\{referee\}/.test(detail) && /noteOnly = \['draft', 'published', 'completed', 'cancelled'\]/.test(manage) && /if \(noteOnly\) \{\n\s*return \(\n\s*<form[\s\S]{0,200}act\('note'\)/.test(manage));
   check('comp page: a match that waits for staff is not "next up" to its players', /myNext = mineLeft\.find\(\(m\) => !m\.held\)/.test(detail) && /waiting for the event’s staff/.test(detail));
   check('comp page: removing somebody during selection says when their place is lost', /lastPlace = c\.status === 'selection'/.test(detail) && detail.split('${lastPlace}').length === 3);
   const { noticeView } = await import('../src/notices');

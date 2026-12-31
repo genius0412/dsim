@@ -375,9 +375,9 @@ export function MatchDesk({
   const [blue, setBlue] = useState(m.result?.blue != null ? String(m.result.blue) : '');
   const [redFoul, setRedFoul] = useState(String(m.result?.redFoul ?? 0));
   const [blueFoul, setBlueFoul] = useState(String(m.result?.blueFoul ?? 0));
-  // before the start the server takes nothing but a note
-  const before = data.competition.status === 'draft' || data.competition.status === 'published';
-  const [note, setNote] = useState(before ? (m.note ?? '') : '');
+  // before the start, and once it is over, the server takes nothing but a note
+  const noteOnly = ['draft', 'published', 'completed', 'cancelled'].includes(data.competition.status);
+  const [note, setNote] = useState(noteOnly ? (m.note ?? '') : '');
   // entries to disqualify with a forfeit (no-shows): R7, qualification matches only
   const [absent, setAbsent] = useState<number[]>([]);
   const act = (action: string, extra: Record<string, unknown> = {}) =>
@@ -398,7 +398,7 @@ export function MatchDesk({
   };
   // what disqualifies each entry here, cards and their escalation included (`effectiveDq`)
   const out = dqOf(m);
-  if (before) {
+  if (noteOnly) {
     return (
       <form
         className="ds-form ds-comp-grid"
@@ -448,7 +448,7 @@ export function MatchDesk({
             </button>
           </>
         )}
-        {(m.status === 'done' || m.status === 'void') && (
+        {stageLive && (m.status === 'done' || m.status === 'void') && (
           <button className="ds-btn ghost" disabled={busy} onClick={() => window.confirm(`Reset ${m.label}?\n\nIts result is cleared and it goes back on the schedule.`) && void act('reset')}>
             Play again
           </button>
