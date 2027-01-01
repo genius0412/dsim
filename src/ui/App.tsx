@@ -1814,10 +1814,17 @@ export function App() {
       return;
     }
     flushingPractice.current = true;
-    try {
+    /* Every tab shares one backlog, so ONE TAB DRAINS AT A TIME, and it reads the backlog inside
+       the lock. ⚠️ The last tab's "uploaded" mark can reach this one's storage AFTER the lock does,
+       so each sent run is also named by a lock that tab keeps. No locks (plain-http LAN page, an
+       old browser) ⇒ drain as before. */
+    const sentName = (id: string): string => `dsim-practice-sent:${id}`;
+    const drain = async (): Promise<void> => {
+      const sent = new Set((await navigator.locks?.query())?.held?.map((l) => l.name));
       do {
         flushPracticeAgain.current = false;
         for (const meta of pendingPracticeUploads()) {
+          if (sent.has(sentName(meta.id))) continue; // another tab sent it
           const replay = loadPracticeReplay(meta.id);
           if (!replay) continue; // body evicted by the local cap — nothing left to send
           const run = await uploadPracticeRun(replay, meta.score, meta.game);
@@ -1827,8 +1834,13 @@ export function App() {
             break;
           }
           markPracticeUploaded(meta.id, run.id);
+          void navigator.locks?.request(sentName(meta.id), () => new Promise<never>(() => {}));
         }
       } while (flushPracticeAgain.current && signedInRef.current);
+    };
+    try {
+      if (navigator.locks) await navigator.locks.request('dsim-practice-upload', drain);
+      else await drain();
     } finally {
       flushingPractice.current = false;
     }

@@ -313,7 +313,7 @@ function ReportedRow({
                     <div className="adm-report-item row" key={m.matchId}>
                       <span className="ds-muted">
                         {GAME_LABEL[m.game] ?? m.game} · {m.ranked ? 'Ranked' : 'Custom'} {m.mode} ·{' '}
-                        {m.score} pts · {m.won === null ? '—' : m.won ? 'won' : 'lost'} ·{' '}
+                        {m.score} pts · {m.won === null ? 'tied' : m.won ? 'won' : 'lost'} ·{' '}
                         <When at={m.createdAt} />
                       </span>
                       {m.replayId && onWatchReplay ? (

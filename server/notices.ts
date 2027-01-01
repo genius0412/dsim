@@ -140,7 +140,7 @@ export async function noticeReportTriage(o: {
     const rows: NewNotice[] = [...by.entries()]
       .filter(([reporterId]) => reporterId !== o.target)
       .map(([reporterId, e]) => {
-        const data: ReportOutcomeData = { subject, reasons: [...e.reasons] };
+        const data: ReportOutcomeData = { subject, about: o.target, reasons: [...e.reasons] };
         return {
           userId: reporterId,
           kind: o.status === 'reviewed' ? 'report.actioned' : 'report.closed',

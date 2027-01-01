@@ -449,6 +449,18 @@ export async function deleteAnnouncement(id: string): Promise<boolean> {
 const profileEnsured = new Map<string, number>();
 
 /**
+ * THE STAND-IN a deleted account leaves in the matches it played (`deleteAccount`): a profile row
+ * called "Deleted player", with a random id and no username. It exists so an opponent's match keeps
+ * both sides and a recalculation keeps its inputs, and it is nobody: every read that lists, counts,
+ * finds or opens a PLAYER leaves it out with one of these two.
+ */
+const STAND_IN = 'deleted:';
+export const isStandIn = (userId: string): boolean => userId.startsWith(STAND_IN);
+export const NOT_STAND_IN = (col: string): string => `${col} not like '${STAND_IN}%'`;
+/** the id a match shows for a player: a stand-in's own would tie its matches together */
+const shownId = (userId: string, seat: number): string => (isStandIn(userId) ? STAND_IN + seat : userId);
+
+/**
  * ⚠️ THE MEMO EXPIRES, BECAUSE A PROFILE ROW CAN STOP EXISTING. "Can never do anything again"
  * above is true only while the row lives, and `deleteAccount` removes it while the Neon Auth
  * identity — and so the same user id — stays signed in. With a permanent memo every machine
@@ -472,16 +484,20 @@ export async function ensureProfile(userId: string, handle: string, fresh = fals
   // READ FIRST, because the name is only worth a hosted check when it is about to be stored: the
   // token's name is whatever was typed at sign-up (`firstHandle`)
   const there = await q<{ user_id: string }>(`select user_id from profiles where user_id = $1`, [userId]);
-  const made = there.length
-    ? []
-    : await q<{ user_id: string }>(
+  if (!there.length) {
+    const first = await firstHandle(handle);
+    // one transaction: a profile made without its tombstone read would never be given it back
+    await tx(async (query) => {
+      const made = await query<{ user_id: string }>(
         `insert into profiles (user_id, handle) values ($1, $2)
          on conflict (user_id) do nothing
          returning user_id`,
-        [userId, await firstHandle(handle)],
+        [userId, first],
       );
-  // a row that did not exist a moment ago may be a DELETED account coming back (0054)
-  if (made.length) await restoreTombstone(userId);
+      // a row that did not exist a moment ago may be a DELETED account coming back (0054)
+      if (made.length) await restoreTombstone(userId, query);
+    });
+  }
   profileEnsured.set(userId, Date.now());
 }
 
@@ -493,9 +509,44 @@ export async function ensureProfile(userId: string, handle: string, fresh = fals
  * A suspension or lock that has run out in the meantime is not re-applied; the standing score
  * keeps its ORIGINAL `healed_at`, so the idle days since the deletion heal it on the next read
  * exactly as they would have had the account never left.
+ *
+ * THE UNUSED PAID MONTHS COME BACK FIRST (0067), less whatever a payment refunded since had paid
+ * for, and those payments are the account's again, so a later refund or deletion still finds them.
  */
-async function restoreTombstone(userId: string): Promise<void> {
-  await q(
+async function restoreTombstone(userId: string, query: Tx): Promise<void> {
+  const paid = await query<{ message_id: string; months: number; refunded: boolean; until: string; end: string | null }>(
+    `with t as (select supporter_until, supporter_payments from account_tombstones
+                 where user_id = $1 and supporter_until > now()),
+     p as (
+       select k.message_id, k.months, k.refunded_at is not null as refunded, e.value::timestamptz as until
+         from t, jsonb_each_text(coalesce(t.supporter_payments, '{}'::jsonb)) e
+         join kofi_payments k on k.message_id = e.key
+     ), s as (
+       -- memberships stack, so what a refund takes out moves everything after it earlier
+       select *, coalesce(sum(greatest(interval '0', until - greatest(now(), until - months * interval '1 month')))
+                            filter (where refunded) over (order by until, message_id), interval '0') as gone
+         from p
+     )
+     select s.message_id, s.months, s.refunded, (s.until - s.gone)::text as until, null as "end" from s
+     union all
+     select '', 0, false, '', (t.supporter_until - coalesce((select max(gone) from s), interval '0'))::text from t`,
+    [userId],
+  );
+  const end = paid.find((r) => r.end !== null)?.end;
+  if (end) {
+    const back = await query<{ until: string }>(
+      `update profiles set supporter_until = $2::timestamptz where user_id = $1 and $2::timestamptz > now()
+       returning supporter_until as until`,
+      [userId, end],
+    );
+    for (const p of paid) {
+      if (!p.message_id) continue;
+      await query(`update kofi_payments set claimed_by = $1 where message_id = $2 and claimed_by is null`, [userId, p.message_id]);
+      if (!p.refunded) await logGrant(userId, 'kofi', p.months, p.until, `claim: ${p.message_id}`, query);
+    }
+    if (back[0]) await logGrant(userId, 'admin', 0, back[0].until, 'unused time returned after a deletion', query);
+  }
+  await query(
     `with t as (delete from account_tombstones where user_id = $1 returning *),
      s as (
        update profiles p set suspended_until = t.suspended_until, updated_at = now()
@@ -675,7 +726,8 @@ export async function getProfile(userId: string): Promise<PublicProfile | null> 
     // the equipped badges (0048) ride along for the reason `badgeCols` gives: this is the one
     // profile read the room join already makes, and a roster that shows the status disc but
     // not the badges reads as the badges having been lost
-    `select handle, username, role, cosmetics, equipped_badges, ${SUPPORTER_COL} from profiles where user_id = $1`,
+    `select handle, username, role, cosmetics, equipped_badges, ${SUPPORTER_COL} from profiles
+      where user_id = $1 and ${NOT_STAND_IN('user_id')}`,
     [userId],
   );
   return rows[0]
@@ -2382,7 +2434,7 @@ export async function getReplay(id: string): Promise<Replay | null> {
  *
  * ⚠️ **UNANIMITY IS OVER THE WHOLE ROSTER, NOT OVER THE ROWS THAT HAPPEN TO SURVIVE.**
  * `match_participants` holds a row only for an AUTHED player (`persistMatch` drops the rest)
- * and cascades away with a deleted profile, so "every row says yes" is NOT the same question
+ *, and a deleted player's stand-in never opts in, so "every row says yes" is NOT the same question
  * as "everyone who played said yes". A 1v1 against a signed-out opponent stores ONE row, and
  * publishing on that row alone would publish a match against somebody who was never asked and
  * has no account to ask with. So the count is checked against what `matches.mode` says the
@@ -3601,7 +3653,7 @@ export async function searchProfiles(
             supporter_until as "supporterUntil",
             (kofi_email is not null) as "autoRenews"
        from profiles
-      where handle ilike $1 escape '\\' or user_id = $2 or username = lower($2)
+      where (handle ilike $1 escape '\\' or user_id = $2 or username = lower($2)) and ${NOT_STAND_IN('user_id')}
       order by handle, user_id limit $3 offset $4`,
     // ESCAPED. A bare `%` in the box matched every profile on the service in one
     // request — the same hole `searchPublicProfiles` closed on the public side, and a
@@ -3647,45 +3699,48 @@ export async function searchProfiles(
  *    payment record is financial history and outlives the account — but the payer
  *    EMAIL is personal data, so it is scrubbed here rather than left behind.
  *
- * Returns false if there was no such profile.
+ * What a match or a duo run is to the OTHER players is kept for them: see THE MATCHES KEEP BOTH
+ * SIDES and A DUO RECORD IS THE PARTNER'S TOO in the body. `src/legalText.ts` and the delete panel
+ * (`DeleteAccount`) list everything that stays, so a change to what is kept here changes them too.
+ *
+ * Returns false if there was no such profile, and throws `DeletionBusy` when it has to be asked for again.
+ *
+ * ONE AT A TIME IN THIS PROCESS, waiting before a connection is taken: each one waiting inside its
+ * transaction held one of the pool's few, and six behind a recalculation left none for anything else.
  */
 export async function deleteAccount(userId: string): Promise<boolean> {
+  if (leaving.has(userId)) throw new DeletionBusy('This account is already being deleted. Check again in a minute.');
+  leaving.add(userId);
+  const gone = lastDeletion.then(() => removeAccount(userId));
+  lastDeletion = gone.catch(() => {});
+  try {
+    return await gone;
+  } catch (e) {
+    // the `lock_timeout` below
+    if ((e as { code?: string }).code === '55P03') throw new DeletionBusy('The server is busy, so the account was not deleted. Try again in a minute.');
+    throw e;
+  } finally {
+    leaving.delete(userId);
+  }
+}
+const leaving = new Set<string>();
+let lastDeletion: Promise<unknown> = Promise.resolve();
+
+/** a deletion that did not happen and can be asked for again; `message` is written for the player */
+export class DeletionBusy extends Error {}
+
+async function removeAccount(userId: string, tries = 3): Promise<boolean> {
   return tx(async (query) => {
+    if (isStandIn(userId)) return false;
+    await query(`set local lock_timeout = '5s'`);
+    // ...and one at a time over every machine: two duo partners' would each wait for the other's profile
+    await query(`select pg_advisory_xact_lock(hashtext('account-delete'))`);
     const exists = await query<{ user_id: string }>(
       `select user_id from profiles where user_id = $1`,
       [userId],
     );
     if (!exists[0]) return false;
 
-    // replays first — see the note above about the missing back-reference. PRACTICE runs are
-    // in this list for the same reason: `practice_runs` cascades away with the profile, which
-    // would strand the logs it pointed at. So does `lan_runs`, keyed on the HOST who uploaded
-    // it — a self-hosted match belongs to whoever ran it, and leaves with them.
-    await query(
-      `delete from replays
-        where id in (select replay_id from records
-                      where user_id = $1 and replay_id is not null
-                     union all
-                     select replay_id from practice_runs
-                      where user_id = $1 and replay_id is not null
-                     union all
-                     select replay_id from lan_runs
-                      where host_user_id = $1 and replay_id is not null
-                     union all
-                     /* VERSUS MATCHES. The only path from a person to a match replay is
-                        match_participants, and this is the arm that was missing: every
-                        versus replay the account ever played survived its own deletion,
-                        reachable by nothing but the season purge. It MUST stay inside this
-                        first statement -- match_participants.user_id is on delete cascade,
-                        so after the delete from profiles below the join row is gone and this
-                        subselect silently finds nothing. The matches row stays; see above. */
-                     select replay_id from matches
-                      where replay_id is not null
-                        and id in (select match_id from match_participants
-                                    where user_id = $1))`,
-      [userId],
-    );
-    await query(`delete from elo_history where user_id = $1`, [userId]);
     await query(
       `update kofi_payments set email = null where claimed_by = $1`,
       [userId],
@@ -3695,24 +3750,53 @@ export async function deleteAccount(userId: string): Promise<boolean> {
        slate — `getSuspension` reads a missing profile as "not suspended" and `getStanding` a
        missing row as a full score. Written only when there is something to carry, and before
        the profile delete below cascades `account_standing` away. On conflict the STRICTER of
-       the two wins, so deleting twice cannot launder anything either. */
+       the two wins, so deleting twice cannot launder anything either.
+       SO DO THE UNUSED PAID MONTHS (0067), for the same sign-in to come back to, with the payments
+       still paying for them: `claimed_by` is nulled below, and a payment refunded after that has to
+       be found (`restoreTombstone`). Payments before a revocation bought nothing that is left. */
     await query(
-      `insert into account_tombstones (user_id, suspended_until, standing_score, standing_healed_at, restricted_until)
+      `insert into account_tombstones (user_id, supporter_until, supporter_payments,
+                                       suspended_until, standing_score, standing_healed_at, restricted_until)
        select p.user_id,
+              case when p.supporter_until > now() then p.supporter_until end,
+              case when p.supporter_until > now() then (
+                select jsonb_object_agg(k.message_id, g.until)
+                  from kofi_payments k
+                  join supporter_grants g on g.user_id = $1 and g.note in ('claim: ' || k.message_id, 'auto: ' || k.message_id)
+                 where k.claimed_by = $1 and g.source = 'kofi' and g.until > now()
+                   and not exists (select 1 from supporter_grants r
+                                    where r.user_id = $1 and r.source = 'revoke' and r.id > g.id)) end,
               case when p.suspended_until > now() then p.suspended_until end,
               case when s.score < $2::int then s.score end,
               case when s.score < $2::int then s.healed_at end,
               case when s.restricted_until > now() then s.restricted_until end
          from profiles p left join account_standing s on s.user_id = p.user_id
         where p.user_id = $1
-          and (p.suspended_until > now() or s.score < $2::int or s.restricted_until > now())
+          and (p.supporter_until > now() or p.suspended_until > now() or s.score < $2::int or s.restricted_until > now())
        on conflict (user_id) do update set
+         supporter_until = greatest(account_tombstones.supporter_until, excluded.supporter_until),
+         supporter_payments = coalesce(account_tombstones.supporter_payments, '{}'::jsonb) || coalesce(excluded.supporter_payments, '{}'::jsonb),
          suspended_until = greatest(account_tombstones.suspended_until, excluded.suspended_until),
          standing_score = least(account_tombstones.standing_score, excluded.standing_score),
          standing_healed_at = coalesce(excluded.standing_healed_at, account_tombstones.standing_healed_at),
          restricted_until = greatest(account_tombstones.restricted_until, excluded.restricted_until),
          deleted_at = now()`,
       [userId, STANDING_MAX],
+    );
+    /* OTHER PLAYERS' NOTICES NAME THEM: the outcome of a report about them, an invitation from them.
+       Found by the id a notice carries (`about`), or, in one from before it did, by the name. */
+    await query(
+      `update player_notices n
+          set data = n.data - 'about' || jsonb_build_object(case n.kind when 'competition.invite' then 'from' else 'subject' end, 'Deleted player')
+         from profiles p
+        where p.user_id = $1
+          and ((n.kind in ('report.actioned', 'report.closed')
+                and n.user_id in (select reporter_id from player_reports where reported_id = $1)
+                and (n.data ->> 'about' = $1
+                     or not n.data ? 'about' and n.data ->> 'subject' in (p.handle, '@' || p.username)))
+            or (n.kind = 'competition.invite'
+                and (n.data ->> 'about' = $1 or not n.data ? 'about' and n.data ->> 'from' = '@' || p.username)))`,
+      [userId],
     );
     /* COMPETITION ENTRIES KEEP THEIR ROW, NOT THEIR NAME (0059). An entry's `user_id` is SET NULL
        by the cascade so a played schedule keeps both sides of every match, but the name is the
@@ -3802,15 +3886,135 @@ export async function deleteAccount(userId: string): Promise<boolean> {
       const entries = [...new Set(about.map((r) => r.entry))];
       for (const sql of scrubs) await query(sql, [comps, entries]);
     }
+    /* A MATCH THAT IS BEING SAVED FINISHES FIRST, AND NONE STARTS UNTIL THIS COMMITS: a seat written after
+       the move below would go with the profile. The save waits, finds no account, and is run again on
+       a new one (`onProfiles`, server/persist.ts). A match save, a refund and a charge hold a rating or
+       standing row before they point at the profile, so those come first here too, as whole tables: a
+       lock on this account's rows would miss one made after it, and that save and this would each hold
+       what the other waits for. Reads go on. */
+    await query(`lock table elo_ratings, account_standing in exclusive mode`);
+    await query(`select 1 from profiles where user_id = $1 for update`, [userId]);
+    // replays before the profile — see the note above about the missing back-reference. PRACTICE runs are
+    // in this list for the same reason: `practice_runs` cascades away with the profile, which
+    // would strand the logs it pointed at. So does `lan_runs`, keyed on the HOST who uploaded
+    // it — a self-hosted match belongs to whoever ran it, and leaves with them.
+    await query(
+      `delete from replays
+        where id in (select replay_id from records
+                      where user_id = $1 and replay_id is not null
+                     union all
+                     select replay_id from practice_runs
+                      where user_id = $1 and replay_id is not null
+                     union all
+                     select replay_id from lan_runs
+                      where host_user_id = $1 and replay_id is not null
+                     union all
+                     /* VERSUS MATCHES. The only path from a person to a match replay is
+                        match_participants, and this is the arm that was missing: every
+                        versus replay the account ever played survived its own deletion,
+                        reachable by nothing but the season purge. It MUST stay inside this
+                        first statement -- match_participants.user_id is on delete cascade,
+                        so after the delete from profiles below the join row is gone and this
+                        subselect silently finds nothing. The matches row stays; see above. */
+                     select replay_id from matches
+                      where replay_id is not null
+                        and id in (select match_id from match_participants
+                                    where user_id = $1))`,
+      [userId],
+    );
+    await query(`delete from elo_history where user_id = $1`, [userId]);
+    /* THE MATCHES KEEP BOTH SIDES. The seats go to a STAND-IN (`isStandIn`), one per deletion, so the
+       opponent still reads "300 - 250" and a rating recalculation still has this side of every
+       match. With them go the two things that moved this side's rating between matches, stripped to
+       the points: without them the act stops reproducing. Nothing else of the account does. */
+    const standIn = await query<{ id: string }>(
+      // the same dates on every one: today's would be the deletion's own (`account_tombstones.deleted_at`)
+      `insert into profiles (user_id, handle, created_at, updated_at)
+       select '${STAND_IN}' || gen_random_uuid(), 'Deleted player', to_timestamp(0), to_timestamp(0)
+        where exists (select 1 from match_participants where user_id = $1)
+       returning user_id as id`,
+      [userId],
+    );
+    if (standIn[0]) {
+      const ids = [userId, standIn[0].id];
+      await query(`update match_participants set user_id = $2 where user_id = $1`, ids);
+      await query(`update rating_refunds set user_id = $2 where user_id = $1`, ids);
+      await query(
+        `update standing_events
+            set user_id = $2, kind = 'charge', points = 0, score_after = 0, cooldown_min = 0,
+                room_code = null, voided_at = null, voided_by = null, admin_id = null, note = null
+          where user_id = $1 and rating_charge <> 0 and game is not null and mode is not null`,
+        ids,
+      );
+    }
+    /* THE BACKUPS OF A RECALCULATION PAIR MATCHES WITH ACCOUNT IDS. They name the stand-in now, so a restore
+       still finds the seat. Every id there is a whole JSON string, or the end of a `key`. */
+    await query(
+      `update rating_recalcs
+          set summary = replace(replace(summary::text, '"' || $1 || '"', '"' || $2 || '"'), '|' || $1 || '"', '|' || $2 || '"')::jsonb,
+              backup = replace(replace(backup::text, '"' || $1 || '"', '"' || $2 || '"'), '|' || $1 || '"', '|' || $2 || '"')::jsonb
+        where position($1 || '"' in summary::text || backup::text) > 0`,
+      [userId, standIn[0]?.id ?? `${STAND_IN}none`],
+    );
+    /* A DUO RECORD IS THE PARTNER'S TOO: a run this account was seated first in becomes the
+       partner's own, with the partner's build in front. Either way this account's build (its robot
+       and team name) leaves the row. The replays of its own runs went at the top. */
+    await query(
+      `update records
+          set user_id = partner_id, partner_id = null,
+              config = case when jsonb_typeof(config -> 'partnerSpec') = 'object'
+                            then (config - 'spec' - 'assists' - 'partnerSpec' - 'partnerAssists')
+                                 || jsonb_build_object('spec', config -> 'partnerSpec')
+                                 || case when config ? 'partnerAssists' then jsonb_build_object('assists', config -> 'partnerAssists') else '{}'::jsonb end
+                       end
+        where user_id = $1 and mode = 'duo' and partner_id is not null`,
+      [userId],
+    );
+    await query(`update records set config = config - 'partnerSpec' - 'partnerAssists' where partner_id = $1`, [userId]);
     await query(`delete from profiles where user_id = $1`, [userId]);
     return true;
-  }).then((gone) => {
-    // this machine's memo would otherwise skip re-creating the row (see `PROFILE_MEMO_MS`)
-    profileEnsured.delete(userId);
-    return gone;
-  });
+  }).then(
+    (gone) => {
+      // this machine's memo would otherwise skip re-creating the row (see `PROFILE_MEMO_MS`)
+      profileEnsured.delete(userId);
+      return gone;
+    },
+    (e: unknown) => {
+      // it met a write that locks the other way round (a friend request being answered) and gave way
+      if ((e as { code?: string }).code === '40P01' && tries > 1) return removeAccount(userId, tries - 1);
+      throw e;
+    },
+  );
 }
 
+
+/**
+ * WHAT HAS RUN OUT IS FORGOTTEN, at boot and hourly while anybody is on (`server/index.ts`):
+ *  - the paid-until date of a deleted account once it has passed (0067), and the whole row when there
+ *    was no sanction on it;
+ *  - a declined friend request that is 30 days old and that its sender has cancelled (0070).
+ * And a tie a server from before 0068 saved as two losses, while the last of them were still running,
+ * is a tie: 0069's own statement over the last two days.
+ */
+export async function clearSpentRows(): Promise<void> {
+  await q(
+    `with spent as (
+       update account_tombstones set supporter_until = null, supporter_payments = null
+        where supporter_until <= now()
+          and (suspended_until is not null or standing_score is not null or restricted_until is not null)
+     )
+     delete from account_tombstones
+      where supporter_until <= now()
+        and suspended_until is null and standing_score is null and restricted_until is null`,
+  );
+  await q(`delete from friend_declines where withdrawn and not ${DECLINE_LIVE}`);
+  await q(
+    `update match_participants mp set won = null
+       from match_participants o, matches m
+      where m.created_at > now() - interval '2 days' and mp.match_id = m.id
+        and o.match_id = mp.match_id and o.alliance <> mp.alliance and o.score = mp.score and mp.won = false`,
+  );
+}
 
 // ------------------------------------------------------ data portability ----
 /**
@@ -3867,6 +4071,8 @@ export interface AccountExport {
     friends: Record<string, unknown>[];
     requestsReceived: Record<string, unknown>[];
     requestsSent: Record<string, unknown>[];
+    /** requests this account declined (0070) */
+    requestsDeclined: Record<string, unknown>[];
     blocked: Record<string, unknown>[];
     invitesReceived: Record<string, unknown>[];
     invitesSent: Record<string, unknown>[];
@@ -3917,7 +4123,7 @@ export async function exportAccount(userId: string): Promise<AccountExport | nul
 
   const [
     presets, records, practice, lan, matches, ratings, history, standing, events, activity,
-    friends, reqIn, reqOut, blocked, invIn, invOut, payments, notices,
+    friends, reqIn, reqOut, reqDeclined, blocked, invIn, invOut, payments, notices,
   ] = await Promise.all([
     q<Record<string, unknown>>(
       `select slot, name, spec, updated_at from robot_presets where user_id = $1 order by slot`,
@@ -3998,8 +4204,15 @@ export async function exportAccount(userId: string): Promise<AccountExport | nul
     ),
     q<{ handle: string; username: string | null; created_at: string }>(
       `select pr.handle, pr.username, r.created_at
-         from friend_requests r join profiles pr on pr.user_id = r.to_user_id
-        where r.from_user_id = $1 order by r.created_at`,
+         from (${OUTGOING_SQL}) r join profiles pr on pr.user_id = r.to_user_id
+        order by r.created_at`,
+      [userId],
+    ),
+    // never in the sender's own file: they are not told (`OUTGOING_SQL`)
+    q<{ handle: string; username: string | null; created_at: string; declined_at: string }>(
+      `select pr.handle, pr.username, d.created_at, d.declined_at
+         from friend_declines d join profiles pr on pr.user_id = d.from_user_id
+        where d.to_user_id = $1 order by d.declined_at`,
       [userId],
     ),
     q<{ handle: string; username: string | null; created_at: string }>(
@@ -4032,7 +4245,7 @@ export async function exportAccount(userId: string): Promise<AccountExport | nul
     ),
     // what moderators told this account (0057), including their own words
     q<Record<string, unknown>>(
-      `select kind, game, data, message, created_at, read_at
+      `select kind, game, data - 'about' as data, message, created_at, read_at
          from player_notices where user_id = $1 order by created_at desc`,
       [userId],
     ),
@@ -4097,6 +4310,7 @@ export async function exportAccount(userId: string): Promise<AccountExport | nul
       friends: named(friends),
       requestsReceived: named(reqIn),
       requestsSent: named(reqOut),
+      requestsDeclined: reqDeclined.map((r) => ({ handle: r.handle, username: r.username, since: r.created_at, declinedAt: r.declined_at })),
       blocked: named(blocked),
       invitesReceived: invIn,
       invitesSent: invOut,
@@ -5120,8 +5334,8 @@ export async function matchScoreDetail(matchId: string): Promise<MatchScoreRow |
     createdAt: m.created_at,
     red: sideOf('red'),
     blue: sideOf('blue'),
-    participants: parts.map((x) => ({
-      userId: x.user_id,
+    participants: parts.map((x, i) => ({
+      userId: shownId(x.user_id, i),
       handle: x.handle,
       username: x.username,
       alliance: x.alliance,
@@ -5133,7 +5347,7 @@ export async function matchScoreDetail(matchId: string): Promise<MatchScoreRow |
     })),
     corrections,
     original: first ? { red: first.redBefore, blue: first.blueBefore } : { red: sideOf('red'), blue: sideOf('blue') },
-    refunds: refunds.map((r) => ({ userId: r.user_id, points: Number(r.points), at: r.at })),
+    refunds: refunds.map((r) => ({ userId: shownId(r.user_id, parts.findIndex((x) => x.user_id === r.user_id)), points: Number(r.points), at: r.at })),
     liveBoard,
   };
 }
@@ -5173,6 +5387,8 @@ export async function refundMatchRatings(
   for (const r of want) {
     const points = Math.round(r.points);
     const ok = await tx(async (query) => {
+      // the rating row before the account's, the order a match save and `deleteAccount` take
+      await query(`select 1 from elo_ratings where user_id = $1 and mode = $2 and game = $3 and act = $4 for update`, [r.userId, m.mode, g(game), act]);
       const claimed = await query<{ user_id: string }>(
         `insert into rating_refunds (match_id, user_id, points, admin_id)
          select $1::uuid, $2, $3, $4 where exists (select 1 from profiles where user_id = $2)
@@ -5238,7 +5454,7 @@ export async function addNotices(rows: NewNotice[], query: Tx = q): Promise<numb
      select t.u, t.k, t.g, t.d, t.m
        from unnest($1::text[], $2::text[], $3::text[], $4::jsonb[], $5::text[])
             with ordinality as t(u, k, g, d, m, ord)
-      where exists (select 1 from profiles p where p.user_id = t.u)
+      where exists (select 1 from profiles p where p.user_id = t.u) and ${NOT_STAND_IN('t.u')}
       order by t.ord
      returning id`,
     [
@@ -5258,7 +5474,7 @@ export async function listNotices(userId: string, limit = 30): Promise<NoticeRow
     id: string; kind: string; game: string | null; data: Record<string, unknown> | null;
     message: string | null; created_at: string; read_at: string | null;
   }>(
-    `select id::text as id, kind, game, data, message, created_at, read_at
+    `select id::text as id, kind, game, data - 'about' as data, message, created_at, read_at
        from player_notices where user_id = $1
       order by created_at desc, id desc
       limit $2`,
@@ -5370,7 +5586,7 @@ export async function listScoreCorrections(matchId: string): Promise<MatchScoreC
  * WHAT MOVES: every participant's `score` (to their alliance's new total) and their `won`
  * flag, which is re-derived rather than passed in — a correction that left a player recorded
  * as the winner of a match they are now shown losing would be a worse record than the wrong
- * number it replaced. A TIE sets `won` false on both sides, which is what the sim does too.
+ * number it replaced. A TIE sets `won` null on both sides (0068), neither a win nor a loss.
  *
  * WHAT DOES NOT MOVE: the RATING. Glicko-2 is sequential — every match since this one was
  * rated against the numbers it produced — so re-rating one match in the middle means
@@ -5403,7 +5619,8 @@ export async function correctMatchScore(
     await query(
       `update match_participants
           set score = case when alliance = 'red' then $2::int else $3::int end,
-              won   = case when alliance = 'red' then $2::int > $3::int else $3::int > $2::int end
+              won   = case when $2::int = $3::int then null
+                           when alliance = 'red' then $2::int > $3::int else $3::int > $2::int end
         where match_id = $1::uuid`,
       [matchId, red, blue],
     );
@@ -5937,7 +6154,7 @@ export function clearStatsCache(): void {
 export async function getGlobalStats(now = Date.now()): Promise<GlobalStats> {
   if (statsCache && now - statsCache.at < STATS_TTL_MS) return statsCache.val;
   const [users, rows] = await Promise.all([
-    q<{ n: string }>(`select count(*) as n from profiles`),
+    q<{ n: string }>(`select count(*) as n from profiles where ${NOT_STAND_IN('user_id')}`),
     q<{ game: Game; source: PlaySource; mode: PlayMode; n: string }>(
       `select game, source, mode, sum(n) as n from play_counts group by game, source, mode order by 1, 2, 3`,
     ),
@@ -5980,7 +6197,8 @@ export interface UserMatchRow {
   mode: '1v1' | '2v2';
   alliance: 'red' | 'blue';
   score: number;
-  won: boolean;
+  /** null: a tie */
+  won: boolean | null;
   ratingBefore: number;
   ratingAfter: number;
   createdAt: string;
@@ -5996,6 +6214,7 @@ export interface UserStats {
   season: number;
   elo: UserEloStat[];
   records: UserRecordStat[];
+  /** a tie is in `played` and in neither of the others */
   match: { played: number; wins: number; losses: number };
   recent: UserMatchRow[];
   /**
@@ -6111,8 +6330,8 @@ export async function getUserStats(
     ),
     // RANKED only — the Career panel labels it "Ranked W–L", and a custom game can be
     // one-sided or against bots, which would hand out free wins
-    q<{ played: string; wins: string }>(
-      `select count(*) as played, count(*) filter (where mp.won) as wins
+    q<{ played: string; wins: string; losses: string }>(
+      `select count(*) as played, count(*) filter (where mp.won) as wins, count(*) filter (where not mp.won) as losses
        from match_participants mp join matches m on m.id = mp.match_id
        where mp.user_id = $1 and m.balance_version = $2 and m.game = $3 and m.ranked`,
       [userId, balanceVersion, gm],
@@ -6151,6 +6370,7 @@ export async function getUserStats(
   });
   const played = Number(match[0]?.played ?? 0);
   const wins = Number(match[0]?.wins ?? 0);
+  const losses = Number(match[0]?.losses ?? 0);
   const activity = await getActivity(userId);
   const mine = activity.byGame[gm] ?? { games: 0, seconds: 0 };
 
@@ -6163,7 +6383,7 @@ export async function getUserStats(
     season: balanceVersion,
     elo: elos,
     records,
-    match: { played, wins, losses: played - wins },
+    match: { played, wins, losses },
     recent,
     activity: {
       games: mine.games,
@@ -6217,7 +6437,8 @@ export async function addActivity(
   seconds: number,
   game?: Game,
 ): Promise<void> {
-  const ids = [...new Set(userIds.filter(Boolean))];
+  // sorted, as in `getRatingsFull`: two matches with the same two players lock the rows in the same order
+  const ids = [...new Set(userIds.filter(Boolean))].sort();
   if (!ids.length) return;
   const secs = Math.max(0, Math.round(seconds));
   await q(
@@ -6282,7 +6503,7 @@ export async function addMatchParticipant(p: {
   alliance: 'red' | 'blue';
   drivetrain: string;
   score: number;
-  won: boolean;
+  won: boolean | null;
   /** null for a custom (unranked) match — no rating change */
   ratingBefore: number | null;
   ratingAfter: number | null;
@@ -6311,7 +6532,7 @@ export async function addMatchParticipants(
     alliance: 'red' | 'blue';
     drivetrain: string;
     score: number;
-    won: boolean;
+    won: boolean | null;
     ratingBefore: number | null;
     ratingAfter: number | null;
     /** queued as a premade with their alliance partner (0056); null = unknown / custom */
@@ -6372,7 +6593,7 @@ export interface MatchHistoryEntry {
    * from the participant fan-out below without a dedicated match-score column. */
   redScore: number | null;
   blueScore: number | null;
-  won: boolean | null; // versus only
+  won: boolean | null; // versus only; null there = a tie
   eloBefore: number | null;
   eloAfter: number | null;
   players: MatchHistoryPlayer[]; // everyone who played (incl. the queried user)
@@ -6439,7 +6660,8 @@ export async function userMatchHistory(
              r.drivetrain, r.created_at, r.replay_id::text,
              r.score, null::boolean, null::int, null::int
       from records r
-      where r.user_id = $1 and r.balance_version = $2 and r.game = $3
+      -- a duo run is in BOTH drivers' history, whichever of them the room seated first
+      where (r.user_id = $1 or (r.mode = 'duo' and r.partner_id = $1)) and r.balance_version = $2 and r.game = $3
     )`;
 
   const [rows, countRows] = await Promise.all([
@@ -6507,7 +6729,7 @@ export async function userMatchHistory(
       if (p.user_id === opts.viewerId) mineByMatch.add(p.id);
       const list = byMatch.get(p.id) ?? [];
       list.push({
-        userId: p.user_id,
+        userId: shownId(p.user_id, list.length),
         handle: p.handle,
         username: p.username,
         alliance: p.alliance,
@@ -6525,12 +6747,12 @@ export async function userMatchHistory(
   const recordIds = rows.filter((r) => r.kind === 'record').map((r) => r.id);
   const recPlayers = new Map<string, MatchHistoryPlayer[]>();
   if (recordIds.length) {
-    const recs = await q<{ id: string; partner_id: string | null }>(
-      `select id::text as id, partner_id from records where id = any($1::uuid[])`,
+    const recs = await q<{ id: string; user_id: string; partner_id: string | null }>(
+      `select id::text as id, user_id, partner_id from records where id = any($1::uuid[])`,
       [recordIds],
     );
-    const need = new Set<string>([userId]);
-    for (const r of recs) if (r.partner_id) need.add(r.partner_id);
+    const need = new Set<string>();
+    for (const r of recs) for (const u of [r.user_id, r.partner_id]) if (u) need.add(u);
     const profs = await q<{
       user_id: string;
       handle: string;
@@ -6554,7 +6776,7 @@ export async function userMatchHistory(
       };
     };
     for (const r of recs) {
-      const list = [mk(userId)];
+      const list = [mk(r.user_id)];
       if (r.partner_id) list.push(mk(r.partner_id));
       recPlayers.set(r.id, list);
     }
@@ -6685,7 +6907,7 @@ export async function recentMatches(limit = 40, game?: Game): Promise<RecentMatc
   const scores = new Map<string, { red: number | null; blue: number | null }>();
   for (const p of parts) {
     const list = roster.get(p.match_id) ?? [];
-    list.push({ userId: p.user_id, handle: p.handle, alliance: p.alliance });
+    list.push({ userId: shownId(p.user_id, list.length), handle: p.handle, alliance: p.alliance });
     roster.set(p.match_id, list);
     // every participant on an alliance stores that alliance's TOTAL, so either
     // one gives the side's score (see MatchHistoryEntry)
@@ -7269,7 +7491,7 @@ export async function resolvePlayerTag(tag: string): Promise<TagResolution> {
   if (!t) return { ok: false, error: 'Empty tag.' };
   const bare = t.replace(/^@/, '');
   type Row = { user_id: string; handle: string; username: string | null };
-  const byId = await q<Row>(`select user_id, handle, username from profiles where user_id = $1`, [t]);
+  const byId = await q<Row>(`select user_id, handle, username from profiles where user_id = $1 and ${NOT_STAND_IN('user_id')}`, [t]);
   const byUsername = byId.length
     ? byId
     : await q<Row>(`select user_id, handle, username from profiles where username = lower($1)`, [bare]);
@@ -7278,7 +7500,7 @@ export async function resolvePlayerTag(tag: string): Promise<TagResolution> {
     return { ok: true, userId: r.user_id, handle: r.handle, username: r.username };
   }
   const byHandle = await q<Row>(
-    `select user_id, handle, username from profiles where lower(handle) = lower($1)
+    `select user_id, handle, username from profiles where lower(handle) = lower($1) and ${NOT_STAND_IN('user_id')}
       order by user_id limit 6`,
     [bare],
   );
@@ -7610,8 +7832,7 @@ export async function listFriends(userId: string): Promise<FriendsPayload> {
      ),
      outg as (
        select p.user_id, p.handle, p.username, ${badgeCols('p.')}, fr.created_at
-         from friend_requests fr join profiles p on p.user_id = fr.to_user_id
-        where fr.from_user_id = $1
+         from (${OUTGOING_SQL}) fr join profiles p on p.user_id = fr.to_user_id
      ),
      blk as (
        select p.user_id, p.handle, p.username, ${badgeCols('p.')}
@@ -7803,7 +8024,22 @@ const shapeSent = (r: SentCols): SentInvite => ({
   createdAt: r.created_at,
 });
 
-export type RequestOutcome = 'sent' | 'accepted' | 'already-friends' | 'blocked' | 'duplicate';
+export type RequestOutcome = 'sent' | 'accepted' | 'already-friends' | 'blocked' | 'duplicate' | 'limit';
+
+/** requests one account may have waiting at once */
+export const FRIEND_REQUESTS_MAX = 50;
+/**
+ * A DECLINE LASTS 30 DAYS, AND THE SENDER IS NOT TOLD (`friend_declines`, 0070). The request is gone
+ * for the player who declined. For the sender it stays in Sent, answers "already sent", can be
+ * cancelled and sent again, and counts towards the cap, exactly as one nobody has answered: any
+ * difference would say it was declined. So it stays until they cancel it, however long that is; the 30
+ * days are only how long one sent AGAIN does not arrive. Both over, the row goes (`clearSpentRows`).
+ */
+const DECLINE_LIVE = `declined_at > now() - interval '30 days'`;
+/** the requests $1 has waiting, as $1 sees them */
+const OUTGOING_SQL = `select to_user_id, created_at from friend_requests where from_user_id = $1
+  union all
+  select to_user_id, created_at from friend_declines where from_user_id = $1 and not withdrawn`;
 
 /**
  * Send a friend request. Returns an outcome instead of throwing so the handler
@@ -7848,8 +8084,12 @@ export async function sendFriendRequest(fromId: string, toId: string): Promise<R
     ]);
     if (already.length > 0) return 'already-friends';
 
+    // ...or a request the caller declined and has thought better of: its sender still has it waiting
     const reverse = await query(
-      `delete from friend_requests where from_user_id = $1 and to_user_id = $2 returning 1`,
+      `with r as (delete from friend_requests where from_user_id = $1 and to_user_id = $2 returning 1),
+            d as (delete from friend_declines where from_user_id = $1 and to_user_id = $2
+                  returning not withdrawn as waiting)
+       select 1 from r union all select 1 from d where waiting`,
       [toId, fromId],
     );
     if (reverse.length > 0) {
@@ -7860,12 +8100,20 @@ export async function sendFriendRequest(fromId: string, toId: string): Promise<R
       return 'accepted';
     }
 
-    const ins = await query(
-      `insert into friend_requests (from_user_id, to_user_id) values ($1, $2)
-       on conflict (from_user_id, to_user_id) do nothing returning 1`,
+    // one at a time per sender, or two requests at 49 both read 49
+    await query(`select pg_advisory_xact_lock(hashtext($1))`, [`friend-out:${fromId}`]);
+    const open = await query<{ to_user_id: string }>(OUTGOING_SQL, [fromId]);
+    if (open.some((r) => r.to_user_id === toId)) return 'duplicate';
+    if (open.length >= FRIEND_REQUESTS_MAX) return 'limit';
+
+    // declined in the last 30 days and cancelled since: waiting again for the sender, and for nobody else
+    const again = await query(
+      `update friend_declines set withdrawn = false, created_at = now()
+        where from_user_id = $1 and to_user_id = $2 and ${DECLINE_LIVE} returning 1`,
       [fromId, toId],
     );
-    return ins.length > 0 ? 'sent' : 'duplicate';
+    if (!again.length) await query(`insert into friend_requests (from_user_id, to_user_id) values ($1, $2)`, [fromId, toId]);
+    return 'sent';
   });
 }
 
@@ -7907,7 +8155,12 @@ export async function friendIdsOf(userId: string): Promise<string[]> {
 /** decline a request sent TO the caller (caller is the `to` side) */
 export async function declineFriendRequest(callerId: string, fromId: string): Promise<boolean> {
   const del = await q(
-    `delete from friend_requests where from_user_id = $1 and to_user_id = $2 returning 1`,
+    `with gone as (delete from friend_requests where from_user_id = $1 and to_user_id = $2
+                   returning from_user_id, to_user_id, created_at)
+     insert into friend_declines (from_user_id, to_user_id, created_at) select * from gone
+     on conflict (from_user_id, to_user_id)
+       do update set created_at = excluded.created_at, declined_at = now(), withdrawn = false
+     returning 1`,
     [fromId, callerId],
   );
   return del.length > 0;
@@ -7916,7 +8169,10 @@ export async function declineFriendRequest(callerId: string, fromId: string): Pr
 /** withdraw a request the caller SENT (caller is the `from` side) */
 export async function cancelFriendRequest(callerId: string, toId: string): Promise<boolean> {
   const del = await q(
-    `delete from friend_requests where from_user_id = $1 and to_user_id = $2 returning 1`,
+    `with gone as (delete from friend_requests where from_user_id = $1 and to_user_id = $2 returning 1),
+          hid as (update friend_declines set withdrawn = true
+                   where from_user_id = $1 and to_user_id = $2 and not withdrawn returning 1)
+     select 1 from gone union all select 1 from hid`,
     [callerId, toId],
   );
   return del.length > 0;
@@ -7948,6 +8204,12 @@ export async function blockUser(callerId: string, targetId: string): Promise<boo
     await query(`delete from friendships where user_low = $1 and user_high = $2`, [low, high]);
     await query(
       `delete from friend_requests
+        where (from_user_id = $1 and to_user_id = $2) or (from_user_id = $2 and to_user_id = $1)`,
+      [callerId, targetId],
+    );
+    // hidden, not deleted: blocking and unblocking must not be a way round a decline
+    await query(
+      `update friend_declines set withdrawn = true
         where (from_user_id = $1 and to_user_id = $2) or (from_user_id = $2 and to_user_id = $1)`,
       [callerId, targetId],
     );

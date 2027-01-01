@@ -272,7 +272,8 @@ Built on branch `feat/privacy-cookies` for roadmap item 8.
   data would be the worst failure this route has available to it.
 - **`DeleteAccount` is ONE component rendered in two places** (Profile and "Your data"). The
   typed confirmation and the paragraph about what SURVIVES a deletion are the load-bearing
-  parts; two copies of that copy would drift.
+  parts; two copies of that copy would drift. The full list, with how long each thing is kept, is the
+  policy's "What stays after you delete your account"; `deleteAccount` is what both describe.
 
 ---
 

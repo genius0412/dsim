@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { authEnabled } from '../lib/authClient';
 import {
+  EXPIRED_LINK,
   completePasswordReset,
   PASSWORD_MIN,
   requestPasswordReset,
@@ -9,7 +10,7 @@ import {
 import { AuthDisabled } from './AuthDisabled';
 import { PhoneSimple } from './PhonePage';
 import { AuthPanel } from './AuthPanel';
-import { ENTRY_TOKEN } from './entryToken';
+import { ENTRY_RESET_FAILED, ENTRY_TOKEN } from './entryToken';
 
 /**
  * `/account/reset` — the screen the password-reset email lands on.
@@ -83,6 +84,7 @@ function RequestLink() {
           </p>
         ) : (
           <form className="ds-form" onSubmit={submit}>
+            {ENTRY_RESET_FAILED && <p className="ds-hint err">{EXPIRED_LINK}</p>}
             <label>
               <span>Email</span>
               <input

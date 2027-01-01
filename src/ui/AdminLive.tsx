@@ -13,6 +13,8 @@ import {
 import { SEASONS } from '../seasons';
 import { ACCESS_GROUPS, ACCESS_GROUP_LABEL, type AccessGroup, type LockdownScope } from '../net/protocol';
 import { windowLabel } from './MaintenanceBanner';
+import { exactDurationWords } from '../notices';
+import { NumberField } from '../robotImport/ui/NumberField';
 import { adminFail } from './adminCopy';
 import { AccountName, ListState, When, confirmed, downloadCsv, shortId, usePolled } from './adminBits';
 
@@ -462,12 +464,11 @@ function MaintenancePanel() {
 
   const redirectOk = !redirect.trim() || /^https:\/\/\S+$/i.test(redirect.trim());
   const schedule = (): void => {
-    // "starts in 0" is not a schedule, it is locking every player out on this click — the
-    // one action on the incident view that needs asking about. A scheduled one announces
-    // itself first, which is its own warning.
+    // now or later, this locks every player out: ask, with the real start and length
     const what = scope === 'site' ? 'The whole site closes' : 'New matches, queueing and custom rooms stop';
     const who = bypass.length ? `everyone except admins and ${bypass.join(', ')}` : 'everyone except admins';
-    if (mins <= 0 && !confirmed('Lock down', 'every region now', `${what} for ${who}${openEnded ? ', until you lift it' : `, for ${dur} min`}.`)) return;
+    const when = mins > 0 ? `every region in ${exactDurationWords(mins)}` : 'every region now';
+    if (!confirmed('Lock down', when, `${what} for ${who}${openEnded ? ', until you lift it' : `, for ${exactDurationWords(dur)}`}.`)) return;
     const startsAt = Date.now() + Math.max(0, mins) * 60_000;
     void apply(
       {
@@ -517,13 +518,10 @@ function MaintenancePanel() {
           Whole site
         </button>
       </div>
-      <label className="admin-field">
-        <span>Starts in</span>
-        <input type="number" className="ds-input" min={0} max={1440} value={mins} onChange={(e) => setMins(Math.max(0, Number(e.target.value) || 0))} />
-        <span>min, lasting</span>
-        <input type="number" className="ds-input" min={1} max={1440} value={dur} disabled={openEnded} onChange={(e) => setDur(Math.max(1, Number(e.target.value) || 1))} />
-        <span>min</span>
-      </label>
+      <div className="ds-fields">
+        <NumberField label="Starts in, minutes" value={mins} min={0} max={1440} step={1} narrow={false} onCommit={setMins} />
+        <NumberField label="Lasting, minutes" value={dur} min={1} max={1440} step={1} narrow={false} disabled={openEnded} onCommit={setDur} />
+      </div>
       <label className="ds-checkline">
         <input type="checkbox" checked={openEnded} onChange={(e) => setOpenEnded(e.target.checked)} />
         Until lifted (no end time)

@@ -1,7 +1,12 @@
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { authClient } from '../lib/authClient';
-import { describeAuthError, requestEmailVerification, requestPasswordReset } from '../lib/authFlows';
+import {
+  describeAuthError,
+  isUnverifiedEmail,
+  requestEmailVerification,
+  requestPasswordReset,
+} from '../lib/authFlows';
 import { isEmbeddedBrowser } from '../lib/browserEnv';
 import { desktop, type DesktopBridge } from '../desktop';
 import { SITE_URL } from '../seo';
@@ -61,6 +66,8 @@ export function AuthPanel({ onClose }: { onClose: () => void }) {
   const [username, setUsername] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  /** a sign-in was refused for an unverified address: the code step says so, then signs in */
+  const [unverified, setUnverified] = useState(false);
   const [copied, setCopied] = useState(false);
   /** the reset email has been asked for — the neutral confirmation replaces the form */
   const [resetSent, setResetSent] = useState(false);
@@ -106,6 +113,7 @@ export function AuthPanel({ onClose }: { onClose: () => void }) {
     setMode(m);
     setError('');
     setResetSent(false);
+    setUnverified(false);
   };
 
   const submit = async (e: FormEvent) => {
@@ -183,6 +191,14 @@ export function AuthPanel({ onClose }: { onClose: () => void }) {
       }
       onClose();
     } catch (err) {
+      // one code per refused Sign in press; the auth server rate-limits, and its answer is shown
+      if (mode === 'in' && isUnverifiedEmail(err)) {
+        const sent = await requestEmailVerification(email);
+        setUnverified(true);
+        setMode('verify');
+        setError(sent.ok ? '' : `Your email isn’t verified yet. ${sent.message}`);
+        return;
+      }
       // ⚠️ NOT `err.message`. The SDK's own wording reached this form unedited — a dropped
       // connection printed "Failed to fetch" under a sign-in button. `describeAuthError`
       // answers the app's sentence for the failures it can name and hands back the one
@@ -201,6 +217,24 @@ export function AuthPanel({ onClose }: { onClose: () => void }) {
       setBusy(false);
     }
   };
+
+  /** the code was taken: a refused sign-in carries on with the password still in hand */
+  const verified = async (): Promise<void> => {
+    if (unverified) {
+      try {
+        await client.signIn.email({ email, password });
+      } catch (err) {
+        go('in');
+        setError(describeAuthError(err, 'Your email is verified. Sign in again.'));
+        return;
+      }
+    }
+    onClose();
+  };
+
+  const codeSent = unverified
+    ? `Your email isn’t verified yet. We sent a new code to ${email.trim()}.`
+    : `We sent a code to ${email.trim()}.`;
 
   /**
    * "I forgot my password". Its own handler because it is the one submit here
@@ -298,10 +332,10 @@ export function AuthPanel({ onClose }: { onClose: () => void }) {
     <>
       {mode === 'verify' ? (
         <>
-          <p className="ds-hint">
-            We sent a code to {email.trim()}. Enter it here, or later from your Profile page.
+          <p className={`ds-hint${error ? ' err' : ''}`} role={error ? 'alert' : undefined}>
+            {error || `${codeSent} ${unverified ? 'Enter it here to sign in.' : 'Enter it here, or later from your Profile page.'}`}
           </p>
-          <VerifyCodeForm email={email} onVerified={onClose} id="ds-auth-code" />
+          <VerifyCodeForm email={email} onVerified={() => void verified()} id="ds-auth-code" />
           <div className="ds-form-switch">
             <button className="ds-btn ghost" onClick={onClose}>Later</button>
           </div>
@@ -440,7 +474,7 @@ export function AuthPanel({ onClose }: { onClose: () => void }) {
         ? uname.message
         : `Step ${step + 1} of ${steps.length}.${steps[step + 1] ? ` ${NEXT[steps[step + 1]]}` : ''}`
       : mode === 'verify'
-        ? `We sent a code to ${email.trim()}.`
+        ? codeSent
         : mode === 'forgot'
           ? 'We’ll email you a link.'
           : SUBS[mode];
@@ -484,7 +518,7 @@ export function AuthPanel({ onClose }: { onClose: () => void }) {
         </div>
         {mode === 'verify' ? (
           <div className="ph-auth-field">
-            <VerifyCodeForm email={email} onVerified={onClose} id="ds-auth-code" />
+            <VerifyCodeForm email={email} onVerified={() => void verified()} id="ds-auth-code" />
           </div>
         ) : mode === 'forgot' ? (
           resetSent ? (

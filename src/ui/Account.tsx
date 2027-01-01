@@ -4,6 +4,7 @@ import { LinkedAccounts } from './LinkedAccounts';
 import type { GameSettings } from '../game';
 import { freshSettings } from './robotPresets';
 import { authEnabled, authClient } from '../lib/authClient';
+import { appUrl } from '../lib/authFlows';
 import {
   CODE_MAX,
   hasPasswordLogin,
@@ -396,13 +397,16 @@ export function DeleteAccount() {
       // The privacy policy promises deletion either way, so a failure has to fall
       // back to the promise we can always keep - a human answering the mailbox -
       // rather than leaving someone stuck on a button that does nothing.
-      // The server's wording is logged, not shown: it is not written for a person.
+      // The server's wording is logged, not shown: it is not written for a person. Except that it
+      // is busy (`DeletionBusy`), which is.
       const msg = e instanceof Error ? e.message : '';
       console.warn('[account] delete failed:', msg);
       setErr(
-        /404|not found|unavailable/i.test(msg)
-          ? `Self-service deletion isn’t available on this server yet. Email ${LEGAL_CONTACT} and your account will be deleted.`
-          : `Couldn’t delete the account. Try again, or email ${LEGAL_CONTACT} and it will be deleted for you.`,
+        /in a minute/.test(msg)
+          ? msg
+          : /404|not found|unavailable/i.test(msg)
+            ? `Self-service deletion isn’t available on this server yet. Email ${LEGAL_CONTACT} and your account will be deleted.`
+            : `Couldn’t delete the account. Try again, or email ${LEGAL_CONTACT} and it will be deleted for you.`,
       );
       setBusy(false);
     }
@@ -425,9 +429,16 @@ export function DeleteAccount() {
           account standing, and every friendship, block, and invite.
         </p>
         <p className="ds-hint">
-          Matches you played stay on other players’ history without your name, and payment records
-          are kept (without your email) because they are financial records. Your sign-in identity
-          itself lives with our authentication provider. Delete it there too if you want it gone.
+          Matches you played stay in other players’ history as “Deleted player”, with the score and
+          ratings. A duo record stays with your partner, without your name or robot, but the replay of
+          a run they started stays and still shows your robot. Payment records
+          are kept without your email. Paid months you have not used come back if you sign in again
+          before they run out, unless the payment was refunded. A suspension or ranked lock stays
+          too. The <a className="md-link" href={appUrl('/privacy')} target="_blank" rel="noopener noreferrer">
+            privacy policy
+          </a> lists everything that is kept, and for how long. Your sign-in identity
+          itself lives with our authentication provider. If you want it gone too, email{' '}
+          {LEGAL_CONTACT} and we will remove it.
         </p>
         <div className="ds-claim-row">
           <input

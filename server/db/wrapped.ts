@@ -25,7 +25,7 @@ import {
   type WrappedRanked,
 } from '../../src/wrapped';
 import { q } from './pool';
-import { boardPhysics, currentSeasonNumber, recordRank } from './repo';
+import { boardPhysics, currentSeasonNumber, NOT_STAND_IN, recordRank } from './repo';
 
 const YEAR_START = `${WRAPPED_YEAR}-01-01T00:00:00Z`;
 const YEAR_END = `${WRAPPED_YEAR + 1}-01-01T00:00:00Z`;
@@ -101,7 +101,7 @@ async function readPopulation(): Promise<Population> {
            where r.partner_id is not null and r.created_at >= $1::timestamptz and r.created_at < $2::timestamptz
          union all
          select p.user_id from match_participants p join matches m on m.id = p.match_id
-           where m.created_at >= $1::timestamptz and m.created_at < $2::timestamptz
+           where m.created_at >= $1::timestamptz and m.created_at < $2::timestamptz and ${NOT_STAND_IN('p.user_id')}
        ) e group by u order by n desc limit ${POP_ROWS_MAX}`,
       [YEAR_START, YEAR_END],
     ),
@@ -206,7 +206,7 @@ async function readBests(userId: string): Promise<WrappedBest[]> {
 
 async function readRanked(userId: string): Promise<WrappedRanked> {
   const [rows, upsets] = await Promise.all([
-    q<{ game: string; mode: string; rating_after: number | null; won: boolean; created_at: unknown }>(
+    q<{ game: string; mode: string; rating_after: number | null; won: boolean | null; created_at: unknown }>(
       `select m.game, m.mode, p.rating_after, p.won, m.created_at
          from match_participants p join matches m on m.id = p.match_id
         where p.user_id = $1 and m.ranked
@@ -277,7 +277,7 @@ async function readRanked(userId: string): Promise<WrappedRanked> {
   return {
     matches: valid.length,
     wins: valid.filter((r) => r.won).length,
-    losses: valid.filter((r) => !r.won).length,
+    losses: valid.filter((r) => r.won === false).length,
     peak,
     upset,
     series: top ? downsample(top.series) : [],
@@ -289,8 +289,9 @@ async function readRanked(userId: string): Promise<WrappedRanked> {
 const named = (r: { username: string; handle: string }): PublicName => ({ username: r.username, handle: r.handle });
 
 async function readRival(userId: string): Promise<WrappedData['rival']> {
-  const rows = await q<{ username: string; handle: string; n: number; wins: number }>(
-    `select pr.username, pr.handle, count(*)::int as n, sum(case when me.won then 1 else 0 end)::int as wins
+  const rows = await q<{ username: string; handle: string; n: number; wins: number; losses: number }>(
+    `select pr.username, pr.handle, count(*)::int as n,
+            count(*) filter (where me.won)::int as wins, count(*) filter (where not me.won)::int as losses
        from match_participants me
        join matches m on m.id = me.match_id
        join match_participants o on o.match_id = me.match_id and o.alliance <> me.alliance
@@ -304,7 +305,7 @@ async function readRival(userId: string): Promise<WrappedData['rival']> {
   );
   const r = rows[0];
   if (!r) return null;
-  return { name: named(r), matches: Number(r.n), wins: Number(r.wins), losses: Number(r.n) - Number(r.wins) };
+  return { name: named(r), matches: Number(r.n), wins: Number(r.wins), losses: Number(r.losses) };
 }
 
 async function readPartner(userId: string): Promise<WrappedData['partner']> {

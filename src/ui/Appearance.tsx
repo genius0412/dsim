@@ -191,7 +191,7 @@ function Preview({
       </div>
       <div className="ds-panel-body">
         <div className="appr-preview">
-          <span className="appr-name">{name}</span>
+          <span className="appr-name" title={name}>{name}</span>
           <SupporterBadge supporter={profile?.supporter} role={profile?.role} />
           <BadgeMarks badges={r.state?.equippedBadges} />
           {username && <span className="lb-at">@{username}</span>}

@@ -63,3 +63,9 @@ export function playtimeLong(a: Activity): string {
 
 /** average match length, in seconds (0 with no games — never NaN on a fresh account) */
 export const averageMatch = (a: Activity): number => (a.games > 0 ? a.seconds / a.games : 0);
+
+/** a win-loss record as text, with the ties when there are any: "2–1", "2–1–1" */
+export const winLossText = (m: { played: number; wins: number; losses: number }): string => {
+  const ties = m.played - m.wins - m.losses;
+  return `${m.wins}–${m.losses}${ties > 0 ? `–${ties}` : ''}`;
+};

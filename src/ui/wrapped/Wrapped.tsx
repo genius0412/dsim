@@ -955,7 +955,7 @@ function Player({ data, story, onClose }: { data: WrappedData; story: boolean; o
           <button className="ds-sr" onClick={() => step(1)} disabled={at === last}>
             Next card
           </button>
-          {!cold && <StoryShare key={id} id={id} data={data} card={() => els.current.get(atRef.current) ?? null} onSharing={setSharing} />}
+          {!cold && data.totals.matches > 0 && <StoryShare key={id} id={id} data={data} card={() => els.current.get(atRef.current) ?? null} onSharing={setSharing} />}
         </>
       ) : (
       /* the step row; on the summary its middle and its Next are the summary's actions */

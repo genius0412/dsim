@@ -1,6 +1,7 @@
 import { CloseGlyph } from './CloseGlyph';
 import { useEffect, useState, type ReactNode } from 'react';
 import { fetchUserStatsByUsername, type FriendRow, type PresenceStatus, type PublicProfile, type RoomInvite, type UserStats } from '../net/api';
+import { winLossText } from '../playtime';
 import { AuthPanel } from './AuthPanel';
 import { formatLabel, isRetired } from './challenge';
 import { TILES, useSendChallenge } from './ChallengePicker';
@@ -385,7 +386,7 @@ function PersonSheet({
               [
                 ['1v1 rating', rating('1v1')],
                 ['2v2 rating', rating('2v2')],
-                ['Ranked W–L', s && s.match.played > 0 ? `${s.match.wins}–${s.match.losses}` : '—'],
+                ['Ranked W–L', s && s.match.played > 0 ? winLossText(s.match) : '—'],
               ] as const
             ).map(([k, v]) => (
               <div key={k}>
