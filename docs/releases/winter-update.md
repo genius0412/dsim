@@ -1,42 +1,55 @@
 # Winter update release (alpha → main)
 
-Prepared 2026-12-25. Nothing here has been published or deployed.
+Prepared 2026-12-25, checked against the 2027-01-01 build (`SIM_PATCH` 30). Nothing here has been
+published or deployed.
 
-The merge is done and tested on the working branch, with `main` at `49f6fc14` as a parent, so `main`
-fast-forwards to it. It is alpha plus main's 10 × 10 in BIOBUZZ chassis floor. If `main` has moved since,
-merge it in again and run the gates again before going on.
+Alpha already has `main` (`49f6fc14`) as an ancestor, so `main` fast-forwards to it. If `main` has moved
+since, merge it in again and run the gates again before going on.
 
 ## 1. Owner decisions
 
 1. **DSIM Wrapped closes on 15 January 2027, 08:00 UTC.** It only exists on alpha, so every day before
    the merge is a day production players do not see it. If the release lands after that date, cut the
-   Wrapped lines from every text below.
+   Wrapped lines from every text below. The winter decorations end with January (`src/winter.ts`): after
+   that, cut their lines too.
 2. **DECIDED 2026-12-25: BIOBUZZ opens Act 3 · Season 1.** Contact, fouls and the intake all changed. DECODE
-   and Chain Reaction do not roll. Planned release day: 26 December 2026.
-3. **The robot importer stays on alpha** (`IMPORTER_CHANNELS` in `src/net/imported.ts`). Nothing below
+   and Chain Reaction do not roll. The planned day, 26 December 2026, has passed. **Pick a new one.**
+3. **Two contributors have not signed the CLA** (`CONTRIBUTORS.md`, “Merged into alpha, not signed yet”).
+   They sign before the release, or their changes come out. Ranked decay, the free brief push in G408 and the
+   AprilTag stickers are among them. If decay or the free push comes out, cut its lines below.
+4. **The robot importer stays on alpha** (`IMPORTER_CHANNELS` in `src/net/imported.ts`). Nothing below
    mentions it. Sandbox robots are not behind that gate and do ship.
-4. **Self-updating desktop app: checked 2026-12-25.** The workflow has run twice by hand, on `alpha`: the
-   19 November run failed, the 27 November one built Windows, macOS and Linux. It has never published. The
-   push to `main` publishes the first release by itself. Once `releases/latest` shows it, add the desktop
-   line in section 4 to the release post. The installed 0.1.3 app has no updater, so its users install once more.
+5. **Self-updating desktop app: checked 2026-12-25.** The workflow has run twice by hand, on `alpha`: the
+   19 November run failed, the 27 November one built Windows, macOS and Linux. It has never published (the
+   newest release is still v0.1.3 on 1 January). The push to `main` publishes the first release by itself. Once
+   `releases/latest` shows it, add the desktop line in section 4 to the release post. The installed 0.1.3 app
+   has no updater, so its users install once more.
 
 ## 2. Order
 
-Follow `docs/deploy.md` and the table in `biobuzz-act2.md` §3: maintenance window, Neon restore point,
-merge, Vercel, then `./scripts/fly-deploy.sh` from a `main` worktree, then verify, then publish.
+Follow `docs/deploy.md`. This merge is the **server first** case in its “Deploy ORDER” section: the new server
+takes every old client, and the new client needs the new server. So: maintenance window, Neon restore point,
+`./scripts/fly-deploy.sh` from the merge commit (`DEPLOY_ANY_TREE=1`, for that commit only), fast-forward
+`main` to it, Vercel, verify, roll BIOBUZZ, publish. The table in `biobuzz-act2.md` §3 has the commands, but its
+client-first order was for Act 2 only.
 
-- **The server deploy is not optional.** Sandbox robots in rooms, G408, cards, Browse rooms and six
-  migrations (`0059` to `0063`, and `0065`) are all server side.
+- **Before the merge**, check that Vercel's Production scope has the variables `docs/deploy.md` lists for it. A
+  missing one fails the build, and the old site stays up against the new server.
+- **The server deploy is not optional.** Sandbox robots in rooms, G408, cards, Browse rooms, ranked decay and
+  seven migrations (`0059` to `0063`, `0065` and `0066`) are all server side.
 - A client on the new build talking to the old server keeps its sandbox robot out of rooms and sends the
-  last standard robot instead, so the gap between the two deploys is safe.
+  last standard robot instead, so a gap between the two deploys is safe.
 - **Roll BIOBUZZ into Act 3 after the server is verified, with maintenance still up**: admin console, Acts and
   seasons, BIOBUZZ, START NEW ACT; or `curl -X POST "$GS/api/admin/season/start?game=biobuzz&act=new&announce=0&secret=$ADMIN_SECRET"`.
   It cannot be undone, and it pays Act 2's podium and record badges at once. Check `/api/seasons?game=biobuzz`
   then says act 3, season 1 (production was on act 2, season 1 on 25 December). Keep maintenance up one more
   minute, so every machine sees the new act.
-- `BALANCE_VERSION` stays 4, `SIM_VERSION` goes 4 → 7, `SIM_PATCH` 8 → 21 and `REPLAY_FORMAT` 2 → 6. Only
-  the Act 3 roll resets anything, and only in BIOBUZZ.
-- After the roll, publish an `act` announcement first: title `BIOBUZZ · Act 3 · Season 1`, tagline
+- **Ranked decay starts with that empty board.** `0066` gives Act 2's rows 21 days without decay, so Act 2
+  closes with nothing lost. Its rules are in the BIOBUZZ note below: do not publish
+  `2026-12-26-ranked-decay.md` as well.
+- `BALANCE_VERSION` stays 4, `SIM_VERSION` goes 4 → 7, `SIM_PATCH` 8 → 30, `REPLAY_FORMAT` 2 → 7 and the
+  terms go from 25 September to 28 November 2026. Only the Act 3 roll resets anything, and only in BIOBUZZ.
+- START NEW ACT publishes its own `act` announcement, so edit that one. After a roll with `announce=0`, publish it first: title `BIOBUZZ · Act 3 · Season 1`, tagline
   `A NEW ACT BEGINS`, body “Record boards and ranked ratings start fresh. Act 2’s boards stay viewable.”
 - Publish the patch notes after the deploy is verified. They are live to everybody at once.
 
@@ -49,91 +62,103 @@ Admin console, kind `patch`, tagline empty, one entry per game. Paste everything
 ```markdown
 # Welcome to BIOBUZZ · Act 3 · Season 1
 
+- **Fresh record boards and ratings**, and 1v1 ratings above 1200 now drop while you are away.
 - **Sandbox robots**: build the robot your team really has.
-- **Fixed shooters** that set their own hood and flywheel speed.
-- **Robots redrawn in 3D** with panelled bodies, pocketed aluminium side plates, shooters and intakes and true-to-life wheels, and four new venues to drive in.
-- **Every part sits on the robot**: turrets, dumpers and Box Tubes stand whole on the deck, so some layouts need a bigger chassis. Your saved robots move to the nearest one that fits.
+- **12 presets and fixed shooters** that set their own hood and flywheel speed.
+- **Robots redrawn in 3D**, and four new venues to drive in.
 - **G408 and yellow cards**, as the Team Updates have them.
 - **DSIM Wrapped 2026**, until January 15.
 
 ## Before you play
 
-- **BIOBUZZ opens Act 3 · Season 1.** Record boards start empty. Ranked ratings reset and you play your placements again.
-- **Act 2 is kept.** Its boards stay viewable under Act 2 · Season 1, and its top drivers have badges to claim.
-- **You can now pick up the opponent’s NECTAR, and it can cost you a card.** See G408 below. Saved dumpers and double turrets collect both elements, so add a sorter if you don’t want theirs.
-- **A robot has one FLOWER ramp.** A saved robot with a ramp on two sides keeps one.
-- **A robot’s height is now real.** It is 14 to 18 in, and the launcher sits on top, so a taller robot shoots from higher up. A saved robot under 14 in becomes 14 in.
-- **Every standard robot fits FTC’s size rules**: 18 × 18 in to start, and 18 × 24 in with everything out. A saved robot that was too big loads at the nearest size that fits.
-- **Set hood angles and one-speed wheels are for sandbox robots now.** A saved fixed shooter with either one sets both itself. To keep your own, switch it to Sandbox and set them again.
-- **Older replays still play.** Some show a note that the ending may land differently. Scores on the boards are unaffected.
-- **You accept the updated terms once** when you sign in.
+- **Record boards start empty.** Ranked ratings reset and you play your placements again.
+- **Act 2 is kept.** Its boards stay viewable, and its top drivers have badges to claim.
+- **You can now pick up the opponent’s NECTAR, and it can cost you a card.** Saved dumpers and double turrets do, unless you add a NECTAR bar.
+- **Every standard robot now fits FTC’s size rules**: 18 × 18 in to start, and 18 × 24 in with everything out. Mechanisms have to fit on the deck too. Saved robots load as the nearest build that fits.
+- **A robot has one FLOWER ramp.** With a double turret and a Box Tube it has none: that robot gets a sweeper.
+- **Height is now 14 to 18 in, with the launcher on top**, so a taller robot shoots from higher up.
+- **On a phone or tablet, add DSIM to your home screen to play.** On iPhone and iPad, use Safari.
+- **Older replays still play**, but may end differently. Board scores are unaffected.
+- **You accept new terms once** when you sign in.
+
+## Ranked decay
+
+- **Each ranked 1v1 gives you 7 days without decay**, and you can bank up to 21. One a week keeps your rating.
+- **After that you lose 1% a day of what you have above 1200.** At 1700 that is 5 points on the first day.
+- **Decay stops at 250 points and never takes you below 1200.** Each ranked match wins back 50, win or lose.
+- **The same opponent counts once every 14 days.**
+- **You are still matched on the rating you earned.** The leaderboard shows what each player has lost, and your row shows your days left.
+- **Only BIOBUZZ 1v1 decays.**
 
 ## Presets and getting started
 
-- **New robot** opens a page of presets with a picture of each. Filter them by what they do, pick one and play.
-- **BIOBUZZ has 12 presets**, up from 5, each tuned by playing full matches. Every preset in every game can play ranked.
-- **First-time setup** asks for your game, your robot, which way is forward and your camera, and shows your controls. Run it again from Configure, under Controls.
-- **The robot page has two halves**: Pick a robot, and Build.
+- **12 presets**, up from 5, and new builds for the old ones. New robot shows a picture of each: filter them by what they do, pick one and play.
+- **First-time setup** helps a new player pick a robot, which way is forward and a camera. Run it from Configure, under Controls.
+- **New tutorial**: it marks where to go on the field and names your own controls. Run it from the same place.
 
 ## Sandbox robots
 
-- **Choose Sandbox under Robot type** in the builder. A standard robot stays a few picks; a sandbox robot opens the rest.
+- **Choose Sandbox under Robot type** in the builder.
 - **Four launchers**: backspin, no spin, topspin and deflector. Spin bends the flight, and the robot aims for it.
-- **Hood travel** at any angles you set, or one fixed angle. The no spin launcher starts at 45° to 70°.
-- **Turret travel**: continuous, or limited with a stop you set on each side.
-- **Type any number**: drive speed from 20 to 2000 rpm, your own wheel size, 5 to 150 lb, a flywheel up to 15000 rpm, and what you measured for top speed, acceleration, turn rate and shot interval.
-- **Sandbox robots play** solo practice, Free drive, custom rooms and LAN. Ranked and records use standard robots.
-- **Hosts can limit a room** to standard robots.
+- **Hood travel** between any angles you set, or one fixed angle.
+- **Turret travel**: continuous, or with a stop on each side.
+- **Type your own numbers**: 20 to 2000 drive rpm, wheel size, 5 to 150 lb, a flywheel up to 15000 rpm, and the top speed, acceleration, turn rate and shot interval you measured.
+- **Sandbox robots play** solo practice, Free drive, custom rooms and LAN. Ranked and records use standard robots, and a host can limit a room to them.
 
 ## Building
 
-- **Fixed shooter**: a launcher with no turret. Hold the fire button and the robot turns onto the HIVE, then the hood and flywheel set themselves for the range.
-- **Intakes choose what they collect**: POLLEN only, or POLLEN + NECTAR.
-- **Sorters** deal with the opponent’s NECTAR: Auto-reverse, Pass-through or a NECTAR bar.
-- **The intake collects from its sides.** Strafe into an element and the roller takes it in, on every mount. It has to touch the wheels.
-- **The intake really folds and lifts in 3D.** It starts folded, so you can line up closer to a wall. It comes down when it has room, and lifts half a second after your hopper fills.
-- **A parked robot stays parked.** An element jammed at the intake no longer turns it slowly by itself.
+- **Fixed shooter**: no turret. Hold the fire button and the robot turns onto the HIVE, then the hood and flywheel set themselves. The StarterBot has one now.
+- **Pick what the intake collects**: POLLEN only, or POLLEN + NECTAR. A single turret or fixed shooter can shoot NECTAR too, and weighs 3 lb more for it.
+- **Sorters**: Auto-reverse and Pass-through take the opponent’s NECTAR in and put it back, which still counts for G408. A NECTAR bar keeps all NECTAR out while it is down.
+- **Intake arm**: Fixed or Folding. A Folding one starts folded, so you can line up closer to a wall. It comes down when it has room, and in 3D it lifts half a second after your hopper fills.
+- **Strafe into an element** and the intake takes it in from the side.
 - **Reverse intake** is on `;` or D-pad down. The NECTAR bar is on `'` or B.
-- **The StarterBot preset** is now a fixed shooter on 6WD tank.
 
 ## Fouls
 
 - **G408**: controlling the opponent’s NECTAR is a warning. A second time, holding it past 3 seconds, or scoring with it is a YELLOW CARD.
-- **G407**: STRATEGIC over-possession is a MAJOR and a YELLOW CARD. A third time holding five or more counts as STRATEGIC, however short.
+- **A brief push of their NECTAR is free.** Push it for 3 seconds and you get the warning. Push for 3 more and you get the YELLOW CARD.
+- **G407**: driving through loose elements with a full hopper is free. Push them for 3 seconds and they count toward your 4.
+- **G407 cards**: STRATEGIC over-possession is now a YELLOW CARD as well as a MAJOR. A third time holding five or more counts as STRATEGIC, however short.
 - **G402**: taking an element from the opponent’s half in AUTO is a MAJOR.
-- **Two YELLOW CARDS make a RED CARD**, which voids your alliance’s score for the match.
+- **Two YELLOW CARDS on one robot make a RED CARD**, which voids its alliance’s score for the match.
+- **Fouls take one line on screen**, and repeats count up in it.
 
 ## 3D
 
-- **Robots are redrawn** with panelled bodies, pocketed aluminium side plates, shooters and intakes, and mecanum wheels modelled on the real ones. High and above show the most detail.
-- **Intakes fold up** to start the match, drop when it begins, and lift again when the hopper is full.
-- **POLLEN intakes have vector wheels at the ends.** POLLEN + NECTAR intakes have large gecko wheels on a stage that rides up over each element.
-- **Each sandbox launcher has its own mechanism**, and elements in the air turn the way it spins them.
-- **Printed parts match your alliance**, or your own colour once you pick one.
+- **Robots have** panelled bodies, pocketed aluminium side plates, and printed parts in your alliance’s colour or your own.
 - **New venues**: Championship hall, Event stage, Basketball court and Aircraft hangar.
 - **Extreme** is a new graphics preset above Ultra.
-- **The driver view** stands closer to the field, at your eye height.
+- **The driver view** stands closer to the field.
 - **Enter VR** from the 3D view in a headset’s browser.
 
 ## Contact
 
-- **Robots meet a FLOWER at its real outline.** A corner used to get 0.7 in closer than the real plate allows.
-- **Side-roller robots no longer pop up or get thrown** when they are pushed.
-- **Swerve holds its ground** when it is shoved.
+- **You can drive closer to a FLOWER.** At an angle, a robot used to stop up to 0.7 in short of the plate.
+- **Side-roller robots** no longer pop up or get thrown.
+- **A parked robot** no longer turns slowly with an element jammed at its intake.
+
+## Phones and tablets
+
+- **Hold it sideways**, in menus and matches.
+- **On a phone, Home and Play are one screen.** You can play solo during a ranked search.
+- **Hide, resize or fade the touch buttons.** A hidden one stays in the match menu.
+- **Connect a controller** and the touch controls go away.
 
 ## Everywhere in DSIM
 
-- **DSIM Wrapped 2026** is on the home screen until January 15. Sign in to see yours.
-- **Full prediction is the default.** Your robot, the others and the elements all respond at once online. Auto is gone; Balanced, Light and Off are still in Settings › Network.
+- **DSIM Wrapped 2026** is on Home. Sign in to see yours.
+- **Home and Play are new.** Your robot stands on the field, and every mode is one click away.
+- **Full prediction is the default online**: every robot and element responds at once. To pick a lighter one, go to Configure, Network.
 - **Browse rooms**: make your room Public and anyone can find it.
-- **A new room screen**: pick seats and sides, add bots, and watch without reconnecting.
-- **A new results screen**: your score counts up, and the breakdown, the penalties and your rating change stay on it.
-- **Winter decorations**: snow, string lights and trees on the site and round the field through the end of January. Turn them off in Configure, under Audio and visual.
-- **Auto-only runs** in custom rooms, and Auto and TeleOp boards beside Total for records set from now on.
-- **Pace**: see how far ahead or behind you are of your best, the world record or a replay.
-- **Brake or Coast** at zero power.
-- **Hold or toggle** for every button, with separate drive and turn curves for sticks.
-- **Friends are never matched against each other in ranked.** Rated 1v1 challenges between friends are gone.
+- **Competitions**: when one is open, sign up and follow its matches from Play.
+- **A new room screen**: pick sides, set up bots, or switch to watching.
+- **A new results screen** keeps the breakdown, the penalties and your rating change in one place.
+- **Winter decorations** stay up through January. Turn them off in Configure, under Audio and visual.
+- **Auto and TeleOp boards** beside Total, for records set from now on. Custom rooms can play AUTO only.
+- **Pace** shows how far you are ahead of or behind your best, the world record or a replay.
+- **Brake or Coast** at zero power, hold or toggle for each button, and separate drive and turn curves for sticks.
+- **Friends never meet in ranked**, and rated 1v1 challenges are gone.
 ```
 
 ### DECODE, title `DECODE · Winter update`
@@ -142,49 +167,54 @@ Admin console, kind `patch`, tagline empty, one entry per game. Paste everything
 # Welcome to the DECODE winter update
 
 - **Sandbox robots**: build the robot your team really had.
-- **Fixed shooters** that set their own hood and flywheel speed.
-- **A StarterBot preset** with no intake, loaded by its human player.
+- **Fixed shooters**, and a StarterBot your human player loads.
 - **DSIM Wrapped 2026**, until January 15.
 
 ## Before you play
 
 - **Boards, ratings and placements carry over**, and no foul changed.
-- **Set hood angles and one-speed wheels are for sandbox robots now.** A saved robot with either one sets both itself. To keep your own, switch it to Sandbox and set them again.
-- **Older replays still play.** Some show a note that the ending may land differently. Scores on the boards are unaffected.
-- **You accept the updated terms once** when you sign in.
+- **On a phone or tablet, add DSIM to your home screen to play.** On iPhone and iPad, use Safari.
+- **Older replays still play**, but may end differently. Board scores are unaffected.
+- **You accept new terms once** when you sign in.
 
 ## Sandbox robots
 
-- **Choose Sandbox under Robot type** in the builder. A standard robot stays a few picks; a sandbox robot opens the rest.
+- **Choose Sandbox under Robot type** in the builder.
 - **Four launchers**: backspin, no spin, topspin and deflector. Spin bends the flight, and the robot aims for it.
-- **Hood travel** at any angles you set, or one fixed angle. The no spin launcher starts at 45° to 70°.
-- **Turret travel**: continuous, or limited with a stop you set on each side. Hold the fire button on a goal past a stop and the robot turns to help.
+- **Hood travel** between any angles you set, or one fixed angle.
+- **Turret travel**: continuous, or with a stop on each side. Hold the fire button on a goal past a stop and the robot turns to help.
 - **Flywheel**: automatic, one speed, or up to three presets you step through with Z or R3.
-- **Type any number**: drive speed from 20 to 2000 rpm, your own wheel size, 5 to 150 lb, a flywheel up to 15000 rpm, and what you measured for top speed, acceleration, turn rate and shot interval.
+- **Type your own numbers**: 20 to 2000 drive rpm, wheel size, 5 to 150 lb, a flywheel up to 15000 rpm, and the top speed, acceleration, turn rate and shot interval you measured.
 - **Sandbox robots play** solo practice, Free drive, custom rooms and LAN. Ranked and records use standard robots.
 
-## Building
+## Building and driving
 
-- **Turret or fixed.** A fixed shooter turns the whole robot onto the goal while you hold fire, then sets its hood and flywheel for the range.
+- **Fixed shooter**: no turret. Hold the fire button and the robot turns onto the goal, then the hood and flywheel set themselves.
 - **StarterBot**: tank drive, no intake. Stop in your loading zone and the human player loads one artifact every 0.4 seconds.
-
-## Driving
-
 - **Swerve holds its ground** when it is shoved.
-- **Brake or Coast** at zero power.
-- **Hold or toggle** for every button, with separate drive and turn curves for sticks.
+- **New tutorial**: it marks where to go on the field and names your own controls. Run it from Configure, under Controls.
+- **Brake or Coast** at zero power, hold or toggle for each button, and separate drive and turn curves for sticks.
+
+## Phones and tablets
+
+- **Hold it sideways**, in menus and matches.
+- **On a phone, Home and Play are one screen.** You can play solo during a ranked search.
+- **Hide, resize or fade the touch buttons.** A hidden one stays in the match menu.
+- **Connect a controller** and the touch controls go away.
 
 ## Everywhere in DSIM
 
-- **DSIM Wrapped 2026** is on the home screen until January 15. Sign in to see yours.
-- **BIOBUZZ is now the first game** a new player sees. Yours stays on the game you last played.
+- **DSIM Wrapped 2026** is on Home. Sign in to see yours.
+- **Home and Play are new.** Your robot stands on the field, and every mode is one click away.
 - **Browse rooms**: make your room Public and anyone can find it.
-- **A new room screen**: pick seats and sides, add bots, and watch without reconnecting.
-- **A new results screen**: your score counts up, and the breakdown, the penalties and your rating change stay on it.
-- **Winter decorations**: snow, string lights and trees on the site and round the field through the end of January. Turn them off in Configure, under Audio and visual.
-- **Auto-only runs** in custom rooms, and Auto and TeleOp boards beside Total for records set from now on.
-- **Pace**: see how far ahead or behind you are of your best, the world record or a replay.
-- **Friends are never matched against each other in ranked.** Rated 1v1 challenges between friends are gone.
+- **Competitions**: when one is open, sign up and follow its matches from Play.
+- **A new room screen**: pick sides, set up bots, or switch to watching.
+- **A new results screen** keeps the breakdown, the penalties and your rating change in one place.
+- **Fouls take one line on screen**, and repeats count up in it.
+- **Winter decorations** stay up through January. Turn them off in Configure, under Audio and visual.
+- **Auto and TeleOp boards** beside Total, for records set from now on. Custom rooms can play AUTO only.
+- **Pace** shows how far you are ahead of or behind your best, the world record or a replay.
+- **Friends never meet in ranked**, and rated 1v1 challenges are gone.
 ```
 
 ### Chain Reaction, title `Chain Reaction · Winter update`
@@ -200,27 +230,37 @@ Admin console, kind `patch`, tagline empty, one entry per game. Paste everything
 
 - **Boards, ratings and placements carry over**, and no foul changed.
 - **Tank drum and dumper scores may go up**, because their fire button now works from any heading.
-- **Older replays still play.** Some show a note that the ending may land differently. Scores on the boards are unaffected.
-- **You accept the updated terms once** when you sign in.
+- **On a phone or tablet, add DSIM to your home screen to play.** On iPhone and iPad, use Safari.
+- **Older replays still play**, but may end differently. Board scores are unaffected.
+- **You accept new terms once** when you sign in.
 
 ## Robots
 
-- **Hold the fire button on a tank drum or dumper** and the robot turns onto the goal, then shoots. A Butterfly in tank mode does the same.
+- **Hold the fire button on a tank drum or dumper**, or a Butterfly in tank mode, and the robot turns onto the goal, then shoots.
 - **Low-clearance robots with one intake** no longer park it on top of a beam.
-- **The HUD no longer calls a catalyst in reach** when only a catapult throw is available.
 - **Choose Sandbox under Robot type** for a turret with stops, a mass from 5 to 150 lb, your own drive rpm and wheel size, and measured top speed, acceleration and turn rate. Sandbox robots play solo practice, Free drive, custom rooms and LAN.
+- **Swerve holds its ground** when it is shoved.
+- **Brake or Coast** at zero power, hold or toggle for each button, and separate drive and turn curves for sticks.
+
+## Phones and tablets
+
+- **Hold it sideways**, in menus and matches.
+- **On a phone, Home and Play are one screen.** You can play solo during a ranked search.
+- **Hide, resize or fade the touch buttons.** A hidden one stays in the match menu.
+- **Connect a controller** and the touch controls go away.
 
 ## Everywhere in DSIM
 
-- **DSIM Wrapped 2026** is on the home screen until January 15. Sign in to see yours.
+- **DSIM Wrapped 2026** is on Home. Sign in to see yours.
+- **Home and Play are new.** Your robot stands on the field, and every mode is one click away.
 - **Browse rooms**: make your room Public and anyone can find it.
-- **A new room screen**: pick seats and sides, add bots, and watch without reconnecting.
-- **A new results screen**: your score counts up, and the breakdown, the penalties and your rating change stay on it.
-- **Winter decorations**: snow, string lights and trees on the site and round the field through the end of January. Turn them off in Configure, under Audio and visual.
-- **Auto-only runs** in custom rooms, and Auto and TeleOp boards beside Total for records set from now on.
-- **Pace**: see how far ahead or behind you are of your best, the world record or a replay.
-- **Brake or Coast** at zero power, and hold or toggle for every button.
-- **Friends are never matched against each other in ranked.** Rated 1v1 challenges between friends are gone.
+- **Competitions**: when one is open, sign up and follow its matches from Play.
+- **A new room screen**: pick sides, set up bots, or switch to watching.
+- **A new results screen** keeps the breakdown, the penalties and your rating change in one place.
+- **Winter decorations** stay up through January. Turn them off in Configure, under Audio and visual.
+- **Auto and TeleOp boards** beside Total, for records set from now on. Custom rooms can play AUTO only.
+- **Pace** shows how far you are ahead of or behind your best, the world record or a replay.
+- **Friends never meet in ranked**, and rated 1v1 challenges are gone.
 ```
 
 ## 4. DSIM Discord
@@ -231,7 +271,7 @@ Heads-up, one hour before:
 @everyone DSIM goes down for maintenance at <time> for the winter update, for about 30 minutes. Finish your match before then. Matches already running are not cut off, but new ones can't start during the window.
 ```
 
-Release post, after the deploy is verified:
+Release post, after the deploy is verified (Discord's limit is 2,000 characters):
 
 ```
 @everyone **The winter update is live.**
@@ -240,21 +280,25 @@ Release post, after the deploy is verified:
 Pick Sandbox in the builder and set the launcher (backspin, no spin, topspin or deflector), the hood travel, where the turret stops, the mass, and the speeds you measured on your own robot. Drive it in practice, custom rooms and LAN. Ranked stays on standard robots.
 
 **BIOBUZZ Act 3**
-• Fixed shooters that turn onto the HIVE and set their own hood and flywheel
-• Robots redrawn in 3D, with intakes that fold, drop and lift, and four new venues
+• Empty record boards and fresh ratings. Act 2's boards stay viewable
+• 12 presets, and fixed shooters that turn onto the HIVE and set their own hood and flywheel
+• Robots redrawn in 3D, and four new venues
 • Sorters, a NECTAR bar and an intake reverse
-• G408 for the opponent's NECTAR, YELLOW CARDS and RED CARDS. Two yellows void your score, so read the notes before your next ranked match
+• G408 for the opponent's NECTAR, YELLOW CARDS and RED CARDS. Two yellows on one robot void its alliance's score, so read the notes before your next ranked match
+• 1v1 ratings above 1200 drop while you are away. One ranked match a week keeps yours
 
 **DECODE and Chain Reaction**
+• Boards and ratings carry over
 • DECODE: turret or fixed shooters, and a StarterBot your human player loads
 • Chain Reaction: tank drums and dumpers aim themselves while you hold fire
 
 **Everywhere**
-• DSIM Wrapped 2026, on the home screen until January 15
-• Full prediction is on by default, so online feels like practice
+• DSIM Wrapped 2026, on Home until January 15
+• Phones and tablets: add DSIM to your home screen and hold it sideways. On iPhone and iPad, use Safari
+• New Home, Play, room and results screens
 • Browse rooms, Auto and TeleOp record boards, and pace against your best run
 
-BIOBUZZ opens Act 3 with empty record boards and fresh ratings. Act 2's boards stay viewable. DECODE and Chain Reaction carry over. Full notes are in the app under Changes. Play at https://playdsim.com and tell us what breaks in #bug-reports.
+Full notes are in the app under Changes. Play at https://playdsim.com and tell us what breaks in #bug-reports.
 ```
 
 Swap `#bug-reports` for the real channel. Once the desktop release is up, add this under **Everywhere**:
@@ -270,11 +314,11 @@ Check the server's self-promotion rules and post in the channel they allow.
 ```
 **DSIM: practise driving your own robot, free, in a browser**
 
-https://playdsim.com. No install. BIOBUZZ, DECODE and Chain Reaction.
+https://playdsim.com. Nothing to install on a computer. BIOBUZZ, DECODE and Chain Reaction.
 
 New this week: sandbox robots. Set your launcher (backspin, no spin, topspin or deflector), hood travel, turret stops, mass, and the top speed and turn rate you measured, then drive that robot on the BIOBUZZ field in 3D.
 
-• Gamepad, keyboard or phone
+• Gamepad or keyboard, or a phone or tablet with DSIM added to the home screen (from Safari on an iPhone)
 • Solo practice, bots, custom rooms, LAN for a team meeting, 1v1 and 2v2 ranked
 • Scored to the game manual, with the fouls and cards from the Team Updates
 • Replays you can export as video

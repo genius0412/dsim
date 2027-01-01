@@ -12,6 +12,8 @@ import { intakeDown, type Check, cmd, setup } from './harness';
 
 /** the patch that made a brief push of an opponent's NECTAR bulldozing (`bbPlow`) */
 const BB_PLOW_PATCH = 25;
+/** ...and the patch that gave G407's loose elements the same test (`bbPushed`) */
+const BB_PLOW407_PATCH = 30;
 
 /**
  * G407 AND G408 AS MANUAL TU07 AND THE Q&A HAVE THEM (`SIM_PATCH` 13, 2026-11-01).
@@ -320,17 +322,17 @@ export function controlChecks(check: Check): void {
      * nothing, and the same push with them off drew the warning.
      */
     const POLLEN_ONLY = mech('turret', { kind: 'sweeper', feed: 'pollen' });
-    const push = (patch: number | undefined, colors: ArtifactColor[]): World => {
+    const push = (patch: number | undefined, colors: ArtifactColor[], s = 1.4): World => {
       const w = field('2d', [{ id: 0, alliance: 'blue', spec: POLLEN_ONLY }], patch);
       pose(w, 0, -40, 40, 0);
       const e = footprintExtents(w.robots[0].spec);
       colors.forEach((c, i) => put(w, '2d', c, -40 + e.front + BB_NECTAR_R + 4, 40 + (i - (colors.length - 1) / 2) * (2 * BB_NECTAR_R + 0.2)));
-      drive(w, { 0: cmd({ intake: true, driveY: 1 }) }, 1.4);
+      drive(w, { 0: cmd({ intake: true, driveY: 1 }) }, s);
       return w;
     };
     const one = push(BB_PLOW_PATCH - 1, ['red']);
     check('G408 replay: a POLLEN-only intake with its rollers RUNNING that herds the opponent’s NECTAR warns', g408n(one) === 1 && warns(one, 'G408') === 1, lines(one, 'G408').join(' | '));
-    const five = push(undefined, ['blue', 'blue', 'blue', 'blue', 'blue']);
+    const five = push(undefined, ['blue', 'blue', 'blue', 'blue', 'blue'], BB_PLOW_S + 0.8);
     check('G407: five NECTAR herded into a POLLEN-only intake’s running rollers are five CONTROLLED, not four', warns(five, 'G407') >= 1, lines(five, 'G407').join(' | '));
     const old = push(12, ['blue', 'blue', 'blue', 'blue', 'blue']);
     check('G407 replay: a world stamped SIM_PATCH 12 keeps the old carve-out (one excused at the mouth, no warning)', warns(old, 'G407') === 0, lines(old, 'G407').join(' | '));
@@ -663,12 +665,12 @@ export function controlChecks(check: Check): void {
   }
   for (const physics of ['2d', '3d'] as const) {
     for (const patch of [undefined, 12] as const) {
-      // six herded across the floor for six seconds: STRATEGIC by (A), the MAJOR — and the card
+      // six herded across the floor for seven seconds: STRATEGIC by (A), the MAJOR — and the card
       const w = field(physics, [{ id: 0, alliance: 'blue' }], patch);
       pose(w, 0, -55, 40, 0);
       const e = footprintExtents(w.robots[0].spec);
       for (let i = 0; i < 6; i++) put(w, physics, 'yellow', -55 + e.front + BB_POLLEN_R + 1, 40 - 8 + i * 3.2);
-      drive(w, { 0: cmd({ driveY: 1 }) }, 6);
+      drive(w, { 0: cmd({ driveY: 1 }) }, 7);
       if (patch === undefined) {
         check(
           `G407 STRATEGIC (${physics}): six herded past MOMENTARY is a MAJOR and a YELLOW CARD, the card once`,
@@ -682,6 +684,186 @@ export function controlChecks(check: Check): void {
           lines(w, 'G407').join(' | '),
         );
       }
+    }
+  }
+
+  // ═══ G407 — BULLDOZING IS NOT CONTROL (`BB_PLOW407_PATCH`) ═════════════════════════════════════
+  /**
+   * As for G408 above: a scene that must draw nothing also has to have been COUNTED by the herd test, and
+   * its replay half is the same scene one patch earlier, where it bills.
+   */
+  for (const physics of ['2d', '3d'] as const) {
+    const X0 = -58;
+    /** blue with `carried` POLLEN aboard and `n` more in a row across its bumper */
+    const scene = (carried: number, n: number, patch?: number, x = X0, y = 40, deg = 0): { w: World; row: Artifact[] } => {
+      const w = field(physics, [{ id: 0, alliance: 'blue' }], patch);
+      const r = w.robots[0];
+      r.hopper = Array.from({ length: carried }, () => 'yellow' as const);
+      pose(w, 0, x, y, deg);
+      const ahead = footprintExtents(r.spec).front + BB_POLLEN_R + 1;
+      const row = Array.from({ length: n }, (_, i) => {
+        const side = (i - (n - 1) / 2) * 3.1;
+        return deg === 90 ? put(w, physics, 'yellow', x + side, y + ahead) : put(w, physics, 'yellow', x + ahead, y + side);
+      });
+      return { w, row };
+    };
+    /** drive a tick at a time; the longest herd-test hold seen, and when the first WARNING and MAJOR came */
+    const run = (w: World, cmds: Record<number, RobotCommand>, s: number): { hold: number; warnAt: number; majorAt: number } => {
+      const o = { hold: 0, warnAt: -1, majorAt: -1 };
+      for (let i = 0; i < Math.round(s / SIM_DT); i++) {
+        drive(w, cmds, SIM_DT);
+        o.hold = Math.max(o.hold, ...Object.entries(w.penalties.ballHold).map(([k, t]) => (k.startsWith('0:') ? t : 0)));
+        if (o.warnAt < 0 && warns(w, 'G407') > 0) o.warnAt = (i + 1) * SIM_DT;
+        if (o.majorAt < 0 && majors(w, 'G407') > 0) o.majorAt = (i + 1) * SIM_DT;
+      }
+      return o;
+    };
+    const quiet = (w: World): boolean => lines(w, 'G407').length === 0;
+    const said = (w: World): string => lines(w, 'G407').join(' | ') || 'nothing';
+    const old = BB_PLOW407_PATCH - 1;
+
+    {
+      // THE REPORTED CASE, once and then twice more with a fresh POLLEN in the way each time
+      const thrice = (patch?: number): { w: World; hold: number; far: number; one: string } => {
+        const { w, row } = scene(4, 1, patch);
+        const x0 = row[0].pos.x;
+        let hold = 9;
+        let far = 999;
+        let one = '';
+        for (let i = 0; i < 3; i++) {
+          if (i > 0) {
+            w.balls.length = 0;
+            pose(w, 0, X0, 40, 0);
+            put(w, physics, 'yellow', x0, 40);
+          }
+          const b = w.balls[0];
+          hold = Math.min(hold, run(w, { 0: cmd({ driveY: 1 }) }, 1.6).hold);
+          far = Math.min(far, b.pos.x - x0);
+          if (i === 0) one = said(w);
+          w.balls.length = 0;
+          drive(w, { 0: cmd({}) }, 2);
+        }
+        return { w, hold, far, one };
+      };
+      const now = thrice();
+      const was = thrice(old);
+      check(`G407 bulldozing (${physics}): a FULL robot at FULL SPEED straight through one POLLEN draws nothing`, now.hold > 0.45 && now.far > 40 && now.one === 'nothing', `hold=${now.hold.toFixed(2)} moved=${now.far.toFixed(0)} ${now.one}`);
+      check(`G407 bulldozing (${physics}): ...and nor do three of them in one match, which is no STRATEGIC`, quiet(now.w) && now.w.match.scores.red.foulPoints === 0 && now.w.penalties.carded[0] === undefined, said(now.w));
+      check(`G407 replay (${physics}): ...where a world stamped one patch earlier warns each time, and the third is the MAJOR and the card`, warns(was.w, 'G407') === 3 && majors(was.w, 'G407') === 1 && cards(was.w, 'G407') === 1, said(was.w));
+    }
+    {
+      // a LONG push of one, either side of the line
+      const { w } = scene(4, 1);
+      const o = run(w, { 0: cmd({ driveY: 0.32 }) }, 8);
+      check(`G407 (${physics}): a FULL robot pushing one on for more than BB_PLOW_S warns ONCE, and no sooner`, o.warnAt > BB_PLOW_S && o.warnAt < BB_PLOW_S + 0.6 && warns(w, 'G407') === 1, `at ${o.warnAt.toFixed(2)} s ${said(w)}`);
+      check(`G407 (${physics}): ...and five is not six, so however long it goes on it is a WARNING`, majors(w, 'G407') === 0 && cards(w, 'G407') === 0, said(w));
+    }
+    for (const carried of [0, 4]) {
+      const { w } = scene(carried, 6);
+      const o = run(w, { 0: cmd({ driveY: 0.5 }) }, 8);
+      check(
+        `G407 (${physics}): SIX shoved with ${carried} aboard warn once the push is long enough, and draw the MAJOR BB_MOMENTARY_S after that`,
+        o.warnAt > BB_PLOW_S && Math.abs(o.majorAt - o.warnAt - BB_MOMENTARY_S) < 0.05 && warns(w, 'G407') === 1 && majors(w, 'G407') === 1 && cards(w, 'G407') === 1,
+        `warned ${o.warnAt.toFixed(2)} s, MAJOR ${o.majorAt.toFixed(2)} s · ${said(w)}`,
+      );
+    }
+    {
+      // ...and the WARNING is worth something: let go inside the three seconds and there is no MAJOR
+      const letGo = (patch?: number): World => {
+        const { w } = scene(0, 6, patch);
+        for (let i = 0; i < 300 && warns(w, 'G407') === 0; i++) drive(w, { 0: cmd({ driveY: 0.35 }) }, SIM_DT);
+        drive(w, { 0: cmd({ driveY: 0.35 }) }, BB_MOMENTARY_S - 0.5);
+        drive(w, { 0: cmd({ driveY: -0.6 }) }, 6);
+        return w;
+      };
+      const now = letGo();
+      const was = letGo(old);
+      check(`G407 (${physics}): backing off after the WARNING and before BB_MOMENTARY_S is no MAJOR`, warns(now, 'G407') === 1 && majors(now, 'G407') === 0, said(now));
+      check(`G407 replay (${physics}): ...where it used to bill with the robot gone`, majors(was, 'G407') === 1, said(was));
+      check(`G407 (${physics}): ...and the push clocks are gone from the world once the robot has been gone a while`, (drive(now, { 0: cmd({}) }, 4), now.balls.length === 6 && now.biobuzz?.g407p === undefined), JSON.stringify(now.biobuzz?.g407p));
+    }
+    {
+      // INTO YOUR OWN GARDEN: five at once count as they get there, well inside BB_PLOW_S
+      const { w, row } = scene(0, 5, undefined, 57.5, 0, 90);
+      const o = run(w, { 0: cmd({ driveY: 0.8 }) }, 2.4);
+      const home = row.every((b) => b.pos.y + BB_POLLEN_R > 68.1);
+      check(`G407 (${physics}): FIVE pushed into your own GARDEN are CONTROLLED when they get there`, home && o.warnAt > 0 && o.warnAt < BB_PLOW_S && warns(w, 'G407') === 1, `at ${o.warnAt.toFixed(2)} s y=${row[0].pos.y.toFixed(1)} ${said(w)}`);
+      const four = scene(0, 4, undefined, 57.5, 0, 90);
+      run(four.w, { 0: cmd({ driveY: 0.8 }) }, 2.4);
+      check(`G407 (${physics}): ...and four are four, with no push clock opened for them`, quiet(four.w) && four.w.biobuzz?.g407p === undefined, said(four.w));
+    }
+    {
+      // ...but one that was in there already has been taken nowhere
+      const bump = (patch?: number): { w: World; hold: number } => {
+        const w = field(physics, [{ id: 0, alliance: 'blue' }], patch);
+        w.robots[0].hopper = ['yellow', 'yellow', 'yellow', 'yellow'];
+        pose(w, 0, 36, 70.4 - footprintExtents(w.robots[0].spec).half, 0);
+        put(w, physics, 'yellow', 48, 69);
+        return { w, hold: run(w, { 0: cmd({ driveY: 0.4 }) }, 1.7).hold };
+      };
+      const now = bump();
+      const was = bump(old);
+      check(`G407 bulldozing (${physics}): a full robot bumping along a POLLEN that was in its GARDEN already draws nothing`, now.hold > 0.45 && quiet(now.w), `hold=${now.hold.toFixed(2)} ${said(now.w)}`);
+      check(`G407 replay (${physics}): ...where it used to warn`, warns(was.w, 'G407') === 1, said(was.w));
+    }
+    {
+      // TAPPING ONE ALONG: each push is brief and each break longer than the re-arm window
+      const { w, row } = scene(4, 1);
+      const at = { ...row[0].pos };
+      let taps = 0;
+      while (taps < 8 && quiet(w)) {
+        pose(w, 0, X0, 40, 0);
+        row[0].pos = { ...at };
+        row[0].vel = { x: 0, y: 0 };
+        drive(w, { 0: cmd({ driveY: 0.7 }) }, 1);
+        pose(w, 0, X0, -40, 0);
+        drive(w, { 0: cmd({}) }, BB_CONTROL_REARM_S + 0.5);
+        taps++;
+      }
+      check(`G407 (${physics}): a full robot's repeated 1 s taps on one POLLEN add up to a WARNING`, taps >= 3 && taps <= 6 && warns(w, 'G407') === 1 && majors(w, 'G407') === 0, `taps=${taps} ${said(w)}`);
+    }
+    {
+      // EXCESSIVE VELOCITY, placed as for G408: no standard robot can drive at the limit
+      const at = (speed: number): World => {
+        const { w, row } = scene(4, 1);
+        drive(w, { 0: cmd({ driveY: 0.7 }) }, 0.95);
+        w.robots[0].vel = { x: speed, y: 0 };
+        row[0].vel = { x: speed, y: 0 };
+        updateBiobuzzPenalties(w, SIM_DT, new Map());
+        return w;
+      };
+      const under = at(BB_PLOW_SPEED - 5);
+      const over = at(BB_PLOW_SPEED + 5);
+      check(`G407 (${physics}): a brief push past BB_PLOW_SPEED counts, and one under it does not`, quiet(under) && warns(over, 'G407') === 1, `under: ${said(under)} · over: ${said(over)}`);
+    }
+    {
+      // INTAKEN is not pushed: the fifth one in the hopper bills on the tick it is there
+      const { w } = scene(4, 0);
+      drive(w, { 0: cmd({}) }, 1);
+      const before = quiet(w);
+      w.robots[0].hopper.push('yellow');
+      updateBiobuzzPenalties(w, SIM_DT, new Map());
+      check(`G407 (${physics}): a fifth element in the HOPPER still warns on its first tick`, before && warns(w, 'G407') === 1, said(w));
+    }
+    {
+      // G204: a parked full robot RAMMED the length of the field into six. Not its push, however long
+      const ram = (patch?: number): { w: World; hold: number; x: number } => {
+        const w = field(physics, [
+          { id: 0, alliance: 'blue' },
+          { id: 1, alliance: 'red' },
+        ], patch);
+        w.robots[0].hopper = ['yellow', 'yellow', 'yellow', 'yellow'];
+        const e = footprintExtents(w.robots[0].spec);
+        pose(w, 0, -42, 45, 0);
+        pose(w, 1, -42 - e.rear - footprintExtents(w.robots[1].spec).front - 0.3, 45, 0);
+        for (let i = 0; i < 6; i++) put(w, physics, 'yellow', -42 + e.front + BB_POLLEN_R + 0.5, 45 - 8 + i * 3.2);
+        const hold = run(w, { 0: cmd({}), 1: cmd({ driveY: 0.35 }) }, 6).hold;
+        return { w, hold, x: w.robots[0].pos.x };
+      };
+      const now = ram();
+      const was = ram(old);
+      check(`G407 G204 (${physics}): a full robot RAMMED into a pile of six by an opponent draws nothing, however long it lasts`, now.hold > BB_PLOW_S && quiet(now.w), `hold=${now.hold.toFixed(2)} x=${now.x.toFixed(0)} ${said(now.w)}`);
+      check(`G407 replay (${physics}): ...where it used to draw the MAJOR and the card`, majors(was.w, 'G407') === 1 && cards(was.w, 'G407') === 1, said(was.w));
     }
   }
 
