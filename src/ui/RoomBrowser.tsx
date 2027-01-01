@@ -159,8 +159,8 @@ export function RoomBrowser({
 
 /**
  * Join a room by the code its host shared: the only place one is typed. A custom room's code is
- * bare, so the region has to be the host's or the join lands on a machine with no such room and
- * opens an empty one under the same code (`roomJoinRegion`); a one-server build has nothing to pick.
+ * bare, so the region has to be the host's or the join lands on a machine with no such room
+ * (`roomJoinRegion`); a one-server build has nothing to pick.
  */
 function JoinByCode({ onJoinCode }: { onJoinCode: (room: string, region?: string) => void }) {
   const [code, setCode] = useState('');

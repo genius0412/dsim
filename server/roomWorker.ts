@@ -290,7 +290,7 @@ function handle(op: Op): void {
         }
         const e = rooms.get(op.rid);
         if (!e) return;
-        e.room.detach(op.id, conn, op.clean);
+        e.room.detach(op.id, conn, op.clean, op.dropped);
         dirty.add(op.rid);
       }
       return;
@@ -327,7 +327,7 @@ function handle(op: Op): void {
     case 'reattach': {
       e.ack = op.seq;
       const s = senders(op.rid, op.sock);
-      const nc = r.reattach(op.id, s.send, s.sendRaw, s.backlog, op.token, op.trusted, op.caps);
+      const nc = r.reattach(op.id, s.send, s.sendRaw, s.backlog, op.token, op.trusted, op.caps, op.lobby, op.guestKey);
       if (nc !== null) connOf.set(op.sock, nc);
       reply(op.call, nc !== null);
       break;

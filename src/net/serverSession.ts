@@ -270,10 +270,11 @@ export class ServerSession implements NetSession {
     return this.host;
   }
 
-  /** the username driving `robotId`, or undefined — the in-match label's lookup. Undefined
+  /** the username driving `robotId` (tagged while that driver is away), or undefined — the in-match label's lookup. Undefined
    *  for a seat the server did not name, which the label answers with the chassis name. */
   driverName(robotId: number): string | undefined {
-    return this.names.get(robotId);
+    const name = this.names.get(robotId);
+    return name && this.roster?.away?.includes(robotId) ? `${name} (reconnecting)` : name;
   }
 
   private rebuildNames(): void {

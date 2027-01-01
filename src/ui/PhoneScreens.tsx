@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { askToInstall, deviceOs, holdOrientation, turnApplies, turnFor, useHeldUpright, useIsPhone, wrongBrowser, type Turn } from './device';
+import { addressRoom } from './roomLink';
 import { useShellState } from './shellState';
 import { SocialLinks } from './SocialLinks';
 
@@ -79,6 +80,7 @@ export function SaveScreen() {
   const embedded = os !== null && wrongBrowser(os, navigator.userAgent);
   const safari = os === 'ios' && embedded;
   const button = os === 'android' && !embedded && !steps;
+  const room = addressRoom();
   return (
     <main className="ph-save" aria-labelledby="ph-save-title">
       <div className="ph-page">
@@ -92,6 +94,12 @@ export function SaveScreen() {
               ? 'On iPhone and iPad, DSIM is added to your home screen from Safari.'
               : 'Matches need the full screen, so DSIM plays from your home screen.'}
           </p>
+          {/* the app opens on Home, without the address this page was opened on */}
+          {room && !safari && (
+            <p className="ph-sub">
+              To join room <b>{room.code}</b>, open Browse rooms in the app and type that code.
+            </p>
+          )}
         </div>
         <div className="ph-do">
           {safari ? (

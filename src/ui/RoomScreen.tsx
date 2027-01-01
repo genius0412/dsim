@@ -28,6 +28,8 @@ export interface RoomBots {
   /** the tier "+ Bot" seats */
   tier: string;
   onTier: (t: string) => void;
+  /** the connection is down: nobody would see the bot arrive, so adding one waits */
+  waiting?: boolean;
   /** seat a bot on `a`, at `tier` (else the panel's tier) */
   onAdd: (a: Alliance, tier?: string) => void;
   onRemove: (id: string) => void;
@@ -66,8 +68,10 @@ export interface RoomScreenProps {
   code: string;
   /** where the room runs, when there is more than one region */
   region?: string;
-  copied: boolean;
+  copied: 'code' | 'link' | null;
   onCopy: () => void;
+  /** absent where no link reaches the room (LAN, an activity, a record run) */
+  onCopyLink?: () => void;
   /** opens the friends panel's invite list (signed in only) */
   onInvite?: () => void;
   onLeave: () => void;
@@ -104,6 +108,10 @@ export interface RoomScreenProps {
   /** may the host move this member? (`hostMoveOffered`) */
   canMove: (p: LobbyPlayer) => boolean;
   onMove: (id: string, a: Alliance) => void;
+  /** the host may kick and ban here (`roster.kick`); absent otherwise */
+  onKick?: (id: string, ban: boolean) => void;
+  /** a Discord activity: its guests all come from Discord's address, so one can be kicked and not banned */
+  guestBan?: boolean;
   bots: RoomBots | null;
   host: RoomHostPanel | null;
   /**
@@ -159,6 +167,8 @@ function useBarClearance(screen: RefObject<HTMLElement | null>, bar: RefObject<H
 }
 
 export function RoomScreen(props: RoomScreenProps) {
+  /** the player a ban is being asked about */
+  const [banning, setBanning] = useState<LobbyPlayer | null>(null);
   const { players, settings, capacity, pending, myId, spectating } = props;
   const screenRef = useRef<HTMLDivElement>(null);
   const barRef = useRef<HTMLElement>(null);
@@ -226,7 +236,7 @@ export function RoomScreen(props: RoomScreenProps) {
             </button>
           )}
           {props.bots && (
-            <button type="button" className="ds-btn small" onClick={() => props.bots?.onAdd(a)}>
+            <button type="button" className="ds-btn small" disabled={props.bots.waiting} onClick={() => props.bots?.onAdd(a)}>
               + Bot
             </button>
           )}
@@ -263,7 +273,7 @@ export function RoomScreen(props: RoomScreenProps) {
             <BadgeMarks badges={p.badges} />
           </span>
           {p.clientId === props.hostId && <span className="ds-chip on">HOST</span>}
-          <span className={`ds-chip ${p.ready ? 'on' : 'off'}`}>{p.ready ? 'READY' : 'NOT READY'}</span>
+          <span className={`ds-chip ${p.ready ? 'on' : 'off'}`}>{p.away ? 'RECONNECTING' : p.ready ? 'READY' : 'NOT READY'}</span>
         </div>
         <div className="rm-seat-sub">
           <span className="rm-robot">
@@ -305,6 +315,18 @@ export function RoomScreen(props: RoomScreenProps) {
               <span className="rm-move-side">{other}</span>
             </button>
           )}
+          {props.onKick && !p.bot && !mine && (
+            <>
+              <button type="button" className="ds-btn small" aria-label={`Kick ${p.name}`} onClick={() => props.onKick?.(p.clientId, false)}>
+                Kick
+              </button>
+              {(p.account || props.guestBan !== false) && (
+                <button type="button" className="ds-btn small" aria-label={`Ban ${p.name}`} onClick={() => setBanning(p)}>
+                  Ban
+                </button>
+              )}
+            </>
+          )}
           {/* with a drawer of its own, a bot's difficulty is in there: the card's one row holds three buttons */}
           {p.bot && props.bots?.onSetup && (
             <button type="button" className="ds-btn small" aria-label={`${p.name} setup`} onClick={() => props.bots?.onSetup?.(p.clientId)}>
@@ -317,6 +339,7 @@ export function RoomScreen(props: RoomScreenProps) {
                 className="ds-select rm-tier"
                 aria-label={`${p.name}: difficulty`}
                 value={p.bot}
+                disabled={props.bots.waiting}
                 onChange={(e) => {
                   // a bot's tier is fixed when it is seated, so a new one takes its seat
                   props.bots?.onRemove(p.clientId);
@@ -354,12 +377,19 @@ export function RoomScreen(props: RoomScreenProps) {
         </button>
         <h1 className="rm-title">{props.title}</h1>
         <div className="rm-code">
-          <span className="rm-code-v" aria-label={`Room code ${props.code.split('').join(' ')}`}>
-            {props.code}
+          <span className="rm-code-v" aria-label={props.code ? `Room code ${props.code.split('').join(' ')}` : 'No room code yet'}>
+            {props.code || '······'}
           </span>
-          <button type="button" className="ds-btn small" onClick={props.onCopy}>
-            {props.copied ? 'Copied' : 'Copy code'}
-          </button>
+          {props.code && (
+            <button type="button" className="ds-btn small" onClick={props.onCopy}>
+              {props.copied === 'code' ? 'Copied' : 'Copy code'}
+            </button>
+          )}
+          {props.onCopyLink && (
+            <button type="button" className="ds-btn small" onClick={props.onCopyLink}>
+              {props.copied === 'link' ? 'Copied' : 'Copy link'}
+            </button>
+          )}
           {props.onInvite && (
             <button type="button" className="ds-btn small" onClick={props.onInvite}>
               Invite
@@ -458,6 +488,7 @@ export function RoomScreen(props: RoomScreenProps) {
           </button>
         )}
       </footer>
+      {banning && <BanDialog player={banning} onBan={() => props.onKick?.(banning.clientId, true)} onClose={() => setBanning(null)} />}
       {props.drawerOpen && <SetupDrawer title={props.drawerTitle} onClose={props.onCloseDrawer}>{props.drawer}</SetupDrawer>}
     </div>
   );
@@ -484,6 +515,45 @@ export function SetupDrawer({ title, onClose, children }: { title: string; onClo
         <div className="rm-drawer-body">{children}</div>
       </aside>
     </>
+  );
+}
+
+/** ASKED BEFORE A BAN: who it covers, which for a guest is more than one person */
+export function BanDialog({ player, onBan, onClose }: { player: LobbyPlayer; onBan: () => void; onClose: () => void }) {
+  const ref = useDialog(onClose);
+  return (
+    <div className="ds-modal-backdrop" role="presentation">
+      <div ref={ref} className="ds-modal" role="alertdialog" aria-modal="true" aria-labelledby="rm-ban-title" aria-describedby="rm-ban-body" tabIndex={-1}>
+        <div className="ds-modal-h">
+          <h2 className="ds-dialog-title" id="rm-ban-title">
+            Ban {player.name}?
+          </h2>
+        </div>
+        <div className="ds-form">
+          <p id="rm-ban-body">
+            {player.account
+              ? 'They leave now, and their account cannot join or watch until this room closes.'
+              : 'They are not signed in, so this bans their network. Everyone signed out on that network is kept out until this room closes, and anyone watching from it leaves. Anyone already in a seat stays.'}
+          </p>
+        </div>
+        <div className="ds-dialog-actions">
+          <button type="button" className="ds-btn" data-padnav-back onClick={onClose}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="ds-btn"
+            aria-label={`Ban ${player.name}`}
+            onClick={() => {
+              onBan();
+              onClose();
+            }}
+          >
+            Ban
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }
 

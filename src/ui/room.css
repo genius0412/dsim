@@ -123,16 +123,17 @@
   gap: var(--ds-s-2);
 }
 
-/* ONE CARD HEIGHT FOR EVERY STATE: three rows (who, the build, the actions), each one line */
+/* ONE CARD HEIGHT FOR EVERY STATE: three rows (who, the build, the actions), each one line. Only a
+   narrow card grows, by the line its chips or its buttons wrap onto */
 .rm-seat {
   container-type: inline-size;
   --rm-side: var(--ds-line);
   position: relative;
   display: grid;
-  grid-template-rows: repeat(3, minmax(0, 1fr));
+  grid-template-rows: minmax(28px, auto) 28px minmax(28px, auto);
   align-items: center;
   row-gap: var(--ds-s-1);
-  height: 112px;
+  min-height: 112px;
   padding: var(--ds-s-2) var(--ds-s-3) var(--ds-s-2) var(--ds-s-4);
   border: 1px solid var(--ds-line);
   border-radius: var(--ds-round);
@@ -205,6 +206,9 @@
   padding: var(--ds-s-0) var(--ds-s-2);
   font-size: var(--ds-t-xs);
 }
+.rm-seat-acts {
+  flex-wrap: wrap;
+}
 .rm-seat-acts .ds-roleswap-note {
   font-size: var(--ds-t-sm);
   color: var(--ds-mut);
@@ -225,6 +229,11 @@
   }
   .rm-seat-acts {
     gap: var(--ds-s-1);
+  }
+  /* "Alice (you)" beside HOST and NOT READY: the name keeps the line and the chips go under it */
+  .rm-seat-top {
+    flex-wrap: wrap;
+    row-gap: var(--ds-s-1);
   }
   .rm-seat-acts .ds-btn {
     padding-inline: var(--ds-s-2);

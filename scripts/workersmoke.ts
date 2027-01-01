@@ -20,6 +20,8 @@
  * Kept out of `npm test` for the same reason `test:mm` is: a red `npm test` must keep meaning
  * "physics broke", and this boots two servers and four worker threads.
  */
+import { createServer } from 'node:http';
+import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { coerceRoomSettings } from '../src/net/protocol';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { WebSocket } from 'ws';
@@ -644,11 +646,13 @@ class Sock {
     private readonly url: string,
     /** do the 3D loading handshake (`physicsReady` on welcome, `viewReady` on matchStart) */
     private readonly threeD = false,
+    /** the network address this client comes from, as the proxy reports it */
+    private readonly from?: string,
   ) {}
 
   open(): Promise<this> {
     return new Promise((resolve, reject) => {
-      this.ws = new WebSocket(this.url);
+      this.ws = new WebSocket(this.url, this.from ? { headers: { 'x-forwarded-for': this.from } } : {});
       this.ws.on('open', () => resolve(this));
       this.ws.on('error', reject);
       this.ws.on('message', (d) => this.onMsg(String(d)));
@@ -763,11 +767,13 @@ interface Server {
 
 /** `channel`: the server's `SERVER_CHANNEL`. 'alpha' is the deployment the importer ships to; '' is
  *  production, which sets none. Neither gets `ROBOT_IMPORT`, so each reads its gate as deployed. */
-async function boot(label: string, port: number, workers: number, channel = 'alpha'): Promise<Server> {
+async function boot(label: string, port: number, workers: number, channel = 'alpha', jwksUrl = ''): Promise<Server> {
   const env: NodeJS.ProcessEnv = { ...process.env, PORT: String(port), SIM_WORKERS: String(workers) };
   // nothing here may reach a real database, identity provider or region router
   for (const k of ['DATABASE_URL', 'NEON_AUTH_URL', 'FLY_REGION', 'SERVER_REGION', 'MAX_ROOMS', 'FLY_MACHINE_ID']) delete env[k];
   for (const k of ['ROBOT_IMPORT', 'SERVER_CHANNEL', 'LAN_MODE']) delete env[k];
+  if (jwksUrl) env.NEON_AUTH_JWKS_URL = jwksUrl;
+  else delete env.NEON_AUTH_JWKS_URL;
   if (channel) env.SERVER_CHANNEL = channel;
   const proc = spawn(process.execPath, ['--import', 'tsx', 'server/index.ts'], { env, stdio: ['ignore', 'pipe', 'pipe'] });
   const log: string[] = [];
@@ -1267,6 +1273,19 @@ async function spread(s: Server): Promise<void> {
 async function seats(s: Server): Promise<void> {
   const L = (name: string): string => `B[${s.label}]: rooms3 ${name}`;
   const open = (): Promise<Sock> => new Sock(s.url).open();
+  // a code the player was given (`mustExist`) opens no empty room; the same code can then be made
+  const given = newCode();
+  const F = await open();
+  F.send({ t: 'join', room: given, config: { kind: 'versus', game: 'decode' }, player: makePlayer('F', 'red', 0), caps: CLIENT_CAPS, mustExist: true });
+  const gone = await F.until('error');
+  check(L('⚠️ mustExist: a code nobody has open is refused as no_room'), gone?.code === 'no_room' && F.clientId === '', gone?.message);
+  const M = await open();
+  M.join(given, { kind: 'versus', game: 'decode' }, 'M', 'red');
+  check(L('...no room was left under it: an ordinary join makes it, as host'), !!(await M.until('roster', (m) => m.players.length === 1 && m.hostId === M.clientId)));
+  F.send({ t: 'join', room: given, config: { kind: 'versus', game: 'decode' }, player: makePlayer('F', 'blue', 0), caps: CLIENT_CAPS, mustExist: true });
+  check(L('...and mustExist joins a room that is there'), !!(await M.until('roster', (m) => m.players.length === 2)));
+  F.close();
+  M.close();
   const code = newCode();
   const cfg: RoomConfig = { kind: 'versus', game: 'decode', settings: { preset: 'casual-1v1', perAlliance: { red: 1, blue: 1 }, teamSwitch: true, listed: false } };
   const H = await open();
@@ -1326,29 +1345,436 @@ async function seats(s: Server): Promise<void> {
   for (const c of [...crowd, ninth, H, G, W]) c.close();
 }
 
+/** accounts for this run only: a key made here, its public half served to the server under test */
+async function localAccounts(): Promise<{ url: string; token: (id: string) => Promise<string>; close: () => void }> {
+  const { publicKey, privateKey } = await generateKeyPair('EdDSA');
+  const jwk = { ...(await exportJWK(publicKey)), kid: 'k', alg: 'EdDSA' };
+  const srv = createServer((_q, r) => r.setHeader('content-type', 'application/json').end(JSON.stringify({ keys: [jwk] })));
+  await new Promise<void>((done) => srv.listen(0, '127.0.0.1', done));
+  return {
+    url: `http://127.0.0.1:${(srv.address() as { port: number }).port}/jwks`,
+    token: (id) => new SignJWT({ name: id }).setProtectedHeader({ alg: 'EdDSA', kid: 'k' }).setSubject(id).setIssuedAt().setExpirationTime('1h').sign(privateKey),
+    close: () => srv.close(),
+  };
+}
+
+/**
+ * KICK AND BAN, AND THE LOBBY SEAT A LOST CONNECTION KEEPS (docs/area/netcode.md), over real sockets.
+ */
+async function kicks(s: Server, token: (id: string) => Promise<string>): Promise<void> {
+  const L = (name: string): string => `B[${s.label}]: kick: ${name}`;
+  const open = (from: string): Promise<Sock> => new Sock(s.url, false, from).open();
+  const cfg: RoomConfig = { kind: 'versus', game: 'decode', settings: { preset: 'casual-2v2', perAlliance: { red: 2, blue: 2 }, teamSwitch: true, listed: false } };
+  const enter = async (code: string, name: string, from: string, account?: string, config = cfg): Promise<Sock> => {
+    const k = await open(from);
+    k.send({ t: 'join', room: code, config, player: makePlayer(name, 'red', 0), caps: CLIENT_CAPS, anySide: true, ...(account ? { authToken: await token(account) } : {}) });
+    return k;
+  };
+  /** joined, or the code it was refused with */
+  const outcome = async (k: Sock): Promise<string> => {
+    await k.until('welcome', () => true, 100);
+    await until(() => k.log.some((m) => m.t === 'welcome' || m.t === 'error'), 5000);
+    const e = k.log.find((m) => m.t === 'error');
+    return e && e.t === 'error' ? (e.code ?? e.message) : k.log.some((m) => m.t === 'welcome') ? 'in' : 'silence';
+  };
+  const code = newCode();
+  const H = await enter(code, 'Host', '10.0.0.1');
+  await H.until('welcome');
+  const A = await enter(code, 'Alice', '10.0.0.2');
+  await A.until('welcome');
+  const B = await enter(code, 'Bob', '10.0.0.3', 'acct-bob');
+  await B.until('welcome');
+  const r0 = await H.until('roster', (m) => m.players.length === 3);
+  check(L('the roster offers it, and says who is signed in'), r0?.kick === true && r0.players.map((p) => !!p.account).join() === 'false,false,true', JSON.stringify(r0?.players.map((p) => p.account)));
+
+  // ---- who may ----
+  let mark = H.log.length;
+  A.send({ t: 'removeMember', id: B.clientId });
+  A.send({ t: 'removeMember', id: H.clientId, ban: true });
+  H.send({ t: 'removeMember', id: H.clientId });
+  await sleep(300);
+  A.send({ t: 'update', patch: { ready: true } });
+  const r1 = await H.until('roster', (m) => m.players.some((p) => p.name === 'Alice' && p.ready), 5000, mark);
+  check(L('⚠️ a player who is not the host removes nobody, and the host cannot be removed'), r1?.players.length === 3, String(r1?.players.length));
+
+  // ---- kick ----
+  mark = H.log.length;
+  H.send({ t: 'removeMember', id: A.clientId });
+  const ek = await A.until('error');
+  check(L('⚠️ a kick puts the player out and tells them which it was'), ek?.code === 'kicked' && /removed you/.test(ek.message) && !!(await H.until('roster', (m) => m.players.length === 2, 5000, mark)), ek?.message);
+  const A2 = await enter(code, 'Alice', '10.0.0.2');
+  check(L('...and they may join again with the code'), (await outcome(A2)) === 'in');
+
+  // ---- the held seat ----
+  A2.send({ t: 'update', patch: { alliance: 'blue', startIndex: 1 } });
+  await H.until('roster', (m) => m.players.some((p) => p.name === 'Alice' && p.alliance === 'blue' && p.startIndex === 1), 5000, mark);
+  mark = H.log.length;
+  A2.drop();
+  const away = await H.until('roster', (m) => m.players.some((p) => p.name === 'Alice' && p.away), 5000, mark);
+  check(L('⚠️ a lost connection keeps the seat, and everybody else sees that player as away'), !!away && !away.players.find((p) => p.name === 'Bob')?.away);
+  const back = await open('10.0.0.99'); // another network: the seat is the token's
+  mark = H.log.length;
+  back.send({ t: 'rejoin', room: code, clientId: A2.clientId, seatToken: A2.seatToken, caps: CLIENT_CAPS, lobby: true });
+  const mine = await H.until('roster', (m) => m.players.some((p) => p.name === 'Alice' && !p.away), 5000, mark);
+  const row = mine?.players.find((p) => p.name === 'Alice');
+  check(L('⚠️ ...and coming back takes it as it was: same id, side and start'), row?.clientId === A2.clientId && row.alliance === 'blue' && row.startIndex === 1, JSON.stringify([row?.alliance, row?.startIndex]));
+  mark = H.log.length;
+  back.drop();
+  await H.until('roster', (m) => m.players.some((p) => p.name === 'Alice' && p.away), 5000, mark);
+  mark = H.log.length;
+  H.send({ t: 'removeMember', id: A2.clientId });
+  check(L('⚠️ a player who is reconnecting can be kicked'), !!(await H.until('roster', (m) => m.players.length === 2, 5000, mark)));
+  const late = await open('10.0.0.2');
+  late.send({ t: 'rejoin', room: code, clientId: A2.clientId, seatToken: A2.seatToken, caps: CLIENT_CAPS, lobby: true });
+  check(L('...and their reconnect is told so instead of walking back in'), (await late.until('error'))?.code === 'kicked');
+
+  // ---- ban, by account ----
+  H.send({ t: 'removeMember', id: B.clientId, ban: true });
+  const eb = await B.until('error');
+  check(L('⚠️ a ban puts the player out and says it lasts until the room closes'), eb?.code === 'banned' && /until the room closes/.test(eb.message), eb?.message);
+  check(L('⚠️ a banned account is refused, from any network'), (await outcome(await enter(code, 'Bob', '10.7.7.7', 'acct-bob'))) === 'banned');
+  const bw = await open('10.7.7.7');
+  bw.send({ t: 'spectate', room: code, caps: CLIENT_CAPS, authToken: await token('acct-bob'), name: 'Bob' });
+  check(L('⚠️ ...may not watch either'), (await bw.until('error'))?.code === 'banned');
+  const bg = await enter(code, 'Bob2', '10.0.0.3');
+  check(L('...but an account ban is not a ban on the network it came from'), (await outcome(bg)) === 'in');
+
+  // ---- ban, by network, for a guest ----
+  const gw = await open('10.0.0.3');
+  gw.send({ t: 'spectate', room: code, caps: CLIENT_CAPS, name: 'Tab' });
+  await gw.until('welcome');
+  const side = await enter(code, 'Seated', '10.0.0.3');
+  check(L('(another guest on that network has a seat)'), (await outcome(side)) === 'in');
+  mark = H.log.length;
+  H.send({ t: 'removeMember', id: bg.clientId, ban: true });
+  check(L('a guest is banned'), (await bg.until('error'))?.code === 'banned');
+  const after = await H.until('roster', (m) => !m.players.some((p) => p.name === 'Bob2'), 5000, mark);
+  check(L('⚠️ ...and a guest from the same network is refused, in a new tab or watching'),
+    (await outcome(await enter(code, 'New', '10.0.0.3'))) === 'banned' && (await gw.until('error'))?.code === 'banned');
+  const w2 = await open('10.0.0.3');
+  w2.send({ t: 'spectate', room: code, caps: CLIENT_CAPS, name: 'Tab2', authToken: 'not-a-token' });
+  check(L('⚠️ ...a token that proves nothing does not get one in to watch'), (await w2.until('error'))?.code === 'banned');
+  const w3 = await open('10.0.0.3');
+  w3.send({ t: 'spectate', room: code, caps: CLIENT_CAPS, name: 'Tab3' });
+  check(L('⚠️ ...nor does watching signed out'), (await w3.until('error'))?.code === 'banned' && !w3.log.some((m) => m.t === 'welcome'));
+  check(L('...somebody already in a seat stays'), !!after?.players.some((p) => p.name === 'Seated'));
+  const signed = await enter(code, 'Cara', '10.0.0.3', 'acct-cara');
+  check(L('...and somebody signed in on that network is let in'), (await outcome(signed)) === 'in');
+
+  // ---- the host's own network ----
+  const twin = await enter(code, 'Twin', '10.0.0.1');
+  if ((await outcome(twin)) === 'in') {
+    mark = H.log.length;
+    H.send({ t: 'removeMember', id: twin.clientId, ban: true });
+    const no = await H.until('error', () => true, 5000, mark);
+    check(L('⚠️ a signed-out host cannot ban their own network'), /cover you too/.test(no?.message ?? ''), no?.message);
+  } else check(L('the twin joined'), false);
+
+  // ---- a new host ----
+  mark = side.log.length;
+  H.close();
+  const crowned = await side.until('roster', (m) => m.hostId !== H.clientId, 5000, mark);
+  check(L('⚠️ the crown passes, and the ban stays with the room'), crowned?.hostId === side.clientId && (await outcome(await enter(code, 'Bob', '10.7.7.7', 'acct-bob'))) === 'banned');
+  side.send({ t: 'removeMember', id: signed.clientId });
+  check(L('...and the new host has the power'), (await signed.until('error'))?.code === 'kicked');
+
+  // ---- where it is refused ----
+  const duoCode = newCode();
+  const duo: RoomConfig = { kind: 'record', record: 'duo', game: 'decode', settings: { preset: 'record-duo', perAlliance: { red: 0, blue: 2 }, teamSwitch: false, listed: false } };
+  const dh = await enter(duoCode, 'D1', '10.1.0.1', undefined, duo);
+  await dh.until('welcome');
+  const dg = await enter(duoCode, 'D2', '10.1.0.2', undefined, duo);
+  await dg.until('welcome');
+  dh.send({ t: 'removeMember', id: dg.clientId, ban: true });
+  const de = await dh.until('error');
+  check(L('⚠️ a record room refuses both, and never offers them'), /cannot be changed/.test(de?.message ?? '') && !dg.log.some((m) => m.t === 'error' || (m.t === 'roster' && m.kick)), de?.message);
+  const mCode = newCode();
+  const mh = await enter(mCode, 'M1', '10.2.0.1');
+  await mh.until('welcome');
+  const mg = await enter(mCode, 'M2', '10.2.0.2');
+  await mg.until('welcome');
+  mg.send({ t: 'update', patch: { ready: true } });
+  mh.send({ t: 'update', patch: { ready: true } });
+  await mh.until('roster', (m) => m.players.length === 2 && m.players.every((p) => p.ready));
+  mh.send({ t: 'start' });
+  await mg.until('matchStart');
+  mark = mh.log.length;
+  mh.send({ t: 'removeMember', id: mg.clientId, ban: true });
+  check(L('⚠️ a running match refuses both'), /already started/.test((await mh.until('error', () => true, 5000, mark))?.message ?? ''));
+  mark = mh.log.length;
+  mg.drop();
+  check(L('⚠️ a driver who drops from a match is named as away to the others'), !!(await mh.until('roster', (m) => m.away?.length === 1 && m.away[0] === mg.robotId, 5000, mark)));
+
+  const wire = JSON.stringify([H, A, B, side, signed, twin, mh].map((k) => k.log));
+  check(L('⚠️ no client is ever sent an address, and none is logged'), !/10\.\d+\.\d+\.\d+/.test(wire) && !/budgetKey/.test(wire) && !/10\.0\.0\.\d/.test(s.log.join('')));
+  for (const k of [A, A2, B, bw, bg, gw, side, w2, w3, signed, twin, late, dh, dg, mh]) k.close();
+}
+
+/** the browser's own lobby client, which reads `import.meta.env`, so a bundler has to build it */
+async function realLobbyClient(): Promise<typeof import('../src/net/lobbyClient').LobbyClient> {
+  const { build } = await import('esbuild');
+  const { mkdtempSync, rmSync } = await import('node:fs');
+  const dir = mkdtempSync(`${(await import('node:os')).tmpdir()}/dsim-lobby-`);
+  // the sign-in is the one thing stood in for: a check sets `globalThis.__token` to what the tab holds
+  const auth = { name: 'auth', setup: (b: import('esbuild').PluginBuild) => {
+    b.onResolve({ filter: /\/authClient$/ }, (a) => (a.namespace === 'auth' ? undefined : { path: 'auth', namespace: 'auth' }));
+    b.onLoad({ filter: /./, namespace: 'auth' }, () => ({ contents: "export * from './src/lib/authClient'; export const getAuthToken = async () => globalThis.__token ?? null;", resolveDir: '.' }));
+  } };
+  await build({ plugins: [auth], entryPoints: ['src/net/lobbyClient.ts'], bundle: true, platform: 'node', format: 'esm', outfile: `${dir}/c.mjs`, define: { 'import.meta.env': '{}' }, loader: { '.wasm': 'binary' }, logLevel: 'silent' });
+  const { LobbyClient } = (await import(`file://${dir}/c.mjs`)) as typeof import('../src/net/lobbyClient');
+  rmSync(dir, { recursive: true, force: true });
+  return LobbyClient;
+}
+
+/** a browser tab: a `Transport` over a real socket, whose connection can be lost and dialled again */
+class Tab {
+  private ws!: WebSocket;
+  private msg: (d: string) => void = () => {};
+  private reopen: () => void = () => {};
+  readonly log: ServerMsg[] = [];
+  constructor(private readonly s: Server, private readonly from: string) {}
+  dial(): Promise<void> {
+    this.ws = new WebSocket(this.s.url, { headers: { 'x-forwarded-for': this.from } });
+    this.ws.on('message', (d) => { this.log.push(JSON.parse(String(d)) as ServerMsg); this.msg(String(d)); });
+    return new Promise((r, no) => { this.ws.on('open', () => r()); this.ws.on('error', no); });
+  }
+  get isOpen(): boolean { return this.ws.readyState === WebSocket.OPEN; }
+  send(d: string): void { if (this.isOpen) this.ws.send(d); }
+  onMessage(cb: (d: string) => void): void { this.msg = cb; }
+  onOpen(cb: () => void): void { cb(); }
+  onReopen(cb: () => void): void { this.reopen = cb; }
+  onDown(): void {}
+  onFail(): void {}
+  close(): void { this.ws.close(1000); }
+  drop(): void { this.ws.terminate(); }
+  async redial(): Promise<void> { await this.dial(); this.reopen(); }
+  names(): string { const r = this.log.filter((m) => m.t === 'roster').at(-1); return r?.t === 'roster' ? r.players.map((p) => p.name + (p.away ? '?' : '')).join() : ''; }
+  host(): string { const r = this.log.filter((m) => m.t === 'roster').at(-1); return r?.t === 'roster' ? r.hostId : ''; }
+  code(): string { const e = this.log.filter((m) => m.t === 'error').at(-1); return e?.t === 'error' ? (e.code ?? e.message) : ''; }
+}
+
+/**
+ * COMING BACK TO A LOBBY SEAT, AND WHO A BAN REACHES WHEN NETWORKS CHANGE (docs/area/netcode.md), with the
+ * browser's lobby client on real sockets.
+ */
+async function comebacks(s: Server, LobbyClient: Awaited<ReturnType<typeof realLobbyClient>>): Promise<void> {
+  const L = (name: string): string => `B[${s.label}]: comeback: ${name}`;
+  const cfg = (n: number): RoomConfig => ({ kind: 'versus', game: 'decode', settings: { preset: n === 1 ? 'casual-1v1' : 'casual-2v2', perAlliance: { red: n, blue: n }, teamSwitch: true, listed: false } });
+  type Client = InstanceType<typeof LobbyClient>;
+  const all: Tab[] = [];
+  /** open a tab from `from` and go into `room`, asking for `seat` first when it has one */
+  const enter = async (room: string, name: string, from: string, n = 2, seat?: Client['heldSeat']): Promise<{ tab: Tab; lob: Client }> => {
+    const tab = new Tab(s, from);
+    all.push(tab);
+    await tab.dial();
+    const lob = new LobbyClient(tab as never);
+    lob.join(room, makePlayer(name, 'red', 0), cfg(n), undefined, true, false, seat);
+    await until(() => tab.names() !== '' || tab.code() !== '', 5000);
+    return { tab, lob };
+  };
+
+  // ---- a reload after a lost connection ----
+  for (const n of [1, 2]) {
+    const room = newCode();
+    const H = await enter(room, 'Host', '10.5.0.1', n);
+    const G = await enter(room, 'Gina', '10.5.0.2', n);
+    const id = H.lob.clientId;
+    const seat = H.lob.heldSeat;
+    H.tab.drop();
+    await until(() => G.tab.names() === 'Host?,Gina', 5000);
+    const again = await enter(room, 'Host', '10.5.0.1', n, seat);
+    await until(() => G.tab.names() === 'Host,Gina', 3000);
+    check(L(`⚠️ ${n}v${n}: a reload after a lost connection is back in its own seat, crown included`),
+      again.tab.code() === '' && again.lob.clientId === id && G.tab.names() === 'Host,Gina' && G.tab.host() === id, `${again.tab.code()} ${G.tab.names()}`);
+
+    // ---- a duplicated tab ----
+    const twin = await enter(room, 'Host', '10.5.0.1', n, again.lob.heldSeat);
+    await until(() => again.tab.code() !== '', 3000);
+    check(L(`⚠️ ${n}v${n}: a duplicated tab takes no second seat, and the first tab is told`),
+      twin.lob.clientId === id && G.tab.names() === 'Host,Gina' && again.tab.code() === 'other_tab', `${G.tab.names()} ${again.tab.code()}`);
+    again.tab.drop();
+    await again.tab.redial();
+    await sleep(400);
+    check(L(`⚠️ ${n}v${n}: ...and does not take it back by itself`), twin.tab.code() === '' && G.tab.names() === 'Host,Gina');
+    twin.tab.close();
+    await until(() => G.tab.names() === 'Gina', 3000);
+    const gone = await enter(room, 'Host', '10.5.0.1', n, seat);
+    check(L(`${n}v${n}: a seat that was given up is joined for like any other`), gone.lob.clientId !== '' && gone.lob.clientId !== id && G.tab.host() === G.lob.clientId);
+  }
+
+  // ---- a guest, and a host, who changed network ----
+  {
+    const room = newCode();
+    const H = await enter(room, 'Host', '10.6.0.1');
+    const G = await enter(room, 'Gina', '10.6.0.2');
+    H.tab.drop();
+    G.tab.drop();
+    const G2 = await enter(room, 'Gina', '10.6.0.3', 2, G.lob.heldSeat);
+    const H2 = await enter(room, 'Host', '10.6.0.4', 2, H.lob.heldSeat);
+    const T = await enter(room, 'Twin', '10.6.0.4');
+    H2.lob.removeMember(T.lob.clientId, true);
+    await until(() => H2.tab.code() !== '', 3000);
+    check(L('⚠️ a host who changed network cannot ban the one they are on now'), /cover you too/.test(H2.tab.code()) && T.tab.code() === '', H2.tab.code());
+    H2.lob.removeMember(G2.lob.clientId, true);
+    await until(() => G2.tab.code() !== '', 3000);
+    const sameNow = await enter(room, 'Again', '10.6.0.3');
+    const before = await enter(room, 'Neighbour', '10.6.0.2');
+    check(L('⚠️ a guest who changed network is banned on the new one, and the old one is not'), sameNow.tab.code() === 'banned' && before.tab.code() === '', `${sameNow.tab.code()} ${before.tab.code()}`);
+  }
+
+  // ---- one network, many addresses ----
+  {
+    const room = newCode();
+    const H = await enter(room, 'Host', '10.7.0.1', 3);
+    const ban = async (from: string): Promise<void> => {
+      const g = await enter(room, 'Guest', from, 3);
+      H.lob.removeMember(g.lob.clientId, true);
+      await until(() => g.tab.code() === 'banned', 3000);
+    };
+    await ban('2001:db8:1:2::5');
+    const sixes = [await enter(room, 'A', '2001:0DB8:1:2:aaaa:bbbb:cccc:1', 3), await enter(room, 'B', '2001:db8:1:3::5', 3)].map((x) => x.tab.code());
+    check(L('⚠️ an IPv6 ban covers the network, not one address of it, and not the next network'), sixes.join() === 'banned,', sixes.join());
+    await ban('::ffff:10.7.0.9');
+    const fours = [await enter(room, 'C', '10.7.0.9', 3), await enter(room, 'D', '10.7.0.8', 3)].map((x) => x.tab.code());
+    check(L('⚠️ an IPv4 address written as IPv6 is that IPv4 address'), fours.join() === 'banned,', fours.join());
+  }
+
+  // ---- seated on a network that was then banned ----
+  {
+    const room = newCode();
+    const H = await enter(room, 'Host', '10.8.0.1');
+    const stay = await enter(room, 'Stay', '10.8.0.2');
+    const bad = await enter(room, 'Bad', '10.8.0.2');
+    H.lob.removeMember(bad.lob.clientId, true);
+    await until(() => bad.tab.code() === 'banned', 3000);
+    const mark = stay.tab.log.length;
+    const said = (t: Tab, from: number): string => t.log.slice(from).map((m) => (m.t === 'error' ? (m.code ?? m.message) : m.t === 'welcome' ? 'in' : '')).filter(Boolean).join();
+    stay.lob.seat('watch', room, makePlayer('Stay', 'red', 0), cfg(2));
+    await until(() => said(stay.tab, mark) !== '', 3000);
+    const watching = said(stay.tab, mark);
+    stay.lob.seat('blue', room, makePlayer('Stay', 'blue', 0), cfg(2));
+    await until(() => said(stay.tab, mark) !== watching, 3000);
+    check(L('⚠️ somebody already in a seat stays, watching and back again too'), said(stay.tab, mark) === 'in,in', said(stay.tab, mark));
+    const from = bad.tab.log.length;
+    bad.lob.seat('watch', room, makePlayer('Bad', 'red', 0), cfg(2));
+    await until(() => said(bad.tab, from) !== '', 3000);
+    check(L('⚠️ ...and the one who was banned may not watch from the same connection'), said(bad.tab, from) === 'banned', said(bad.tab, from));
+  }
+
+  // ---- a held seat runs out on its own clock ----
+  {
+    const room = newCode();
+    const H = await enter(room, 'Host', '10.9.0.1');
+    const G = await enter(room, 'Gina', '10.9.0.2');
+    const W = await enter(room, 'Watch', '10.9.0.3');
+    H.tab.drop();
+    const t0 = Date.now();
+    // somebody else blinks twice while the host is away
+    for (const at of [15_000, 35_000]) {
+      await sleep(t0 + at - Date.now());
+      G.tab.drop();
+      await sleep(500);
+      await G.tab.redial();
+    }
+    await until(() => W.tab.host() !== H.lob.clientId, t0 + 52_000 - Date.now());
+    check(L('⚠️ an absent host’s seat and crown run out on time, whoever else drops meanwhile'), W.tab.host() === G.lob.clientId && W.tab.names() === 'Gina,Watch', `${W.tab.names()} after ${Date.now() - t0} ms`);
+  }
+  for (const t of all) t.drop();
+}
+
+/** a lobby seat taken back by a signed-in tab is signed in again, and only for its own account */
+async function signedBack(s: Server, LobbyClient: Awaited<ReturnType<typeof realLobbyClient>>, token: (id: string) => Promise<string>): Promise<void> {
+  const L = (name: string): string => `B[${s.label}]: comeback: ${name}`;
+  const g = globalThis as { __token?: string };
+  const cfg: RoomConfig = { kind: 'versus', game: 'decode', settings: { preset: 'casual-1v1', perAlliance: { red: 1, blue: 1 }, teamSwitch: true, listed: false } };
+  const signedIn = async (): Promise<number> => ((await (await fetch(`${s.http}/api/presence`)).json()) as { signedIn: number }).signedIn;
+  const room = newCode();
+  const enter = async (name: string): Promise<Tab> => {
+    const tab = new Tab(s, '10.8.0.1');
+    await tab.dial();
+    new LobbyClient(tab as never).join(room, makePlayer(name, 'red', 0), cfg, undefined, true, false);
+    await until(() => tab.names() !== '' || tab.code() !== '', 5000);
+    return tab;
+  };
+  const before = await signedIn();
+  g.__token = await token('acct-hana');
+  const H = await enter('Host');
+  g.__token = undefined;
+  const G = await enter('Gina');
+  const back = async (as: string): Promise<number> => {
+    H.drop();
+    await until(() => G.names().includes('?'), 5000);
+    g.__token = as;
+    await H.redial();
+    await until(() => !G.names().includes('?'), 5000);
+    await sleep(300);
+    g.__token = undefined;
+    return (await signedIn()) - before;
+  };
+  const own = await back(await token('acct-hana'));
+  check(L('⚠️ a signed-in player back in its lobby seat counts as signed in'), own === 1, String(own));
+  for (const [what, as] of [['another account’s token', await token('acct-ivan')], ['a token that proves nothing', 'not-a-token']]) {
+    const n = await back(as);
+    check(L(`${what} gets the seat back but signs nobody in`), n === 0 && !G.names().includes('?') && H.code() === '', `${n} ${G.names()} ${H.code()}`);
+  }
+  H.drop();
+  G.drop();
+}
+
+/** the per-network caps count an IPv6 /64 once, as a ban does */
+async function oneNetwork(port: number): Promise<void> {
+  process.env.MAX_HOSTED_PER_IP = '1';
+  const booting = boot('one room per network', port, 0);
+  delete process.env.MAX_HOSTED_PER_IP;
+  const s = await booting;
+  try {
+    const host = async (from: string): Promise<string> => {
+      const k = await new Sock(s.url, false, from).open();
+      k.send({ t: 'join', room: newCode(), config: { kind: 'versus', game: 'decode' }, player: makePlayer('H', 'red', 0), caps: CLIENT_CAPS });
+      await until(() => k.log.some((m) => m.t === 'welcome' || m.t === 'error'), 5000);
+      return k.log.find((m) => m.t === 'welcome' || m.t === 'error')?.t ?? 'silence';
+    };
+    const got = [await host('2001:db8:1:2::a'), await host('2001:db8:1:2:ffff::b'), await host('2001:db8:1:3::a')];
+    check(`B[${s.label}]: ⚠️ two addresses of one IPv6 /64 share the hosting cap, and the next /64 does not`, got.join() === 'welcome,error,welcome', got.join());
+  } finally {
+    s.proc.kill();
+  }
+}
+
 async function partB(): Promise<void> {
   console.log('\n== B. the real server, in-process and on two workers ==');
   const base = 18_700 + Math.floor(Math.random() * 500);
-  const servers = await Promise.all([boot('in-process', base, 0), boot('2 workers', base + 1, 2), boot('production gate, 2 workers', base + 2, 2, '')]);
+  const accounts = await localAccounts();
+  const servers = await Promise.all([boot('in-process', base, 0, 'alpha', accounts.url), boot('2 workers', base + 1, 2, 'alpha', accounts.url), boot('production gate, 2 workers', base + 2, 2, '')]);
+  const kicksOnly = process.argv[2] === 'kick';
   try {
     for (const s of servers.slice(0, 2)) {
+      if (kicksOnly) break;
       await scenarios(s);
       await seats(s);
     }
-    await spread(servers[1]);
-    await closedGate(servers[2]);
+    if (!kicksOnly) {
+      await spread(servers[1]);
+      await closedGate(servers[2]);
+    }
+    for (const s of servers.slice(0, 2)) await kicks(s, accounts.token); // last: these leave held seats behind
+    const Client = await realLobbyClient();
+    await Promise.all(servers.slice(0, 2).map((s) => comebacks(s, Client)));
+    for (const s of servers.slice(0, 2)) await signedBack(s, Client, accounts.token); // one at a time: they share `__token`
+    await oneNetwork(base + 3);
     for (const s of servers) {
-      const errors = s.log.join('').split('\n').filter((l) => /error|exception|failed/i.test(l) && !/deprecated/i.test(l));
+      const errors = s.log.join('').split('\n').filter((l) => /error|exception|failed/i.test(l) && !/deprecated/i.test(l) && !/verify FAILED: Invalid Compact JWS/.test(l) /* `kicks` sends one */);
       check(`B[${s.label}]: the server logged no errors`, errors.length === 0, errors.slice(0, 3).join(' | '));
     }
   } finally {
     for (const s of servers) s.proc.kill();
+    accounts.close();
   }
 }
 
 async function main(): Promise<void> {
   const only = process.argv[2];
-  if (only !== 'B') await partA();
+  if (only !== 'B' && only !== 'kick') await partA();
   if (only !== 'A') await partB();
   console.log(`\n${passes} passed, ${failures} failed`);
   process.exit(failures ? 1 : 0);

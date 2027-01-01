@@ -429,6 +429,10 @@ export interface BotPatch {
 /** a driver in a room (server-authoritative — no presence/mesh bookkeeping) */
 export interface LobbyPlayer {
   clientId: string;
+  /** server-authored: this player's connection dropped and the seat is held for them */
+  away?: true;
+  /** server-authored, only where the host may kick: they are signed in, so a ban covers the account only */
+  account?: true;
   name: string;
   teamName: string;
   teamNumber: number;
@@ -619,7 +623,13 @@ export const ROOMS3_CAP = 'rooms3';
  * client is never stranded waiting for a `strategyStart` it can't render. Absent/old
  * clients send nothing ⇒ treated as no caps. Add new capability strings here as the
  * protocol grows. */
-export const CLIENT_CAPS: string[] = ['strategy', 'autoOnly', 'startpose', 'game', 'standing', 'recycle', 'bb3d', 'ready3d', 'viewready', 'seat', ROBOT_IMPORT_CAP, IMPORT_VISUALS_CAP, ROOMS3_CAP, 'autoHandover', SANDBOX_CAP];
+/**
+ * CLIENT capability: after a dropped connection this build takes its LOBBY seat back with `rejoin`,
+ * so a room may hold the seat for it (`Room.detach`). An older build sends a fresh `join`, which a
+ * held seat would only be in the way of.
+ */
+export const LOBBY_HOLD_CAP = 'lobbyHold';
+export const CLIENT_CAPS: string[] = ['strategy', 'autoOnly', 'startpose', 'game', 'standing', 'recycle', 'bb3d', 'ready3d', 'viewready', 'seat', ROBOT_IMPORT_CAP, IMPORT_VISUALS_CAP, ROOMS3_CAP, 'autoHandover', SANDBOX_CAP, LOBBY_HOLD_CAP];
 
 /**
  * THE ONE CAPABILITY THAT IS A HARD GATE RATHER THAN A FEATURE FLAG.
@@ -761,11 +771,11 @@ export function reportsViewReady(caps: readonly string[] | undefined): boolean {
  * is not a validation: it admits `[{…}, 5, null]`, which is then STORED on the client record
  * and compared by every feature gate, and it admits an array of any LENGTH — a free per-socket
  * allocation on a frame that arrives before anything is authenticated. Strings only, and the
- * first 16 of them; `CLIENT_CAPS` has six, so the cap is slack rather than a limit anyone can
- * reach honestly.
+ * first 32 of them. ⚠️ `CLIENT_CAPS` has 16, which was the old limit: a longer list than the server
+ * reads loses its last entries without a word, so `npm test` fails first ("visuals/caps:").
  */
 export function coerceCaps(x: unknown): string[] {
-  return Array.isArray(x) ? x.filter((c): c is string => typeof c === 'string').slice(0, 16) : [];
+  return Array.isArray(x) ? x.filter((c): c is string => typeof c === 'string').slice(0, 32) : [];
 }
 
 /**
@@ -930,6 +940,9 @@ export type ClientMsg =
       group?: string;
       /** `'rooms3'`: put me on whichever side has more open seats (a fresh join, not a seat pick) */
       anySide?: boolean;
+      /** a code the player was GIVEN (typed, a row, a link): refuse with `no_room` rather than open an
+       *  empty room under it. An older server ignores it and opens one, which the client then leaves. */
+      mustExist?: boolean;
     }
   // reclaim an in-match slot after a transient socket drop (within the grace
   // window) — the server rebinds the robot to the new connection and resyncs
@@ -937,7 +950,17 @@ export type ClientMsg =
   // socket and the server gates a `'3d'` room on it at every door. Absent (older clients) ⇒
   // no capabilities, which is what they had before this field and refuses them only from the
   // rooms they could never have joined in the first place.
-  | { t: 'rejoin'; room: string; clientId: string; caps?: string[]; seatToken?: string }
+  | {
+      t: 'rejoin';
+      room: string;
+      clientId: string;
+      caps?: string[];
+      seatToken?: string;
+      /** the client is on the LOBBY screen: a match that began while it was gone is sent to it */
+      lobby?: true;
+      /** sent with `lobby`: the socket counts as signed in again if this is the seat's own account */
+      authToken?: string;
+    }
   /**
    * GIVE UP A HELD SLOT ON PURPOSE — the "Abandon" on the game-in-progress card.
    *
@@ -1022,6 +1045,9 @@ export type ClientMsg =
   | { t: 'roomSettings'; patch: RoomSettingsPatch }
   /** HOST ONLY: put the member (a roster `clientId`, bots included) on this alliance. */
   | { t: 'moveMember'; id: string; alliance: 'red' | 'blue' }
+  /** HOST ONLY: put this player (a roster `clientId`, never a bot) out of the room. A kick may come
+   *  back with the code; `ban` lasts until the room closes. Offered only where the roster says `kick`. */
+  | { t: 'removeMember'; id: string; ban?: boolean }
   /** HOST ONLY: turn a duo-record room into an ordinary room (one-way; it stops posting records).
    *  Only before the first run. Gated on `'rooms2'`. */
   | { t: 'unlockRoom' }
@@ -1280,6 +1306,12 @@ export interface CompetitionRef {
  * as an ordinary error, so this list can grow without a capability gate.
  */
 export type ErrorCode =
+  /** the host put this player out of the room; they may join again with the code */
+  | 'kicked'
+  /** ...and they may not until the room closes. Also the answer to a banned player's next join */
+  | 'banned'
+  /** this seat was taken back by another tab of the same browser; this socket no longer speaks for it */
+  | 'other_tab'
   /** this machine is at its room cap — the same code can be joined elsewhere, so the
    *  client should offer a different region rather than just reporting a failure */
   | 'region_full'
@@ -1311,6 +1343,8 @@ export type ErrorCode =
    * code lets a screen offer the switch instead of just reading it back.
    */
   | 'game_mismatch'
+  /** a join with `mustExist` named a code nobody has open here */
+  | 'no_room'
   /**
    * The account's email address is not verified and this server requires it
    * (`REQUIRE_VERIFIED_EMAIL`, server/auth.ts): ranked queueing, a record room, a practice
@@ -1383,6 +1417,11 @@ export type ServerMsg =
       /** a custom room's watchers by name (hidden staff observers left out). Absent elsewhere and
        *  from an older server; an older client ignores it. */
       watchers?: RoomWatcher[];
+      /** robot ids whose driver has dropped and whose seat is held, while a match runs */
+      away?: number[];
+      /** this lobby's host may kick and ban, and it holds a dropped player's seat for a `rejoin`.
+       *  Absent in ranked, staged, record and LAN tab-hosted rooms and from an older server. */
+      kick?: true;
     }
   /** `'rooms3'`: someone in the room pressed reaction `k` (`ROOM_REACTIONS`) */
   | { t: 'react'; from: string; k: number }

@@ -20,7 +20,7 @@ import { isSandboxSpec, SANDBOX_REFUSED_RANKED } from '../src/net/sandbox';
 import { ROBOT_REFUSED_CODE, stripUnranked } from '../src/net/unranked';
 import { VisualGetGate, visualSourceKey } from './importVisuals';
 import { VISUAL_GETS_PER_SOURCE_MIN, VISUAL_ID_RX, VISUAL_REFUSAL_COPY, isVisualKind } from '../src/net/importVisuals';
-import { clientIp } from './analytics';
+import { clientNetwork } from './analytics';
 import { coerceCaps, coerceRoomSettings, decodeClientMsg, encodeMsg, BB3D_REFUSAL, CUSTOM_ROOM_WATCHERS, DEFAULT_ROOM_CONFIG, physicsAllowed, runLengthAllowed, RATED_FORMATS, SERVER_CAPS, type ClientMsg, type LiveRoom, type LobbyPlayer, type RoomConfig, type ServerMsg, type SiteStatus } from '../src/net/protocol';
 import { coerceName, sanitizePlayer } from '../src/net/sanitize';
 import type { RobotSpec } from '../src/types';
@@ -834,7 +834,7 @@ const LOBBY_IDLE_MESSAGE = `This lobby was closed after ${Math.round(LOBBY_IDLE_
  */
 const NET_SALT = randomBytes(16).toString('hex');
 const netKeyOf = (req: IncomingMessage): string =>
-  createHash('sha256').update(NET_SALT).update(clientIp(req)).digest('hex').slice(0, 16);
+  createHash('sha256').update(NET_SALT).update(clientNetwork(req)).digest('hex').slice(0, 16);
 /** the network that CREATED each room (for `MAX_HOSTED_PER_IP`) */
 const roomNet = new WeakMap<RoomHandle, string>();
 /** attached spectators per network (for `MAX_SPECTATORS_PER_IP`) */
@@ -3641,6 +3641,11 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
      * reasoning is in the comment below; this is only its value moved earlier.
      */
     const wantGroup = typeof msg.group === 'string' ? msg.group.replace(/[^A-Za-z0-9._:-]/g, '').slice(0, 64) : '';
+    // the player was given this code, so an empty room under it is never what they meant
+    if (!r && msg.mustExist === true) {
+      send({ t: 'error', code: 'no_room', message: 'No room with that code.' });
+      return;
+    }
     if (!r && MAX_ROOMS > 0 && roomsHoldingCapacity() >= MAX_ROOMS) {
       // AT CAPACITY. Refuse to HOST anything new; joining a room that already exists
       // here is always allowed, because that player's partner is already on this
@@ -3780,7 +3785,7 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
         send({
           t: 'error',
           code: 'game_mismatch',
-          message: `That room is playing ${seasonFor(theirGame).name}, and you are set to ${seasonFor(ourGame).name}. Switch to ${seasonFor(theirGame).name} and try again.`,
+          message: `That room is playing ${seasonFor(theirGame).name}, and you are set to ${seasonFor(ourGame).name}. Switch to ${seasonFor(theirGame).name}, then join again.`,
         });
         return; // unreachable for a just-created room — its config IS the joiner's
       }
@@ -4230,7 +4235,7 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
       // release channel: alpha rooms are segregated + never persisted (in-dev)
       channel: typeof msg.channel === 'string' ? msg.channel : undefined,
       // who pays for this seat's imported-robot visuals: its account, else its address, hashed
-      budgetKey: visualSourceKey(user ? `u:${user.userId}` : `ip:${clientIp(req)}`),
+      budgetKey: visualSourceKey(user ? `u:${user.userId}` : `ip:${clientNetwork(req)}`),
       // `'rooms3'`: a fresh join lands where the open seats are (`Room.add`)
       ...(msg.anySide === true ? { anySide: true } : {}),
     };
@@ -4362,6 +4367,7 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
         return;
       }
     }
+    const addressKey = visualSourceKey(`ip:${clientNetwork(req)}`);
     const spec = {
       id,
       send,
@@ -4373,7 +4379,8 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
       disconnectAt: 0,
       caps: coerceCaps(msg.caps),
       // a watcher only downloads visuals: its serve window is its address's
-      budgetKey: visualSourceKey(`ip:${clientIp(req)}`),
+      budgetKey: addressKey,
+      claimsAccount: typeof msg.authToken === 'string' && !!msg.authToken,
     };
     room = r; // route this socket's close → r.detach (drops the spectator)
     // HIDDEN OBSERVER: an admin may watch without moving the spectator count.
@@ -4384,6 +4391,7 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
     // start of the match; the count is corrected the moment it resolves.
     if (typeof msg.authToken === 'string' && msg.authToken) {
       const watcherId = id;
+      let verified = false;
       void verifyAuthToken(msg.authToken)
         .then((u) => {
           if (!u) return;
@@ -4391,9 +4399,13 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
           // address it attached with, and so does the get gate below. Only from a VERIFIED token.
           r.rekeyWatcher(watcherId, visualSourceKey(`u:${u.userId}`));
           if (room === r && id === watcherId) watcherUserId = u.userId;
+          verified = true;
           if (ADMIN_IDS.has(u.userId)) r.hideSpectator(watcherId);
         })
-        .catch(() => {});
+        .catch(() => {})
+        .then(() => {
+          if (!verified) r.rekeyWatcher(watcherId, addressKey); // a guest after all, bans included
+        });
     }
     spectating = true;
     spectatorTotal++;
@@ -4560,8 +4572,9 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
         }
         // hand over EVERY sender, not just `send` — see the note in `Room.reattach`
         // the returning build's caps replace the seat's (`Room.reattach`)
-        const res = r ? r.reattach(msg.clientId, send, sendRaw, backlog, msg.seatToken, false, coerceCaps(msg.caps)) : null;
+        const res = r ? r.reattach(msg.clientId, send, sendRaw, backlog, msg.seatToken, false, coerceCaps(msg.caps), msg.lobby === true, visualSourceKey(`ip:${clientNetwork(req)}`)) : null;
         const clientId = msg.clientId;
+        const authToken = msg.authToken;
         const settle = (nc: number | null): void => {
           if (r && nc !== null) {
             if (closed || room) {
@@ -4574,6 +4587,15 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
             liveSockets.set(id, mySock);
             room = r;
             conn = nc; // this socket now owns the slot (supersedes the dropped one)
+            // a lobby return is signed in again, as `join` makes it, but only as the seat's own
+            // account; asked after the handover, so the seat is never held open on the token
+            if (authToken) {
+              void verifyAuthToken(authToken)
+                .catch(() => null)
+                .then((u) => {
+                  if (u && !closed && room === r && r.seatFor(u.userId) === clientId) markAuthed(u.userId);
+                });
+            }
           } else {
             send({ t: 'rejoined', ok: false });
           }
@@ -4966,7 +4988,7 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
         // (a malformed one is not counted: the room ignores it unanswered and it costs no egress)
         if (msg.t === 'visualGet' && isVisualKind(msg.kind)) {
           const uid = authedUserId ?? watcherUserId;
-          if (!visualGetGate.take(uid ? `u:${uid}` : `ip:${clientIp(req)}`, now)) {
+          if (!visualGetGate.take(uid ? `u:${uid}` : `ip:${clientNetwork(req)}`, now)) {
             const g = msg as unknown as Record<string, unknown>;
             send({
               t: 'visualRefused',
@@ -5012,7 +5034,8 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
     // grace — a phone that backgrounds the tab may send 1001 and come straight back.
     // An idle release (IDLE_CLOSE_CODE) is clean too: nobody was there, and holding the seat
     // for the grace only let the client's auto-reconnect take it straight back.
-    room?.detach(id, conn, code === 1000 || code === 1005 || idleReleased);
+    // Only a lost connection holds a LOBBY seat: a reload (1001) comes back as a fresh join.
+    room?.detach(id, conn, code === 1000 || code === 1005 || idleReleased, code !== 1001);
   });
 
   ws.on('error', () => {

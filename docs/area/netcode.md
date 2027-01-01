@@ -75,6 +75,11 @@ The old P2P lockstep/mesh/TURN/Supabase-lobby is DELETED. Full roadmap: `docs/ne
   - **A finished room goes back to its lobby by itself** (`armReturn`, `ROOM_RETURN_MS` 30 s after the result is saved, `returnIn` tells everyone with the cap), only where every member advertised `'rooms3'`; any such member's `lobby` brings it forward. ⚠️ **A non-host `lobby` press needs EVERY member to advertise `ROOMS3_CAP`**, the same rule `armReturn` uses (merge audit, 2026-11-26), so one older client in the room cannot be sent back to a lobby it has no screen for by another player's press; the host's press is unchanged, and an older client in the room keeps every behaviour it had. A rematch, a press or `stop()` clears it. A watcher's `lobby` carries `spectator: true`.
   - **A Public room's crown goes to a signed-in member** when anyone connected is one (`passCrown`); when nobody is, the room turns Private (`settings.listed = false`) and says so, instead of dropping off Browse rooms while its settings read Public.
   - Checks: `scripts/smoke.ts` "rooms3:" and "seat:" (the room half on `Room`, the socket half pinned in source), `npm run test:workers` "rooms3" (the real doors on both server shapes). An old client in a new room keeps its lobby (no names, no reactions, no countdown, a reconnecting Spectate); a new client on an old server keeps the old controls; both were played through end to end against the harness.
+- ⚠️ **A LOST CONNECTION KEEPS A LOBBY SEAT, AND THE HOST MAY KICK OR BAN** (2026-12-30). ⚠️ **A SERVER CHANGE, it needs a deploy.** Both live where `Room.mayKick` says: an open custom lobby with settings, never ranked, staged, record, running, or a LAN tab host's room (it knows neither accounts nor addresses). The roster says so with `kick: true`; the client offers the buttons and asks for its seat back on that alone, so there is no `SERVER_CAPS` entry.
+  - **The seat.** `detach(…, dropped)` (close code 1006, not a leave, not a reload's 1001 unless it is the HOST's, whose place and crown wait `HOST_RELOAD_MS`, 10 s, while somebody else is in the room; an away host's room is not in Browse) keeps the member for `RECONNECT_GRACE_MS` with `away: true` on its row, un-readied, crown included, for a client with `LOBBY_HOLD_CAP`. The grace is that player's own (`armGraceReap` arms for the earliest), so nobody else's drop extends it. It comes back with `rejoin` (`lobby: true`, so a match that began in between is sent as `matchStart`; its `authToken` counts the socket as signed in again when it is the seat's own account), and sends again what it changed while offline (`LobbyClient.unheard`, `hostWaiting`). No held seat ⇒ an ordinary `join` carrying what the player is NOW (`LobbyClient.back`), never what they first joined with. ⚠️ **A RELOAD ASKS FOR THE SEAT TOO**: its id and token are in the room mark (`RoomMark.seat`, ROOM LINKS), so a duplicated tab TAKES the seat rather than a second one. The tab it was taken from gets `other_tab`, closes, and offers "USE THIS TAB"; two tabs that both reconnected would take it from each other for ever. In a match the roster's `away` lists the robot ids, and `ServerSession.driverName` adds "(reconnecting)".
+  - **`removeMember { id, ban? }`**, host only. A kicked client closes its socket and does not reconnect; the code still works. A ban is `Client.budgetKey`, held by the room until it closes: the ACCOUNT of a signed-in player (signing out is a different key, and so is signing in), else the network (`clientNetwork`: an IPv4 address, or the /64 of an IPv6 one), which covers everyone signed out on it. A guest's key follows them when they come back from another network (`reattach`'s `guestKey`). ⚠️ In a Discord activity (`Room.group`) a guest can only be kicked: Discord's proxy hides who is behind it, so all its guests can share one address. It is asked in `add`, `addSpectator` and `rekeyWatcher`, so new tabs, invites and watching are refused too; watchers it covers are put out, people already seated stay and may go to watching and back (`Room.spared`). A signed-out host cannot ban their own address. A new host inherits the power and the bans. Somebody away when it happened is told on `rejoin` (`Room.removed`).
+  - ⚠️ The key never leaves the server and is never logged: a client is told only `account: true` on a signed-in row, for the ban's question.
+  - Checks: `test:workers` "kick:" (`tsx scripts/workersmoke.ts kick` runs it alone), "comeback:" (the browser's lobby client), smoke "room blip:", "kick:", "ban:", "away:".
 - ⚠️ **ROOM SETTINGS: A ROOM'S SHAPE IS THE HOST'S, AND THE SERVER BUILDS IT** (rooms plan M1,
   2026-10-07; `docs/rooms-and-leaderboards-plan.md`). `RoomConfig.settings` (`RoomSettings`:
   `preset`, `perAlliance`, `teamSwitch`, `listed`) is built by `coerceRoomSettings` from the first
@@ -103,7 +108,7 @@ The old P2P lockstep/mesh/TURN/Supabase-lobby is DELETED. Full roadmap: `docs/ne
   once the match is set up. Sides are enforced in `add` (a joiner lands on a side with room) and in
   `update` (a self-switch onto a full side, or with team switching off, is DROPPED, so an old client
   obeys too). A shrink below who is seated is refused, never auto-demoting anyone; a settings change
-  clears everyone's ready, a move clears that member's. `unlockRoom` turns a duo record into a
+  clears everyone's ready, a move clears that member's. So does a role that changes under a driver who is ready (`settleRoles`). `unlockRoom` turns a duo record into a
   custom room, one-way and only before the first run; it mutates `config.kind/record` IN PLACE, and
   a worker room's socket-thread copy follows through `RoomFacts.cfg` (`applyFacts`), the same way the
   capacity follows through `lobby.capacity`. `MatchOutcome.config.settings` is the room as it ENDED
@@ -681,7 +686,7 @@ The old P2P lockstep/mesh/TURN/Supabase-lobby is DELETED. Full roadmap: `docs/ne
   region is still invisible to it.
 - **ABUSE GUARDS AT THE DOOR** (all named constants with their reasons in `server/index.ts` /
   `server/room.ts`): room codes must match `ROOM_CODE_RE` and room kinds are coerced to their
-  enums; a network (salted hash of `fly-client-ip`) may host `MAX_HOSTED_PER_IP` (12) rooms that
+  enums; a network (salted hash of `clientNetwork`, as a ban reads it) may host `MAX_HOSTED_PER_IP` (12) rooms that
   are not live matches with a signed-in driver; spectating needs a world and is capped per
   network; a lobby idle for `LOBBY_IDLE_MINUTES` (20) is closed; a socket that a reconnect
   REPLACED no longer drives the seat (`Room.onMessage` compares `conn`); report rows are
@@ -1090,8 +1095,8 @@ The old P2P lockstep/mesh/TURN/Supabase-lobby is DELETED. Full roadmap: `docs/ne
   many regions, and a CUSTOM room code is BARE: a matchmaker-staged room is `iad-abc123` and
   the proxy routes on the code alone, but a code two friends share carries nothing. A socket
   opened with no hint lands on whichever machine Fly's anycast puts nearest to the JOINER,
-  which has no such room and opens an EMPTY one with the same code — two lobbies, one code,
-  both sides waiting, no error on either screen. So the HOST's region always wins; empty means
+  which has no such room and used to open an EMPTY one with the same code — two lobbies, one code,
+  both sides waiting, no error on either screen (a typed code is refused there now, see ROOM LINKS). So the HOST's region always wins; empty means
   genuinely unknown (an invite from before `0029`, a single-region deploy, or a code typed by
   hand) and keeps the joiner's own pick.
   **The region is an ARGUMENT to `Lobby.join()`, never a component state a caller hopes is
@@ -1106,4 +1111,21 @@ The old P2P lockstep/mesh/TURN/Supabase-lobby is DELETED. Full roadmap: `docs/ne
   The same discipline covers `spectateRoom` (passes `region` for a bare code) and the auto-join
   guard, which was a never-reset `useRef(false)`: accepting a SECOND invite without leaving the
   lobby did nothing at all. It keys on the room CODE.
+- **ROOM LINKS, AND A CODE NOBODY HAS OPEN** (`roomLinkRules.ts`, `roomLink.ts` in `src/ui/`). ⚠️ `mustExist` is a server
+  change; everything else works on an older server.
+  - A code the player was GIVEN (typed, a Browse row, a link) joins with `mustExist` and is refused with `no_room`. An older
+    server ignores the field and opens an empty room, so the client also leaves a room its own join made (`madeByMyJoin`, on
+    the first roster). Never on a LAN, in an activity, for an invite or challenge (its host may still be on the way), on a
+    reconnect, or for a room this screen was already in: after a restart the first one back makes it again.
+  - ⚠️ **A join that may make an ordinary room always carries `RoomConfig.settings`** (`Lobby.roomConfig`), the last ones that
+    room had when it had any; without them the server builds the old kind, with no settings panel. Creation takes only the
+    preset, visibility and run length, so whoever made it, a reconnect after a restart included, then sends the seats,
+    sides and Standard only back with `roomSettings`.
+  - The address is `/<game>/lobby#<region>-<CODE>`. ⚠️ **The code goes in the FRAGMENT, never the path or a query**: no
+    request log, `Referer`, page count or title sees it. `App.navigate` drops it, so a match start and Leave both do.
+  - A note in the history entry (`noteEntry`) says this tab was in the room, for ten minutes: a reload, Back or Forward goes
+    straight in. Any other opening, a copied link or a restored old session, asks first (`RoomLinkAsk`). Opened while in
+    a room it asks over that room, whose address is put back meanwhile (`backToRoomAddress`, `RoomSwitchAsk`).
+  - Google sign-in is given the page without its fragment (`pageForSignIn`); the room waits in `sessionStorage`, once and
+    without its seat, for the way back (`roomAfterSignIn`).
 
