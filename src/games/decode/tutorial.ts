@@ -1,6 +1,6 @@
 import type { Alliance, RobotSpec, RobotState, Vec2, World } from '../../types';
 import type { Hint, HintKey, TutorialHintCtx, TutorialSpec, TutorialStep, TutorialTarget } from '../../tutorial/types';
-import { control, driveHint, holdControl, keyOrNull, say, turnHint, withHeld } from '../../tutorial/hints';
+import { control, driveHint, holdControl, inReach, keyOrNull, say, turnHint, withHeld } from '../../tutorial/hints';
 import { actionMode } from '../../input/bindings';
 import { baseZone, driverSide, footprintExtents, gateArmRect, goalCenter, inLaunchZone, loadZone, other } from '../../sim/field';
 import { dcos, dsin, hyp } from '../../math';
@@ -648,7 +648,7 @@ const steps: TutorialStep[] = [
     touchCue: 'intake',
     continues: true,
     hint: (c) => intakeHint(c, 'Drive over the purple and green balls', 'Your robot holds 3.'),
-    why: 'Your robot is full. It may hold 3 artifacts, never more.',
+    why: 'Your robot is full. 3 artifacts is the limit.',
     stage: (w, id) => {
       place(w, id, openX(w, id), OPEN_Y, AWAY);
       const r = me(w, id);
@@ -706,7 +706,7 @@ const steps: TutorialStep[] = [
     title: 'Get 3 more artifacts',
     continues: true,
     hint: () => ['Stop in your loading zone. Your human player loads you there.'],
-    why: 'Your robot is full. It may hold 3 artifacts, never more.',
+    why: 'Your robot is full. 3 artifacts is the limit.',
     stage: (w, id) => {
       place(w, id, 34, -60, AWAY);
       const r = me(w, id);
@@ -744,9 +744,9 @@ const steps: TutorialStep[] = [
     // has no key" (`resolveHint`) and the step no longer said what to do
     hint: (c) => {
       const park = control(c, 'park', 'park');
-      return park.missing === undefined ? say`Get a wheel in the marked square. ${park} slows you down${parkStays(c) ? ' until you press it again' : ''}.` : ['Get a wheel in the marked square.'];
+      return park.missing === undefined && inReach(c, 'park') ? say`Get a wheel in the marked square. ${park} slows you down${parkStays(c) ? ' until you press it again' : ''}.` : ['Get a wheel in the marked square.'];
     },
-    why: 'When the match ends, one wheel in base scores 5, all of them 10.',
+    why: 'When the match ends, one wheel in base scores 5, all four 10.',
     stage: (w, id) => place(w, id, LANE_X, 0, AWAY),
     target: (w, id) => {
       const r = me(w, id);
@@ -801,10 +801,10 @@ function extras(c: TutorialHintCtx, spec: RobotSpec): readonly Hint[] {
   // The lesson had them hold SHOOT, and with their own Auto-fire back on a match has no SHOOT button on a
   // phone and needs none. First, and with no keycap: it is about the control that is not there
   if (c.autoFireAfter) out.push(['In a match your robot shoots by itself (Auto fire).']);
-  out.push(say`${park} slows you down ${parkStays(c) ? 'until you press it again' : 'while you hold it'}.`);
-  if (flipWorks(c)) out.push(say`${control(c, 'flipFront', 'flipFront')} makes the back of your robot the front.`);
-  if (spec.drivetrain === 'butterfly') out.push(say`${orTouch(c, 'WHEELS', 'driveMode')} swaps between your two wheel sets.`);
-  if (hasSpeeds(spec)) out.push(say`${orTouch(c, 'SPEED', 'flyPreset')} picks the next flywheel speed.`);
+  if (inReach(c, 'park')) out.push(say`${park} slows you down ${parkStays(c) ? 'until you press it again' : 'while you hold it'}.`);
+  if (flipWorks(c) && inReach(c, 'flipFront')) out.push(say`${control(c, 'flipFront', 'flipFront')} makes the back of your robot the front.`);
+  if (spec.drivetrain === 'butterfly' && inReach(c, 'driveMode')) out.push(say`${orTouch(c, 'WHEELS', 'driveMode')} swaps between your two wheel sets.`);
+  if (hasSpeeds(spec) && inReach(c, 'flyPreset')) out.push(say`${orTouch(c, 'SPEED', 'flyPreset')} picks the next flywheel speed.`);
   if (!pad) out.push(say`${control(c, 'restart', 'restart')} starts over from the beginning.`);
   return out.filter((h) => !h.some((p) => typeof p !== 'string' && p.missing !== undefined)).slice(0, 4);
 }

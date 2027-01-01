@@ -88,6 +88,10 @@ export function control(ctx: TutorialHintCtx, key: KeyAction, pad?: PadAction): 
   return keyFor(ctx, key);
 }
 
+/** IS THIS CONTROL WHERE THE HINT SAYS IT IS: false for a touch button the player took off the pad, which Easy
+ *  does to PARK, FLIP and PASS on every new phone. A clause that only mentions one is left out. */
+export const inReach = (ctx: TutorialHintCtx, key: KeyAction): boolean => !ctx.touch || ctx.gamepad || !ctx.touchHidden?.includes(key);
+
 /**
  * THE CARD'S OWN KEYCAPS: the control for one of the card's buttons, or null where there is nothing
  * to print (touch presses the button itself; an unbound action gets no empty cap).

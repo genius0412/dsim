@@ -118,22 +118,22 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 | class | declared | used |
 |---|---|---|
 | `.ds-tut` | src/ui/competitions.css:4 | 39 |
-| `.ds-tut-body` | src/ui/phone-match.css:267 | 1 |
+| `.ds-tut-body` | src/ui/phone-match.css:272 | 1 |
 | `.ds-tut-extras` | src/ui/tutorial.css:333 | 1 |
-| `.ds-tut-foot` | src/ui/phone-match.css:331 | 1 |
-| `.ds-tut-head` | src/ui/phone-match.css:250 | 2 |
-| `.ds-tut-hint` | src/ui/phone-match.css:273 | 3 |
-| `.ds-tut-lists` | src/ui/phone-match.css:312 | 2 |
-| `.ds-tut-more` | src/ui/phone-match.css:287 | 2 |
+| `.ds-tut-foot` | src/ui/phone-match.css:336 | 1 |
+| `.ds-tut-head` | src/ui/phone-match.css:255 | 2 |
+| `.ds-tut-hint` | src/ui/phone-match.css:278 | 3 |
+| `.ds-tut-lists` | src/ui/phone-match.css:317 | 2 |
+| `.ds-tut-more` | src/ui/phone-match.css:292 | 2 |
 | `.ds-tut-next` | src/ui/tutorial.css:252 | 1 |
 | `.ds-tut-nudge` | src/ui/tutorial.css:268 | 1 |
 | `.ds-tut-offer` | src/ui/shell.css:11303 | 2 |
 | `.ds-tut-offer-acts` | src/ui/tutorial.css:437 | 1 |
-| `.ds-tut-pips` | src/ui/phone-match.css:253 | 1 |
+| `.ds-tut-pips` | src/ui/phone-match.css:258 | 1 |
 | `.ds-tut-quiet` | src/ui/shell.css:8218 | 3 |
-| `.ds-tut-recap` | src/ui/phone-match.css:325 | 1 |
-| `.ds-tut-row` | src/ui/phone-match.css:257 | 2 |
-| `.ds-tut-step` | src/ui/phone-match.css:253 | 2 |
+| `.ds-tut-recap` | src/ui/phone-match.css:330 | 1 |
+| `.ds-tut-row` | src/ui/phone-match.css:262 | 2 |
+| `.ds-tut-step` | src/ui/phone-match.css:258 | 2 |
 | `.ds-tut-sub` | src/ui/tutorial.css:324 | 1 |
 | `.ds-tut-tally` | src/ui/tutorial.css:191 | 1 |
 | `.ds-tut-tick` | src/ui/tutorial.css:183 | 1 |
@@ -977,7 +977,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-key` | src/ui/phone-match.css:279 | 15 |
+| `.ds-key` | src/ui/phone-match.css:284 | 15 |
 
 ## `ds-keys` — 1
 

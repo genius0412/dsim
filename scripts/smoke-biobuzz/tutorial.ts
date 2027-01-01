@@ -29,7 +29,7 @@ import { createBiobuzzWorld } from '../../src/games/biobuzz/spawn';
 import { biobuzzStep } from '../../src/games/biobuzz/step';
 import { biobuzzColliders } from '../../src/games/biobuzz/colliders';
 import { hiveWillTip } from '../../src/games/biobuzz/hive';
-import { footSpan, packTouchControls, visibleTouchButtons, withDriveThumb } from '../../src/ui/mobileActions';
+import { footSpan, packTouchControls, visibleTouchButtons, withDriveThumb, withTouchPreset } from '../../src/ui/mobileActions';
 import { MobileControls, tightLabel } from '../../src/ui/MobileControls';
 import { BB_DEFAULT_SPEC } from '../../src/games/biobuzz/robotConfig';
 import { BB3_HIVE_PIVOT_Z, BB_FLOWERS, BB_FRAME_BAR_IN, BB_FRAME_BAR_OUT, BB_FRAME_Y, BB_GARDEN, BB_HALF_X, BB_HIVE_CELL_DY, BB_HIVE_OPEN_Z, BB_HIVE_X, BB_LZ, BB_PTS } from '../../src/games/biobuzz/config';
@@ -1002,6 +1002,18 @@ export function tutorialChecks(check: Check): void {
     const park = bbStep('park');
     check('hint: BIOBUZZ’s park step names no control on a keyboard or a pad', [kb, pad].every((c) => park.hint(c).every((p) => typeof p === 'string')) && hintText(park.hint(kb)) === hintText(park.hint(pad)), hintText(park.hint(kb)));
     check('hint: ...and on touch, where PARK is a lit button that parks nothing, it says so', capOf(park.hint(touch), 'PARK') && /You do not need PARK: it only slows you down\.$/.test(hintText(park.hint(touch))), hintText(park.hint(touch)));
+    // Easy, a new phone's layout, takes PARK, FLIP and PASS off the pad: no line may name one that is not there
+    {
+      const easy: TutorialHintCtx = { ...touch, fieldCentric: false, touchHidden: withTouchPreset(DEFAULT_MOBILE_LAYOUT, 'simple').hidden };
+      const all: TutorialHintCtx = { ...easy, touchHidden: undefined };
+      const names = (c: TutorialHintCtx): string[] =>
+        [...allSteps.map((s) => s.hint(c)), ...[DEFAULT_SPEC, ...BB_PRESET_LIST].flatMap((spec) => [...(moduleFor('biobuzz').tutorial!.extras?.(c, spec) ?? []), ...(moduleFor('decode').tutorial!.extras?.(c, spec) ?? [])])]
+          .flat().flatMap((p) => (typeof p === 'string' ? [] : [p.key]));
+      const gone = ['PARK', 'FLIP', 'PASS'];
+      check('hint: a touch hint names no button the player took off the pad, and names it when it is on', gone.every((k) => names(all).includes(k) && !names(easy).includes(k)) && easy.touchHidden!.includes('park'), `${[...new Set(names(easy))]}`);
+      const placed = bbStep('nectar').hint({ ...touch, touchHidden: ['bbPlaceNectar'] });
+      check('hint: ...and the one step that needs a button says it is in the match menu', /press NECTAR in the match menu\.$/.test(hintText(placed)) && /press NECTAR\.$/.test(hintText(bbStep('nectar').hint(touch))), hintText(placed));
+    }
     const touchKeys: string[] = [];
     for (const s of allSteps) {
       for (const p of s.hint(touch)) {
@@ -2480,6 +2492,8 @@ export function tutorialChecks(check: Check): void {
     const guard = restartBody.indexOf('this.tutorial && !this.tutorial.isFinished');
     const routed = restartBody.indexOf('this.tutorialReplay()');
     const rebuilt = restartBody.indexOf('this.makeWorld(');
+    const left = restartBody.indexOf('this.tutorialExit();');
+    check('skip / reset: RESET with the finished card up leaves the lesson first, so the new world has the player’s own Auto-fire', left > routed && rebuilt > left, JSON.stringify({ routed, left, rebuilt }));
     check(
       'skip / reset: restart() in a running tutorial goes through the Reset-step fade, before anything is rebuilt',
       guard >= 0 && routed > guard && rebuilt > routed && /this\.tutorialReplay\(\);\s*return;/.test(restartBody),
@@ -8446,6 +8460,7 @@ export function tutorialChecks(check: Check): void {
       /** how many classes and pseudo-classes a selector names: with no ids and no elements, that is its weight */
       const weight = (sel: string): number => (sel.match(/\.[\w-]+|\[[^\]]+\]/g) ?? []).length + (sel.match(/:has\(/g) ?? []).length;
       const chip = at('src/ui/FoulChip.tsx');
+      check('notes: under 740 the event lines are below the row and the sponsor’s card, not on them, and a lesson keeps its own place for them', decl(body(narrow, '.ph-match:has(.dec-hud-left):not(:has(> .ds-tut)) .eventlog'), 'top') === 'calc(var(--ds-s-3) + 48px)');
       check(
         'notes: under 740 the pace is beside RAMP and the fouls come after it, in a chip as wide as the room that is left, with its pill one element down',
         decl(body(narrow, `${one} .pace`), 'order') === '1' && decl(fouls, 'order') === '2' && BASIS === 100 && decl(fouls, 'container') === 'foul-room / inline-size' && decl(fouls, 'display') === 'flex' && decl(fouls, 'flex-direction') === 'row-reverse' &&

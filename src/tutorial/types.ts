@@ -45,6 +45,8 @@ export interface TutorialHintCtx {
   touch: boolean;
   /** on touch, the right thumb drives (`MobileLayout.rightDrive`) */
   touchRight?: boolean;
+  /** on touch, the buttons the player took off the pad (`MobileLayout.hidden`): they are in the match menu */
+  touchHidden?: readonly string[];
   /** the Auto-intake assist is on: the intake runs by itself, so a hint must not ask for a hold */
   autoIntake?: boolean;
   /** Auto-fire is on in the player's own assists: off for the lesson, back in a match (`tutorialAssists`) */

@@ -1,7 +1,7 @@
 import type { Alliance, Artifact, RobotSpec, RobotState, Vec2, World } from '../../types';
 import type { TutorialSpec, TutorialStep, TutorialTarget } from '../../tutorial/types';
 import { actionMode } from '../../input/bindings';
-import { control, driveHint, holdControl, keyOrNull, say, turnHint, withHeld } from '../../tutorial/hints';
+import { control, driveHint, holdControl, inReach, keyOrNull, say, turnHint, withHeld } from '../../tutorial/hints';
 import type { TutorialHintCtx, Hint } from '../../tutorial/types';
 import type { KeyAction, PadAction } from '../../input/bindings';
 import { robotIntersectsRect } from '../../sim/physics';
@@ -1266,6 +1266,7 @@ function extras(c: TutorialHintCtx, spec: RobotSpec): readonly Hint[] {
     // the shared touch labels (`hints.ts`) hold only what a step names; this game's own buttons
     // print theirs in `mobile.ts`, and WHEELS is the shared pad's
     const label = BB_TOUCH.buttons.find((x) => x.action === action)?.label ?? (action === 'driveMode' ? 'WHEELS' : null);
+    if (!inReach(c, action)) return null;
     const k = pad && label ? { key: label } : control(c, action, action);
     return k.missing === undefined ? say`${k} ${does}` : null;
   };
@@ -1317,7 +1318,7 @@ const steps: TutorialStep[] = [
     touchCue: 'sticks',
     // the colour is named once, here, before anything on the field is called theirs
     hint: (c) => say`${c.alliance ? `You are ${c.alliance}. ` : ''}${driveHint(c)}.`,
-    why: 'That is driving. Next, turn your robot.',
+    why: 'Next, turn your robot.',
     stage: (w, id) => {
       place(w, id, openX(me(w, id)), OPEN_POSE.y, AWAY);
       stowPollen(w, id);
@@ -1375,10 +1376,10 @@ const steps: TutorialStep[] = [
     // beside the line about forward there is no room to name it twice
     hint: (c) =>
       c.fieldCentric === false || c.tank
-        ? say`Point the green side there with ${turnHint(c)}. ${forwardLine(c)}`
-        : say`Point the green side at the marker with ${turnHint(c)}.`,
+        ? say`Point a green side there with ${turnHint(c)}. ${forwardLine(c)}`
+        : say`Point a green side at the marker with ${turnHint(c)}.`,
     // "was": the edges go out as this line comes up
-    why: 'The side that was green is your intake. It picks up what it faces.',
+    why: 'The side that was green is your intake.',
     stage: (w, id) => {
       place(w, id, FIRST_SPOT.x, FIRST_SPOT.y, AWAY);
       stowPollen(w, id);
@@ -1643,7 +1644,7 @@ const steps: TutorialStep[] = [
     // on screen: with a pad in hand and Park unbound, naming it cost the player the whole hint. A tap on
     // it stays on, whatever Park is set to for keys (`InputManager.poll`)
     hint: (c) =>
-      c.touch && !c.gamepad
+      c.touch && !c.gamepad && inReach(c, 'park')
         ? say`Drive onto the marked zone. You do not need ${control(c, 'park', 'park')}: it only slows you down.`
         : ['Drive any part of your robot onto the marked zone.'],
     why: 'Parking here when the match ends scores 5.',
@@ -1680,7 +1681,7 @@ const steps: TutorialStep[] = [
     touchCue: 'nectar',
     applies: canPlaceNectar,
     // nothing before this step says what a nectar is: it is the ball of the player's own colour
-    hint: (c) => say`${c.alliance ? `The ${c.alliance} ball is your nectar. ` : ''}Drive up to the flower and press ${control(c, 'bbPlaceNectar', 'bbPlaceNectar')}.`,
+    hint: (c) => say`${c.alliance ? `The ${c.alliance} ball is your nectar. ` : ''}Drive up to the flower and press ${control(c, 'bbPlaceNectar', 'bbPlaceNectar')}${inReach(c, 'bbPlaceNectar') ? '' : ' in the match menu'}.`,
     // the bonus is the LOWEST NECTAR's, wherever it lies in the stack (`flowerScoreZ`), and nothing
     // stops an early one: it goes in and bills a MAJOR (G410)
     why: 'The lowest nectar in a flower scores 5. Placing before the last minute is a foul.',

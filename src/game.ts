@@ -2513,6 +2513,7 @@ export class GameController {
       gamepad,
       touch,
       touchRight: this.settings.mobileLayout.rightDrive,
+      touchHidden: this.settings.mobileLayout.hidden,
       autoIntake: this.localRobot()?.autoIntake ?? false,
       fieldCentric: r?.fieldCentric ?? true,
       alliance: r?.alliance,
@@ -3825,6 +3826,9 @@ export class GameController {
       this.tutorialReplay();
       return;
     }
+    // ...and with the finished card still up it is Keep driving first, or the new world is built on the
+    // lesson's assists, which have Auto-fire off
+    this.tutorialExit();
     this.audio.stopSpeech();
     if (this.world.match.phase === 'auto' || this.world.match.phase === 'teleop') {
       this.audio.play('abort');

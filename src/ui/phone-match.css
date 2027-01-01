@@ -153,6 +153,11 @@
   .ph-match:has(.dec-hud-left) .breakdown-row > .tally {
     display: none;
   }
+  /* what just happened goes under the row and the sponsor's card: on the row a foul's line hid the foul
+     count, and beside the card it lost its first words behind it */
+  .ph-match:has(.dec-hud-left):not(:has(> .ds-tut)) .eventlog {
+    top: calc(var(--ds-s-3) + 48px);
+  }
   .ph-match:has(.dec-hud-left) .breakdown-row > span {
     font-variant-numeric: tabular-nums;
   }
