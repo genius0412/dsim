@@ -8186,6 +8186,38 @@ body:has(.ds-queuebar:not(.over)) .fr-toasts:not(.in-match) {
 .ds-queuechip .qb-txt {
   white-space: nowrap;
 }
+/* THE TUTORIAL'S CARD IS IN THAT ROW, so the chip goes under it: over it, a tap meant for the card opened
+   the queue and ended the lesson. Each top is the card's own (tutorial.css, phone-match.css) + its height + 8:
+   the card is 150px, and the touch bar 100 (112 held upright, where the hint takes a third line). */
+body:has(.ds-tut) .ds-queuechip {
+  top: calc(var(--ds-s-7) + var(--ds-s-5) + 150px + var(--ds-s-2));
+}
+@media (pointer: coarse), (max-width: 620px) {
+  body:has(.ds-tut) .ds-queuechip {
+    top: calc(var(--ds-s-2) + 100px + var(--ds-s-2));
+  }
+}
+@media (pointer: coarse) and (orientation: portrait), (max-width: 620px) and (orientation: portrait) {
+  body:has(.ds-tut) .ds-queuechip {
+    top: calc(var(--ds-s-7) + var(--ds-s-4) + 112px + var(--ds-s-2));
+  }
+}
+/* sideways, from where the card really ends (`--tut-bottom`, written by `TutorialCard.tsx`) */
+body:has(.ph-match > .ds-tut) .ds-queuechip {
+  top: calc(var(--tut-bottom, 112px) + var(--ds-s-2));
+}
+body:has(.tb-match > .ds-tut) .ds-queuechip {
+  top: calc(var(--tut-bottom, 164px) + var(--ds-s-2));
+}
+/* ...and with the card at the foot (DECODE's score step) the chip keeps the place it has in any solo run */
+body:has(.game-root > .ds-tut.foot) .ds-queuechip {
+  top: calc(max(10px, env(safe-area-inset-top)) + 54px);
+}
+/* and it waits while the card's own menu is open under the bar, and while the finished card (tall, and
+   gone at the next press) is up. A match that is found is `.ds-queuebar.over`, which still shows */
+body:has(.ds-tut-quiet.open, .ds-tut.done) .ds-queuechip {
+  visibility: hidden;
+}
 
 /* the DODGE verdict, shown when a ranked pairing was cancelled */
 .ds-dodge {

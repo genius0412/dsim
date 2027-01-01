@@ -108,6 +108,17 @@ export class PadChordResolver {
     this.tapUntil.clear();
   }
 
+  /**
+   * THESE BUTTONS HAVE BEEN DOWN SINCE LONG BEFORE: their combo wait (rule 2) is over. For buttons held
+   * through a switch of window (`GamepadInput.revived`). The resolver is reset while the pad reads as let go,
+   * and a prefix that then waited a second time was reported late, after `gamepad.ts` had seen it off: a new
+   * rising edge of Flip, Park, Start or Restart that nobody pressed, or a rule-4 tap on the frame it was let go.
+   * Only where the button is not already timed, so it is safe to call every frame.
+   */
+  aged(buttons: Iterable<number>): void {
+    for (const i of buttons) if (!this.downSince.has(i)) this.downSince.set(i, -Infinity);
+  }
+
   resolve(heldButtons: Iterable<number>, pad: PadBindings, nowMs: number): PadActive {
     const held = new Set(heldButtons);
     const out = noneActive();

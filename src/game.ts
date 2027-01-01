@@ -53,7 +53,7 @@ export interface GameControllerZenithAuto extends ZenithAutoSetup {
 }
 import { practiceSetups } from './settings';
 import { moduleFor, gameOf } from './games';
-import { TutorialRunner } from './tutorial/runner';
+import { AutoFireReturn, TutorialRunner } from './tutorial/runner';
 import { markTutorialSeen } from './tutorial/flag';
 import type { TutorialHintCtx, TutorialSpec, TutorialView } from './tutorial/types';
 import type { GameModule } from './games';
@@ -84,9 +84,8 @@ import { MATCH_SETTLE_MAX_S, newSettleClock, settleStep } from './sim/settle';
 import { practiceSaveDecision } from './replaySavePolicy';
 import { readRenderStats } from './perfStats';
 import { robotInLaunchZone } from './sim/robot';
-import { arcadeTank } from './sim/drivetrain';
 import { flyPresetIndex, flyReady, flySetpoint } from './sim/flywheel';
-import { InputManager } from './input/input';
+import { InputManager, resolveTankSides } from './input/input';
 import { actionMode, effectiveBindings, type ControlBindings } from './input/bindings';
 import { Renderer } from './render/renderer';
 import { MatchAudio } from './audio';
@@ -872,6 +871,9 @@ export class GameController {
    * staged world it was on cannot be rebuilt from a URL.
    */
   private tutorial: TutorialRunner | null = null;
+  /** the lesson's `TutorialSpec.footClearIn`, for the camera. Kept after the lesson is left ("Keep
+   *  driving" plays on in the same field), so the field does not move when the card goes */
+  private footClearIn: number | undefined;
   /** told to the view (GameView's loading panel) whenever `physicsPending` flips. */
   private readonly onPhysicsPending: ((pending: boolean) => void) | null;
   /** told to the view whenever `sceneLoading` flips — the same panel, for the renderer. */
@@ -974,6 +976,11 @@ export class GameController {
   /** fires when a band MOUNTS or UNMOUNTS (the scorebar appears with the first HUD poll, the
    * chip row is suppressed on a coarse pointer, a game's `scoreBar` slot swaps in). */
   private hudBandMutations: MutationObserver | null = null;
+  /** `opts.assistsAfterTutorial` */
+  private readonly assistsAfterTutorial: GameSettings['assists'] | null;
+  /** the lesson was left with the player's Auto-fire on: the robot being driven gets it back on their
+   *  next shot (`tutorialExit`). Null: nothing is owed */
+  private autoFireReturn: AutoFireReturn | null = null;
   /** what `hudBandObserver` currently watches, so the set can be reconciled rather than torn
    * down and rebuilt on every measurement. */
   private readonly observedBands = new Set<Element>();
@@ -1032,6 +1039,8 @@ export class GameController {
        * cannot be filed as a replay that would play back something else).
        */
       tutorial?: TutorialSpec;
+      /** the player's own assists, given back when the lesson ends and they drive on (`tutorialExit`) */
+      assistsAfterTutorial?: GameSettings['assists'];
       /** a Zenith auto for the local robot to play in AUTO (solo only; see `zenithAuto`) */
       zenithAuto?: GameControllerZenithAuto;
     },
@@ -1085,8 +1094,10 @@ export class GameController {
     // list against THIS robot's spec (`TutorialStep.applies`), so a build that cannot do a step
     // is never asked to. A networked session is never a tutorial — there is nothing to stage a
     // step onto but an authoritative world somebody else owns.
+    this.assistsAfterTutorial = opts?.assistsAfterTutorial ?? null;
     if (opts?.tutorial && !session) {
       this.tutorial = new TutorialRunner(opts.tutorial, settings.spec);
+      this.footClearIn = opts.tutorial.footClearIn;
     }
     this.zenithAuto = opts?.zenithAuto && !session && !this.tutorial ? opts.zenithAuto : null;
     this.world = this.makeWorld();
@@ -1483,7 +1494,7 @@ export class GameController {
   }
 
   private onResize = (): void => {
-    this.renderer.camera.configure(this.canvas, this.viewAlliance(), this.mod.bounds);
+    this.renderer.camera.configure(this.canvas, this.viewAlliance(), this.mod.bounds, this.footClearIn);
     this.followView = !!this.mqCoarse?.matches && getCameraPref() === 'chase';
     this.hudInsetsDirty = true;
     this.hudInsetsEpoch = null; // a new viewport is a new layout — see `refreshHudInsets`
@@ -1971,6 +1982,11 @@ export class GameController {
     return robotsEnabled(this.world);
   }
 
+  /** a tank, or a butterfly down on its tank wheels: the sim reads only the two side commands */
+  private drivesAsTank(r: RobotState): boolean {
+    return r.spec.drivetrain === 'tank' || (r.spec.drivetrain === 'butterfly' && !!r.butterflyTank);
+  }
+
   /**
    * FLIP FRONT AND PARK MODE RIGHT NOW. `frontFlipped` / `parked` are the toggles. Played as
    * Hold (`ControlBindings.modes`), a button that is down inverts them for as long as it is
@@ -2013,8 +2029,9 @@ export class GameController {
       cmd.rotate *= k;
     }
     // Tank control style is a PER-DRIVER input preference (not a shared world
-    // setting), so resolve it here: "Normal" tank derives side-drive from arcade
-    // driveY/rotate, "Traditional" keeps the raw separate-stick leftDrive/rightDrive.
+    // setting), so resolve it here (`resolveTankSides`): "Normal" tank derives side-drive
+    // from arcade driveY/rotate, "Traditional" keeps the raw separate-stick
+    // leftDrive/rightDrive, except from the touch pad, which has no such sticks.
     // The sim's tank branch then always reads leftDrive/rightDrive, so the choice
     // works identically in solo and multiplayer (the server never sees these
     // settings). Runs after flip/park so both still apply in Normal tank.
@@ -2023,13 +2040,7 @@ export class GameController {
     // silently stop responding (the sim's tank branch reads ONLY leftDrive/rightDrive,
     // which nothing would have been filling).
     const lr = this.localRobot();
-    const drivingTank =
-      lr.spec.drivetrain === 'tank' || (lr.spec.drivetrain === 'butterfly' && lr.butterflyTank);
-    if (drivingTank && this.settings.tankControlMode === 'normal') {
-      const { left, right } = arcadeTank(cmd.driveY, cmd.rotate);
-      cmd.leftDrive = left;
-      cmd.rightDrive = right;
-    }
+    if (this.drivesAsTank(lr)) resolveTankSides(cmd, this.settings.tankControlMode, this.input.touchDriving);
     this.lastCmd = cmd;
 
     // ONLINE, the accumulator runs a few percent fast or slow while the lead controller slews
@@ -2052,6 +2063,9 @@ export class GameController {
     this.handlePhaseAudio();
     this.handleActionAudio();
     this.handleRematchAudio();
+    // solo only, like the tutorial itself: a line the lesson causes is dropped before it is heard or shown
+    const lesson = this.session ? null : this.tutorial;
+    if (lesson) this.world.events = this.world.events.filter((e) => !lesson.hushes(e));
     this.handlePenaltyAudio(); // BEFORE the drain below empties solo's `world.events`
 
     // SOLO drains world.events directly; MULTIPLAYER drains netEvents (the de-duped
@@ -2164,6 +2178,8 @@ export class GameController {
       this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
     } else {
       this.syncZenithPath(world);
+      // the tutorial's on-field marker follows the live world (the nearest loose element moves)
+      this.renderer.setTutorialTarget(this.tutorial ? this.tutorial.target(this.world, this.localRobotId) : null, this.tutorial?.hidesShot(this.world, this.localRobotId) ?? false);
       this.renderer.render(this.ctx, world, this.lastCmd, this.localRobotId, !!this.scene, this.driverName);
     }
     this.renderTimes.push(performance.now() - drawT0);
@@ -2333,8 +2349,21 @@ export class GameController {
       return;
     }
     if (!this.revealing) {
-      if (this.input.startPressed) this.startMatch();
+      // in a tutorial the Start control is the card's (`TutorialRunner.start`): Next, or a hold to
+      // skip, and on the finished card the practice match its primary button starts. Never
+      // `startMatch`: a lesson is free drive, and the match is a new screen (`onTutorialPractice`)
+      const lesson = this.tutorial;
+      if (!lesson) {
+        if (this.input.startPressed) this.startMatch();
+      } else if (lesson.start(this.input.startPressed, this.input.startHeld)) this.advanceTutorial(false);
+      else if (this.input.startPressed && lesson.finishSeen) this.onTutorialPractice?.();
       if (this.input.restartPressed) this.restart();
+    }
+    // the player's first shot after the lesson: their Auto-fire is back on this robot too
+    if (this.autoFireReturn?.press(cmd.fire, this.input.fireHeldOver)) {
+      this.autoFireReturn = null;
+      const r = this.localRobot();
+      if (r) r.autoFire = true;
     }
 
     /**
@@ -2384,12 +2413,21 @@ export class GameController {
        * ticks late can look at a field where the thing it was watching for has already been tidied
        * away, and the symptom is a step that never completes however well it was played.
        *
-       * Advancing REPLACES the world, so the loop has to stop here — `advanceTutorial` zeroes the
-       * accumulator, and the next frame steps the newly staged world from its own tick 0.
+       * An advance that REBUILDS replaces the world, so the loop has to stop here —
+       * `rebuildForTutorial` zeroes the accumulator, and the next frame steps the newly staged
+       * world from its own tick 0. A flow keeps the world and the loop carries on.
        */
-      if (this.tutorial && this.tutorial.tick(this.world, this.localRobotId)) {
-        this.advanceTutorial(true);
-        return;
+      if (this.tutorial) {
+        const ev = this.tutorial.tick(this.world, this.localRobotId);
+        // A SUCCESS IS HELD: the same world keeps stepping so the result is seen
+        // (`TutorialRunner`), and only the cue plays here.
+        if (ev === 'success') this.audio.sfxChime();
+        else if (ev === 'replay') {
+          // the fade a Reset asked for has covered the field (`TutorialRunner.reset`)
+          this.tutorial.replay();
+          this.rebuildForTutorial();
+          return;
+        } else if ((ev === 'advance' || ev === 'skip') && this.advanceTutorial(ev === 'skip')) return;
       }
     }
     this.stepCounts.push(steps);
@@ -2401,35 +2439,38 @@ export class GameController {
   }
 
   /**
-   * MOVE THE TUTORIAL ON — from a completed step (`completed`) or from Skip.
+   * MOVE THE TUTORIAL ON — from a held success (Next, or the flow pace) or from a Skip's fade.
    *
-   * One path for both, because the world is rebuilt either way and a skipped step is not a failed
-   * one. The event line goes onto the NEW world, so it drains through the ordinary
+   * One path for both, because a skipped step is not a failed one. It rebuilds only when the
+   * runner says so: always after a Skip, never on a flow, and never on finishing, where the event
+   * line goes onto the world the player finished in and drains through the ordinary
    * `world.events` → toast path (`docs/area/ui.md`: the muted left-edge log, never a popup over
-   * the field).
+   * the field). Answers whether it rebuilt.
    */
-  private advanceTutorial(completed: boolean): void {
+  private advanceTutorial(skipped: boolean): boolean {
     const t = this.tutorial;
-    if (!t) return;
-    const was = t.step?.title ?? '';
-    const more = t.advance();
-    this.rebuildForTutorial();
-    if (completed && was) this.world.events.push(`STEP DONE: ${was.toUpperCase()}`);
+    if (!t) return false;
+    const { more, rebuild } = t.advance(skipped);
+    if (rebuild) this.rebuildForTutorial();
     if (!more) {
       // FINISHED: the device flag is set here rather than on the way out of the screen, because
-      // this is the moment it becomes true, and a player who closes the tab on the sign-off card
-      // has still been through it.
+      // this is the moment it becomes true. The world is NOT rebuilt: the player stays parked
+      // where they finished, under the recap, instead of being thrown back to a start pose.
       markTutorialSeen(gameOf(this.world).id);
       this.world.events.push('TUTORIAL COMPLETE');
     }
+    return rebuild;
   }
 
   /**
-   * A QUIET REBUILD, for a step change / replay / exit.
+   * A QUIET REBUILD, under the tutorial's fade: a step that needs a new world, a Skip, a Reset
+   * step, and the game's own RESET in a running lesson (`restart` routes here through the runner).
+   * Exit does not rebuild.
    *
-   * Everything `restart()` does except the two things that would be wrong here: it does not play
-   * the ABORT cue (nothing was aborted), and it does not harvest a practice run (a tutorial is
-   * free drive, so there is no recorder — see `startMatch`).
+   * Everything an ordinary `restart()` does except the two things that would be wrong here: it
+   * does not play the ABORT cue (nothing was aborted), and it does not harvest a practice run (a
+   * tutorial is free drive, so there is no recorder — see `startMatch`). And one thing more:
+   * whatever is held across the change is muted until it is let go.
    */
   private rebuildForTutorial(): void {
     this.adoptWorld(this.makeWorld());
@@ -2445,6 +2486,8 @@ export class GameController {
     this.frontFlipped = false;
     this.parked = false;
     this.input.resetModes();
+    // whatever is held across the change is dead until it is let go (`InputManager.suppressHeld`)
+    this.input.suppressHeld();
     this.seedActionAudio();
     this.toasts.clear();
   }
@@ -2457,36 +2500,68 @@ export class GameController {
    * mid-session, and the card re-renders at 10 Hz anyway.
    */
   private hintCtx(): TutorialHintCtx {
+    const r = this.localRobot();
+    const touch = this.mqCoarse?.matches ?? false;
+    const gamepad = this.input.gamepadConnected;
+    // the touch pad drives and turns a tank on either setting (`resolveTankSides`)
+    const sides = this.settings.tankControlMode === 'traditional' && (gamepad || !touch);
+    const tank = !r || !this.drivesAsTank(r) ? undefined : sides ? 'sides' : 'arcade';
     return {
       // the EFFECTIVE map, so a hint names the key this season is actually on — and never
       // names a control for an action this season does not have.
       bindings: this.bindings,
-      gamepad: this.input.gamepadConnected,
-      touch: this.mqCoarse?.matches ?? false,
+      gamepad,
+      touch,
       touchRight: this.settings.mobileLayout.rightDrive,
+      autoIntake: this.localRobot()?.autoIntake ?? false,
+      fieldCentric: r?.fieldCentric ?? true,
+      alliance: r?.alliance,
+      autoFireAfter: this.assistsAfterTutorial?.autoFire ?? false,
+      tank,
+      // Flip front reverses drive and turn's forward, never the raw side commands
+      flipped: !!r && !r.fieldCentric && tank !== 'sides' && this.flippedNow(),
     };
   }
 
   /** the tutorial's current card, or null when this run is not a tutorial. */
   getTutorial(): TutorialView | null {
-    return this.tutorial ? this.tutorial.view(this.hintCtx()) : null;
+    return this.tutorial ? this.tutorial.view(this.hintCtx(), this.world, this.localRobotId) : null;
   }
 
-  /** SKIP this step — the next one is staged on a fresh world, exactly as a completed one is. */
-  tutorialSkip(): void {
-    if (this.tutorial && !this.tutorial.isFinished) this.advanceTutorial(false);
+  /** the finished card's practice match, for the Start control (`GameView` hands over the same
+   *  callback its button runs); null ⇒ the card offers free drive only */
+  onTutorialPractice: (() => void) | null = null;
+
+  /** NEXT, from the card's button: moves on once the success has been seen. */
+  tutorialNext(): void {
+    if (this.tutorial?.next()) this.advanceTutorial(false);
   }
 
-  /** REPLAY this step — rebuild and re-stage it, with the nudge clock back at zero. */
-  tutorialReplay(): void {
+  /** SKIP this step, behind the fade: the next one is staged on a fresh world when it has covered
+   *  the field (`stepSolo` hears the runner's `'skip'`). The last step just ends the lesson. */
+  tutorialSkip(stepId?: string): void {
+    const t = this.tutorial;
+    if (!t || t.isFinished) return;
+    // the card is up to one HUD poll behind the sim: a Skip aimed at a step that has since moved
+    // on would skip the one after it, which the player never saw
+    if (stepId !== undefined && t.step?.id !== stepId) return;
+    // behind the fade; the last step ends the tutorial at once, with nothing to rebuild
+    if (t.skip()) this.advanceTutorial(true);
+  }
+
+  /** REPLAY this step, behind the fade: it is rebuilt and re-staged when the fade has covered the
+   *  field (`stepSolo` hears the runner's `'replay'`), with the nudge clock back at zero. */
+  tutorialReplay(stepId?: string): void {
     if (!this.tutorial) return;
-    this.tutorial.replay();
-    this.rebuildForTutorial();
+    // the same stale-card guard as Skip: a flowing step can move on between the poll and the click
+    if (stepId !== undefined && this.tutorial.step?.id !== stepId) return;
+    // behind the fade: `tick` answers 'replay' once it has covered the field
+    this.tutorial.reset();
   }
 
   /**
-   * EXIT the tutorial: drop the runner, set the device flag, and rebuild into an ordinary free
-   * drive on the same screen.
+   * EXIT the tutorial: drop the runner and set the device flag. Nothing is rebuilt: the player
+   * keeps driving the field they are on, as an ordinary free drive, with the card gone.
    *
    * The flag is set on the way out as well as on completion, and that is deliberate: somebody who
    * has decided they do not want the tutorial should not be offered it again on every Practice.
@@ -2497,7 +2572,14 @@ export class GameController {
     this.tutorial.abandon();
     this.tutorial = null;
     markTutorialSeen(gameOf(this.world).id);
-    this.rebuildForTutorial();
+    // no rebuild: the player keeps driving the field they are on, with the card gone. Their own assists
+    // are back in the settings now, so a later RESET builds with them. The robot on the field gets
+    // Auto-fire back only when they next shoot (`AutoFireReturn`), or it empties its hopper unasked
+    const own = this.assistsAfterTutorial;
+    if (own) {
+      this.settings = { ...this.settings, assists: own };
+      this.autoFireReturn = own.autoFire ? new AutoFireReturn() : null;
+    }
   }
 
   /** server-authoritative stepping (predict + reconcile): every tick we apply
@@ -3734,6 +3816,15 @@ export class GameController {
 
   /** restart with the same settings (new random seed / motif) */
   restart(): void {
+    // IN A RUNNING TUTORIAL, RESET IS THE STEP'S RESET, behind the same fade (`tutorialReplay`).
+    // The HUD's RESET button and the Restart key came here and rebuilt on the press, so the robot
+    // jumped back in plain sight and whatever was held drove the new world: the two things the
+    // card's own Reset step was given the fade and the held-input mute to stop. Once the lesson
+    // is finished this is an ordinary free drive and restarts like one.
+    if (this.tutorial && !this.tutorial.isFinished) {
+      this.tutorialReplay();
+      return;
+    }
     this.audio.stopSpeech();
     if (this.world.match.phase === 'auto' || this.world.match.phase === 'teleop') {
       this.audio.play('abort');
@@ -3748,6 +3839,7 @@ export class GameController {
     // results screen to show it on.
     this.harvestPracticeRun(false);
     this.adoptWorld(this.makeWorld());
+    this.autoFireReturn = null; // the new world is built on the player's own assists
     this.resetPenaltyPresentation();
     this.prevPhase = this.world.match.phase;
     this.warningPlayed = false;

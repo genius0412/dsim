@@ -27,6 +27,24 @@ function typingInto(target: EventTarget | null): boolean {
 }
 
 /**
+ * IS THIS KEYSTROKE PRESSING A BUTTON THAT ASKED FOR ITS OWN KEYS (`data-own-keys` on a container)?
+ *
+ * Enter and Space are also Start and Shoot, and every bound key has its default prevented. So on the
+ * tutorial card, reached with Tab, Enter on Skip pressed NEXT, Space fired the launcher, and neither
+ * pressed the button. OPT-IN, not every button: a HUD button clicked with the mouse keeps the focus,
+ * and Space after a click on RESET has to shoot, not restart the run again.
+ */
+function pressesButton(e: KeyboardEvent): boolean {
+  return (e.key === 'Enter' || e.key === ' ') && ownKeysButton(e) !== null;
+}
+
+/** the button of such a container that this keystroke landed on, or null */
+function ownKeysButton(e: KeyboardEvent): HTMLElement | null {
+  const el = e.target as Element | null;
+  return typeof el?.closest === 'function' ? el.closest<HTMLElement>('[data-own-keys] button') : null;
+}
+
+/**
  * THE SHIFTED CHARACTER EACH DIGIT AND PUNCTUATION KEY TYPES ON A US LAYOUT (`KeyboardEvent.code` →
  * [unshifted, shifted]). Shift is the default Intake, so the driver holding it presses `;` (Reverse)
  * or `'` (the NECTAR bar) and the browser reports `:` and `"`, which no bind names: both did nothing
@@ -104,6 +122,12 @@ export function keysOfStroke(key: string, code: string | undefined): string[] {
 export class Keyboard {
   private down = new Set<string>();
   private pressed = new Set<string>();
+  /**
+   * keys that were down when `muteHeld` was called: they read as released until they really are.
+   * By KEY, not by what the key drives: with W muted as an axis, a tap of S cancelled the axis to
+   * zero, the mask took that for a release, and W came back live without ever being let go.
+   */
+  private muted = new Set<string>();
   /** keys whose browser default (scroll etc.) is suppressed — kept in sync
    * with the active bindings so any bound key works cleanly */
   private preventKeys = new Set<string>([' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright']);
@@ -133,6 +157,22 @@ export class Keyboard {
    * down, so these are let go when Meta is — the only release they will ever get.
    */
   private underMeta = new Set<string>();
+  /** physical keys whose press went to a focused button (`pressesButton`): the button lets go of the
+   *  focus on the click, so the auto-repeat of that same press arrives on the page */
+  private spent = new Set<string>();
+
+  /**
+   * keys that are down only by the AUTO-REPEAT of a hold this page lost sight of. A blur (or a text
+   * field, or ⌘) lets every key go by guess, and a key still held then repeats straight back into
+   * `down`. It drives, as it did before, but nobody pressed it: a lesson left with fire held, a switch of
+   * window and back, and that repeat read as the new press that turns Auto-fire on.
+   */
+  private revived = new Set<string>();
+
+  /** is this key down only by such a repeat? Until it is let go, or pressed afresh */
+  heldOver(key: string): boolean {
+    return this.revived.has(key) && this.down.has(key);
+  }
 
   private releaseAll(): void {
     this.down.clear();
@@ -148,7 +188,25 @@ export class Keyboard {
       this.releaseAll();
       return;
     }
+    if (pressesButton(e)) {
+      if (e.code) this.spent.add(e.code);
+      // ONE PRESS, ONE CLICK. A browser clicks a focused button again on every auto-repeat of a held
+      // Enter, and Exit keeps the focus for its second press: staying on Enter ended the lesson.
+      if (e.repeat) e.preventDefault();
+      return;
+    }
+    if (e.code && this.spent.has(e.code)) {
+      if (e.repeat) {
+        e.preventDefault();
+        return;
+      }
+      this.spent.delete(e.code);
+    }
     const keys = keysOfStroke(e.key, e.code);
+    // A DRIVING KEY TAKES THE KEYBOARD BACK from such a button. Exit and the ⋯ button keep the focus a
+    // Tab gave them, so for a player who went back to driving Space no longer shot: it pressed Exit,
+    // and pressed it twice. Not Shift, which is also how Tab goes backwards
+    if (!e.repeat && e.key !== 'Shift' && keys.some((k) => this.preventKeys.has(k))) ownKeysButton(e)?.blur?.();
     // a repeat of a press that was already registered as a pair must not drop the unshifted half
     // (Shift went down after the key, so the first press was `;` and this one is `:`): merge
     const held = e.code ? this.codeKey.get(e.code) : undefined;
@@ -156,7 +214,12 @@ export class Keyboard {
     for (const k of keys) {
       if (!e.repeat) this.pressed.add(k);
     }
+    // a Shift pressed or let go under a held key repeats it as its other character: still that press
+    if (!e.repeat) for (const k of keys) this.revived.delete(k);
+    else if (!keys.some((k) => this.down.has(k)) && !held?.some((k) => this.down.has(k))) for (const k of keys) this.revived.add(k);
     for (const k of keys) this.down.add(k);
+    // a fresh press (not the auto-repeat of a key still held) is the player's own, and is live
+    if (!e.repeat) for (const k of keys) this.muted.delete(k);
     if (e.code) this.codeKey.set(e.code, all);
     for (const k of keys) if (e.metaKey && k !== 'meta') this.underMeta.add(k);
     if (keys.some((k) => this.preventKeys.has(k))) {
@@ -170,13 +233,21 @@ export class Keyboard {
     // missing one is a key stuck down forever.
     const k = e.key.toLowerCase();
     const wentDownAs = e.code ? this.codeKey.get(e.code) : undefined;
-    if (e.code) this.codeKey.delete(e.code);
+    if (e.code) {
+      this.codeKey.delete(e.code);
+      this.spent.delete(e.code);
+    }
     // the keyup's own `key` (and its unshifted twin) as well as everything the press went down as
     for (const j of [...keysOfStroke(e.key, e.code), ...(wentDownAs ?? [])]) {
       this.down.delete(j);
       this.underMeta.delete(j);
+      // a REAL release is what ends a mute (`muteHeld`)
+      this.muted.delete(j);
+      this.revived.delete(j);
     }
     if (k === 'meta') {
+      // a GUESS, like a blur (macOS sends no keyup for a key let go under ⌘): it takes the key out
+      // of `down`, and leaves its mute, which only a release the page saw or a fresh press ends
       for (const held of this.underMeta) this.down.delete(held);
       this.underMeta.clear();
     }
@@ -251,7 +322,13 @@ export class Keyboard {
   }
 
   held(key: string): boolean {
-    return this.down.has(key);
+    return this.down.has(key) && !this.muted.has(key);
+  }
+
+  /** every key down right now reads as released until it is let go (`InputManager.suppressHeld`) */
+  muteHeld(): void {
+    // a UNION: `muted` may still hold a key that a blur took out of `down` (see `endFrame`)
+    for (const k of this.down) this.muted.add(k);
   }
 
   /** true once per physical key press; consumed on read */
@@ -266,5 +343,9 @@ export class Keyboard {
   /** drop un-consumed presses at the end of the frame */
   endFrame(): void {
     this.pressed.clear();
+    // A MUTE ENDS ON A RELEASE THE PAGE SAW (a keyup) OR ON A FRESH PRESS, never on "not in
+    // `down`". A blur and the ⌘ sweep empty `down` without anything being let go, so a sweep here
+    // un-muted a key that was still held, and the OS auto-repeat on refocus (a keydown with
+    // `repeat`, which is not a press) brought it straight back live in the freshly staged world.
   }
 }

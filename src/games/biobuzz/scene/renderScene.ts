@@ -249,6 +249,8 @@ class BiobuzzScene implements GameScene {
   private reticle: BbReticle | null = null;
   /** does the device's `effects` setting want the shot path at all (see `applyQuality`)? */
   private reticleOn = true;
+  /** `GameScene.hideShotPath` */
+  hideShotPath = false;
   private readonly env: BbEnvironment;
   private readonly stats: BbStats;
   private readonly governor: QualityGovernor;
@@ -1504,7 +1506,7 @@ class BiobuzzScene implements GameScene {
     updateBiobuzzField(this.field, world);
     updateBiobuzzElements(this.elements, world);
     updateBiobuzzRobots(this.robots, world);
-    if (this.reticle) RETICLE!.updateBiobuzzReticle(this.reticle, world, frame.localRobotId, this.reticleOn);
+    if (this.reticle) RETICLE!.updateBiobuzzReticle(this.reticle, world, frame.localRobotId, this.reticleOn, this.hideShotPath);
     // a modeled venue's LED wall over our field shows this match (`renderModelVenue.ts`,
     // `liveScreenTick`); it redraws a few times a second, not every frame
     (this.venue?.userData.tick as ((w: World, now: number) => void) | undefined)?.(world, t0);

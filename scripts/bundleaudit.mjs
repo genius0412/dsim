@@ -609,7 +609,10 @@ const BASELINE = {
   // the settling line that opens it.
   // 2026-12-28: 1111.3 -> 1134.4, MEASURED: 21.97 of it was already there (alpha @ d54ae4b5 builds at 1133.27, inside
   // the tolerance); the rest is the preset picker, its data and the New robot popup.
-  main: { gzip: 1134.4 * 1000 },
+  // 2026-12-28: 1134.4 -> 1156.3 (+21.9), MEASURED: the tutorial work, which is both games' lessons, the marker
+  // drawn on the field and the card. Against alpha's own two figures above the same build is +21.8 and +21.9, so
+  // none of it is drift. Measured on a build without Zenith: measure it again on one that has it.
+  main: { gzip: 1156.3 * 1000 },
   // 2026-12-28: NEW, MEASURED: first-time setup, fetched once by a device that has never opened DSIM.
   setup: { gzip: 2.9 * 1000 },
   // 2026-12-26: NEW, MEASURED: the winter decor's components. Its stylesheet is a lazy file beside it (2 KB), and the

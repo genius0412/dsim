@@ -290,10 +290,12 @@ button {
    palette's values, which are tuned for a dark ground — fixed here, because the scrim is fixed.
    `npm run contrast` composites this block over the 3D mat (its `hud3dPairs`), so a card that
    starts using another themed ink here needs a line added in both places. */
-/* Keep `.eventlog` LAST: `contrast.mjs` finds this block by that line. */
+/* `.ds-tut` is named for its FINISHED card, which is deliberately not a band (`TutorialCard.tsx`).
+   Keep `.eventlog` LAST: `contrast.mjs` finds this block by that line. */
 .game-root.view-3d [data-hud-band],
 .game-root.view-3d .status-wrap,
 .game-root.view-3d .net-corner,
+.game-root.view-3d .ds-tut,
 .game-root.view-3d .eventlog {
   --ds-hud: rgba(14, 18, 22, 0.82);
   --ds-hud-soft: rgba(14, 18, 22, 0.7);
@@ -2354,6 +2356,18 @@ button {
   pointer-events: none;
   user-select: none;
   touch-action: none;
+  /* A live button's fill, and the plate under a label whose own control has only a thin one (a stick, an
+     idle button). The pad's ink is the fixed on-field one, but on a sideways phone or a tablet the pad
+     stands on the LETTERBOX, which themes: over the light one (`COLORS.backdrop`) DRIVE, TURN and an
+     idle SHOOT were pale grey on pale grey. The fills bring their own dark ground, since the same
+     control may lie half on the page and half on the field. `npm run contrast` reads these values. */
+  --pad-fill: rgba(28, 32, 39, 0.62);
+  --pad-press: rgba(28, 32, 39, 0.85);
+  --pad-plate: rgba(28, 32, 39, 0.8);
+}
+:root[data-theme='light'] .mobile-overlay {
+  --pad-fill: rgba(28, 32, 39, 0.88);
+  --pad-press: rgba(28, 32, 39, 0.96);
 }
 
 /* Joysticks are drawn ON the field, so they take the fixed --ds-on-field family (never
@@ -2392,6 +2406,9 @@ button {
   font-size: var(--ds-t-xs);
   font-weight: 800;
   letter-spacing: 1px;
+  padding: 0 var(--ds-s-1);
+  border-radius: var(--ds-round-sm);
+  background: var(--pad-plate);
   color: var(--ds-on-field-dim);
   text-transform: uppercase;
 }
@@ -2421,7 +2438,7 @@ button {
   border-radius: 50%;
   /* on-field, like the joystick ring: the field under it never themes, so neither does this */
   border: 2px solid var(--ds-on-field-dim);
-  background: rgba(28, 32, 39, 0.62);
+  background: var(--pad-fill);
   color: var(--ds-on-field);
   display: flex;
   flex-direction: column;
@@ -2439,18 +2456,31 @@ button {
 /* the label is the button's own size (11px, 12px on SHOOT): at 0.82em it was 9px, under the type
    floor. ONE EXCEPTION, written down: CATALYST is eight capitals in a 64px circle, and at 11px it
    is 55px wide where the circle's chord below the middle is under 53 (measured, it touched the
-   ring), so that label keeps 9px. */
+   ring), so that label keeps 9px. `.tight` is the same case on a small phone's circles (HUMAN in 47px:
+   `tightLabel` in `MobileControls.tsx`), without the tracking and under a smaller glyph. */
 .mobile-btn .mb-lbl {
   font-weight: 800;
   letter-spacing: 0.5px;
   font-size: 1em;
 }
-.mobile-btn.catalyst .mb-lbl {
+.mobile-btn.catalyst .mb-lbl,
+.mobile-btn.tight .mb-lbl {
   font-size: 0.82em;
+}
+.mobile-btn.tight .mb-lbl {
+  letter-spacing: 0;
+}
+/* a smaller glyph and no gap lift the label to where the circle is wider: at 44px (568x320) WHEELS,
+   POLLEN and NECTAR still ran into the ring without both */
+.mobile-btn.tight {
+  gap: 0;
+}
+.mobile-btn.tight .mb-ico {
+  font-size: 1.1em;
 }
 .mobile-btn.pressed {
   transform: translate(-50%, -50%) scale(0.92);
-  background: rgba(28, 32, 39, 0.85);
+  background: var(--pad-press);
 }
 .mobile-btn.shoot {
   border-color: var(--ds-on-field-accent);
@@ -2482,23 +2512,46 @@ button {
   border-color: var(--ds-on-field-dim);
   color: var(--ds-on-field-dim);
 }
+/* PARK MODE IS ON: a filled button, because one press leaves it on and the robot then crawls. The fill and
+   not only the ring: SHOOT beside it has the accent ring all the time */
+.mobile-btn.park.on {
+  border-color: var(--ds-on-field-accent);
+  background: var(--ds-on-field-accent);
+  color: var(--ds-on-field-accent-ink);
+}
 /* a press would do nothing RIGHT NOW (`touchReady` in mobileActions.ts): an empty hopper, no
    FLOWER in reach, the countdown. IDLE IN PLACE, NEVER HIDDEN — a button that comes and goes
    mid-match moves under a thumb. (A button that can NEVER act for this build and these
    assists is not drawn at all; that is `present`, not this.)
    The ghosting is the fill, the ring and the glyph — never `opacity` on the button, which takes
    the LABEL down to an unreadable 0.45. The label drops to the dim on-field ink instead, which
-   `npm run contrast` holds at AA on the 3D mat under this fill. */
-.mobile-btn.idle {
+   `npm run contrast` holds at AA on its own plate (`--pad-plate`) over every ground.
+   THE SECOND SELECTOR: during a tutorial step the three utilities no step asks for take the same
+   ghosting, still live and in place. The field runs under the pad, and on a 667x375 phone FLIP's
+   47px circle sat on red's loading zone, the very place the card was sending the player. Not PARK:
+   the park steps name it. No real match ever has this card. */
+.mobile-btn.idle,
+.game-root:has(> .ds-tut[data-hud-band]) .mobile-btn:is(.flip, .drivemode, .flypreset):not(.pressed) {
   background: rgba(28, 32, 39, 0.3);
   border-color: color-mix(in srgb, currentColor 45%, transparent);
   box-shadow: none;
 }
-.mobile-btn.idle .mb-ico {
+.mobile-btn.idle .mb-ico,
+.game-root:has(> .ds-tut[data-hud-band]) .mobile-btn:is(.flip, .drivemode, .flypreset):not(.pressed) .mb-ico {
   opacity: 0.45;
 }
-.mobile-btn.idle .mb-lbl {
+.mobile-btn.idle .mb-lbl,
+.game-root:has(> .ds-tut[data-hud-band]) .mobile-btn:is(.flip, .drivemode, .flypreset):not(.pressed) .mb-lbl {
+  padding: 0 var(--ds-s-1);
+  border-radius: var(--ds-round-sm);
+  background: var(--pad-plate);
   color: var(--ds-on-field-dim);
+}
+/* THE PARK STEP HAS NO FLIP ON A PHONE: even ghosted, its circle covers the loading zone the card is
+   sending the player to (568x320, 667x375). Hidden, never moved, and only for that step, which needs no
+   Flip. A touch there falls through to the stick's layer. */
+.game-root.ph-match:has(> .ds-tut[data-step='park']) .mobile-btn.flip {
+  visibility: hidden;
 }
 /* TOUCH devices: the scoreboard is deliberately compact so the field gets the room,
    and the top MENU/RESET buttons shrink to free the top for the map. The camera's

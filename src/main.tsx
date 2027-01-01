@@ -29,8 +29,9 @@ import '@fontsource-variable/plus-jakarta-sans';
 import '@fontsource-variable/space-grotesk';
 import './ui/styles.css';
 import './ui/shell.css';
-// the tutorial step card (roadmap item 6). Its own file, LAST: `styles.css`/`shell.css` are one
-// large, actively-edited cascade and these rules are additive.
+// the tutorial step card (roadmap item 6). Its own file, after the two big sheets: `styles.css`/
+// `shell.css` are one large, actively-edited cascade and these rules are additive. NOT last:
+// the phone sheets follow it, so a phone or tablet override of the card belongs in `phone-match.css`.
 import './ui/tutorial.css';
 // phones and tablets, after the shell it adjusts
 import './ui/phone.css';

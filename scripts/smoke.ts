@@ -44205,7 +44205,7 @@ function fxImportFixed(): RobotSpec {
     const ids = (spec: RobotSpec): string => DECODE_TUTORIAL.steps.filter((s) => s.applies?.(spec) ?? true).map((s) => s.id).join();
     check(
       'no intake: the DECODE tutorial teaches loading at the loading zone in the intake step’s place',
-      ids(d) === 'drive,load,score,return' && ids(DEFAULT_SPEC) === 'drive,intake,score,return',
+      ids(d) === 'drive,score,load,return' && ids(DEFAULT_SPEC) === 'drive,score,intake,return',
       `${ids(d)} / ${ids(DEFAULT_SPEC)}`,
     );
     const load = DECODE_TUTORIAL.steps.find((s) => s.id === 'load')!;
@@ -44215,10 +44215,11 @@ function fxImportFixed(): RobotSpec {
     load.stage?.(w, r.id);
     const staged = r.hopper.length;
     const doneAtStage = load.done(w, r.id);
-    run(w, cmd({ driveY: 0.6 }), 0.6);
+    // staged facing up the driver's screen, like every step of the lesson, so the zone is behind it
+    run(w, cmd({ driveY: -0.6 }), 0.6);
     run(w, cmd({}), 2);
     check(
-      'no intake: the tutorial’s load step starts one short, and driving into the zone and waiting completes it',
+      'no intake: the tutorial’s load step starts one short, and backing into the zone and waiting completes it',
       staged === HOPPER_CAPACITY - 1 && !doneAtStage && load.done(w, r.id),
       JSON.stringify({ staged, doneAtStage, hopper: r.hopper.length, pos: r.pos, inZone: robotIntersectsRect(r, zone) }),
     );
