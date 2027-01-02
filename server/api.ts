@@ -1446,7 +1446,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse): Prom
       } catch {
         return json(400, { error: 'bad request' }), true;
       }
-      if (typeof txn !== 'string' || !txn.trim()) {
+      if (typeof txn !== 'string' || !txn.trim() || txn.includes('\0')) {
         return json(400, { error: 'transaction id required' }), true;
       }
       // `fresh`: the claim writes `claimed_by`, an FK — a stale memo must not fail a payment
@@ -1461,7 +1461,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse): Prom
         );
       }
       if (r.outcome === 'already-claimed') {
-        return json(409, { error: 'That payment has already been claimed.' }), true;
+        return json(409, { error: 'That payment has already been claimed. Email us if this is wrong.' }), true;
       }
       // Below the tier: say exactly WHY, with the real numbers. A bare "no" on a
       // payment someone genuinely made is the worst possible support experience,

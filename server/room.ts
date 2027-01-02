@@ -2557,6 +2557,8 @@ export class Room {
         if (patch.spec) {
           patch.spec = stripUnentitledCosmetics(patch.spec, !!c.player.supporter, c.earnedCosmetics ?? []);
         }
+        // a signed-in seat wears its account's name, set at the join door; only a guest renames here
+        if (c.userId) delete patch.name;
         // in the ranked strategy window, alliance is server-authoritative (staged by
         // the matchmaker) — a client may re-pick its spec / pose / ready, never its
         // side, or two partners could stack one alliance.

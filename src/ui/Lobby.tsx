@@ -1476,18 +1476,21 @@ export function Lobby({
       <h2>You</h2>
       {/* not a restatement of the two labels: it says where the names GO, which is the
           reason to fill them in and the one thing the labels cannot say. */}
-      {idFirst && <p className="ds-sub">Everyone else sees these on the roster and over your robot.</p>}
+      {idFirst && <p className="ds-sub">Everyone else sees {signedIn ? 'this' : 'these'} on the roster and over your robot.</p>}
       <div className="ds-idedit">
-        <label className="ds-field">
-          <span className="cap">Your name</span>
-          <input
-            className="ds-input"
-            value={name}
-            onChange={(e) => editName(e.target.value)}
-            maxLength={24}
-            placeholder={DEFAULT_DRIVER_NAME}
-          />
-        </label>
+        {/* a signed-in driver plays under the account's name, and the server keeps it */}
+        {!signedIn && (
+          <label className="ds-field">
+            <span className="cap">Your name</span>
+            <input
+              className="ds-input"
+              value={name}
+              onChange={(e) => editName(e.target.value)}
+              maxLength={24}
+              placeholder={DEFAULT_DRIVER_NAME}
+            />
+          </label>
+        )}
         <label className="ds-field">
           <span className="cap">Robot name</span>
           <input

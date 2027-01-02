@@ -270,7 +270,7 @@ async function main(): Promise<void> {
     email: 'payer@example.com',
     months: 1,
   });
-  await db.query(`update kofi_payments set claimed_by = null, auto_claimed = false where message_id = 'msg-4'`);
+  await db.query(`update kofi_payments set claimed_by = null, claimed_at = null, auto_claimed = false where message_id = 'msg-4'`);
   const hijack = await repo.claimKofiPayment('user-b', 'txn-4');
   check(
     'claim: an email already linked elsewhere cannot be re-linked to a second account',
@@ -1242,6 +1242,9 @@ async function main(): Promise<void> {
   check('delete: the payment SURVIVES (financial history outlives the account)', !!pay);
   check('delete: but the payer email is scrubbed (personal data)', pay.email === null);
   check('delete: and the claim is unlinked by the FK', pay.claimed_by === null);
+  const respent = await repo.claimKofiPayment('user-b', 'txn-c');
+  check('delete: the payment stays claimed', respent.outcome === 'already-claimed', respent.outcome);
+  check('delete: ...and nothing more is granted', !(await repo.getSupporter('user-b')).supporter);
 
   // ------------------------------------------------------ misscore reports ----
   /**

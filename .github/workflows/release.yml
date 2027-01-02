@@ -105,7 +105,7 @@ jobs:
         with:
           # the version the game server's Dockerfile builds with
           node-version: 22
-          cache: npm
+          # no npm cache in this workflow
 
       - name: Fetch the Zenith tarballs
         if: env.HAS_ZENITH == 'true' && hashFiles('scripts/fetch-zenith.mjs') != ''

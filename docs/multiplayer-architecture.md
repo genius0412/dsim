@@ -1625,7 +1625,7 @@ once); `reconcile` (a wrong `inputBuf` filter produces drift nobody can see loca
 rated challenges farmable); `enforceLanPolicy` (a regression connects somebody's laptop to the
 production database).
 
-**Dependencies:** `ws` 8.21 (transport) · `tsx` 4.23 (server runtime) · `pg` 8.22 (Postgres) ·
+**Dependencies:** `ws` 8.23 (transport) · `tsx` 4.23 (server runtime) · `pg` 8.22 (Postgres) ·
 `jose` 6.1 (JWKS verification — note `@neondatabase/auth` is a dependency but is **not imported
 anywhere in `server/`**) · `@dimforge/rapier2d-compat` **pinned exactly at `0.19.3`, not a
 caret** (`package.json`) — confirmed, and load-bearing: a floating physics engine would change

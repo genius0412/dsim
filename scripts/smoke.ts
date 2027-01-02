@@ -31754,6 +31754,33 @@ const dumperSetup = (): RobotSetup => {
   );
 }
 
+check('server: a socket has a limit on what is queued for it',
+  /if \(ws\.bufferedAmount > MAX_SOCKET_BACKLOG\) \{[\s\S]{0,200}?ws\.terminate\(\);/.test(readFileSync('server/index.ts', 'utf8').replace(/\r\n/g, '\n')));
+
+/** A SIGNED-IN SEAT KEEPS ITS ACCOUNT'S NAME: the join door sets it, and a room patch no longer replaces it. */
+{
+  const room = new Room('smoke-name-lock', () => {}, { kind: 'versus' });
+  let players: LobbyPlayer[] = [];
+  const seat = (id: string, alliance: Alliance, userId?: string): void =>
+    room.add({
+      id,
+      send: (m) => void (m.t === 'roster' && (players = m.players)),
+      player: { clientId: id, name: id, teamName: 'T', teamNumber: 1, alliance, startIndex: 0, ready: false, spec: { ...DEFAULT_SPEC }, assists: { ...DEFAULT_ASSISTS } },
+      connected: true,
+      disconnectAt: 0,
+      userId,
+    });
+  seat('account', 'red', 'u-account');
+  seat('guest', 'blue');
+  room.onMessage('account', { t: 'update', patch: { name: 'Somebody', ready: true } });
+  room.onMessage('guest', { t: 'update', patch: { name: 'Visitor' } });
+  await new Promise((r) => setTimeout(r, 80)); // the roster after a patch is coalesced
+  const of = (id: string): LobbyPlayer | undefined => players.find((p) => p.clientId === id);
+  check('⚠️ room: a signed-in player cannot change their name with a room patch', of('account')?.name === 'account', of('account')?.name);
+  check('room: ...the rest of that patch still applies', of('account')?.ready === true);
+  check('room: ...and a guest can still rename in the room', of('guest')?.name === 'Visitor', of('guest')?.name);
+}
+
 /**
  * THE REVIEW'S CLIENT FINDINGS ON THE ROOM SCREENS — each one silent in use, so pinned in source.
  */
