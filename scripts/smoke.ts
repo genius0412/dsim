@@ -47795,7 +47795,7 @@ function fxImportFixed(): RobotSpec {
         /'Enter' && !gate && joinWithCode/.test(lob) &&
         /\{gate \? <EngineWait gate=\{gate\} \/> : <div className="ds-actions">\s*\{entryMode === 'create'/.test(lob) &&
         /\? gate && !me\.ready\s*\? \{ on: false, label: gate\.label/.test(lob) &&
-        /disabled: !canStart \|\| !!gate/.test(lob) &&
+        /disabled: slowConnect \|\| !canStart \|\| !!gate/.test(lob) &&
         /\{gate \? \(\s*<EngineWait gate=\{gate\} \/>\s*\) : \([\s\S]{0,120}?void find\(\)/.test(mm) &&
         /if \(gate\) challengeWaits\.current = true;\s*else void find\(\);/.test(mm) &&
         /if \(gate \|\| !challengeWaits\.current\) return;[\s\S]{0,80}?void find\(\);/.test(mm),
