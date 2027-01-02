@@ -28,6 +28,7 @@
     "test:bb:robot": "tsx scripts/smoke-biobuzz/index.ts --lane robot",
     "test:mm": "tsx scripts/mmsmoke.ts",
     "test:comp": "tsx scripts/compsmoke.ts",
+    "compfuzz": "tsx scripts/compfuzz.ts",
     "test:workers": "tsx scripts/workersmoke.ts",
     "test:ai": "tsx scripts/aismoke.ts",
     "bench:ai": "tsx scripts/aibench.ts",

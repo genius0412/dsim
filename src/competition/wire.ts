@@ -55,6 +55,8 @@ export interface CompEntryView {
   invited?: CompPlayer | null;
   /** organizer's private note — only in a staff read */
   note?: string | null;
+  /** it was never in the draw of a competition that has started, so it cannot be reinstated — staff reads only */
+  neverDrawn?: boolean;
 }
 
 /** what a live room says about a called match (from the cross-region live list) */
@@ -82,6 +84,8 @@ export interface CompMatchView extends CompMatchCore {
   note: string | null;
   /** why the last call did not become a match — staff reads only */
   callNote?: string | null;
+  /** its last call failed and it waits for a referee's decision (absent from an older server) */
+  held?: boolean;
   live: CompLive | null;
   /** qualification matches with a result: the ranking points it gave (absent from an older server) */
   rp?: MatchRp | null;

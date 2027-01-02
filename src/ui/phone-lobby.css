@@ -782,6 +782,10 @@ body:has(.ph-match) .ds-queuechip {
   right: var(--ds-s-2);
   justify-content: center;
 }
+/* the finger-sized X is over the competition list's New competition button, which the popup clears for a small one */
+.ph-pop.overlay-panel .ds-comp-head {
+  padding-right: var(--ds-s-7);
+}
 .ph-pop > :is(.ds-h1, .ds-dialog-title) {
   min-height: 36px;
   display: flex;

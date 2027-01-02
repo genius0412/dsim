@@ -54,6 +54,25 @@ export function selectionState(order: number[], allianceCount: number, actions: 
  * `state`.
  */
 export function applySelection(state: Selection, action: SelectionAction): Selection | { error: string } {
+  // stored as minus the entry, which a server from before these lines reads as nobody and skips
+  const who = Math.abs(action.entry);
+  if (action.kind === 'leave') {
+    // off its alliance too: one left with nobody dissolves, one left with its partner has the
+    // partner as captain, picking again
+    const order = state.order.filter((x) => x !== who);
+    const alliances = state.alliances
+      .map((a) => ({ seed: a.seed, entries: a.entries.filter((x) => x !== who) }))
+      .filter((a) => a.entries.length);
+    promote(order, state.allianceCount, alliances);
+    return finish(order, state.allianceCount, alliances, state.declined.slice());
+  }
+  if (action.kind === 'return') {
+    // back at the end of the order: its old place may have been given away
+    const order = [...state.order.filter((x) => x !== who), who];
+    const alliances = state.alliances.map(copy);
+    promote(order, state.allianceCount, alliances);
+    return finish(order, state.allianceCount, alliances, state.declined.slice());
+  }
   if (state.complete || state.turn == null) return { error: 'Alliance selection is already complete.' };
   const t = state.turn;
   const e = action.entry;
@@ -64,6 +83,8 @@ export function applySelection(state: Selection, action: SelectionAction): Selec
     if (state.alliances[at].entries[0] !== e) return { error: 'That entry is already on an alliance.' };
     if (at === t) return { error: action.kind === 'pick' ? 'A captain cannot pick itself.' : 'The captain on turn cannot decline.' };
     if (at < t) return { error: 'That entry is the captain of a higher-seeded alliance.' };
+    // possible once a higher captain has left and that alliance picks again
+    if (state.alliances[at].entries.length > 1) return { error: 'That entry’s alliance is already full.' };
   }
 
   if (action.kind === 'decline') {
@@ -76,12 +97,17 @@ export function applySelection(state: Selection, action: SelectionAction): Selec
     // the picked captain's alliance dissolves; the ones below move up; the next free entry in the
     // seeding order (declined or not) becomes the last captain
     alliances.splice(at, 1);
-    const onOne = new Set(alliances.flatMap((a) => a.entries));
-    const next = state.order.find((x) => !onOne.has(x));
-    if (next != null) alliances.push({ seed: 0, entries: [next] });
-    alliances.forEach((a, i) => (a.seed = i + 1));
+    promote(state.order, state.allianceCount, alliances);
   }
   return finish(state.order, state.allianceCount, alliances, state.declined.slice());
+}
+
+/** give a dissolved alliance's place to the next free entry in the seeding order, and re-seed */
+function promote(order: number[], allianceCount: number, alliances: PlayoffAlliance[]): void {
+  const onOne = new Set(alliances.flatMap((a) => a.entries));
+  const next = order.find((x) => !onOne.has(x));
+  if (next != null && alliances.length < allianceCount) alliances.push({ seed: 0, entries: [next] });
+  alliances.forEach((a, i) => (a.seed = i + 1));
 }
 
 const copy = (a: PlayoffAlliance): PlayoffAlliance => ({ seed: a.seed, entries: a.entries.slice() });
@@ -94,15 +120,15 @@ function finish(order: number[], allianceCount: number, alliances: PlayoffAllian
   const available: number[] = [];
   if (turn != null) {
     const partners = new Set(alliances.flatMap((a) => a.entries.slice(1)));
-    const higherCaptains = new Set(alliances.slice(0, turn + 1).map((a) => a.entries[0]));
+    const taken = new Set(alliances.filter((a, i) => i <= turn || a.entries.length > 1).map((a) => a.entries[0]));
     const dec = new Set(declined);
-    for (const e of order) if (!partners.has(e) && !higherCaptains.has(e) && !dec.has(e)) available.push(e);
+    for (const e of order) if (!partners.has(e) && !taken.has(e) && !dec.has(e)) available.push(e);
   }
   const out: Selection = { alliances, turn, available, declined, complete, order, allianceCount };
   if (!complete && available.length === 0) {
     out.stuck =
       order.length < allianceCount * 2
-        ? `Needs at least ${allianceCount * 2} entries for ${allianceCount} alliances of two.`
+        ? 'There are not enough entries left to fill every alliance.'
         : 'No entry is left to invite: too many have declined.';
   }
   return out;
@@ -111,15 +137,15 @@ function finish(order: number[], allianceCount: number, alliances: PlayoffAllian
 /**
  * SERPENTINE: alliance i (1-based) is order[i − 1] with order[2N − i] — the best captain gets
  * the worst partner. With one entry per alliance, alliance i is order[i − 1] alone. With too few
- * entries the missing places are simply left out (an alliance without a partner, or fewer
- * alliances).
+ * entries the lowest seeds go without a partner, then there are fewer alliances.
  */
 export function serpentineAlliances(order: number[], allianceCount: number, perAlliance: 1 | 2): PlayoffAlliance[] {
   const out: PlayoffAlliance[] = [];
   const n = Math.max(0, Math.floor(allianceCount));
+  const last = Math.min(2 * n, order.length);
   for (let i = 1; i <= n && i <= order.length; i++) {
     const entries = [order[i - 1]];
-    if (perAlliance === 2 && 2 * n - i < order.length) entries.push(order[2 * n - i]);
+    if (perAlliance === 2 && last - i >= n) entries.push(order[last - i]);
     out.push({ seed: i, entries });
   }
   return out;

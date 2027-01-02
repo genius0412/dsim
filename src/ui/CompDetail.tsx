@@ -20,6 +20,7 @@ import {
   minutesLabel,
   phaseLine,
   tiebreakLine,
+  NEITHER_CAME,
 } from '../competition/copy';
 import { tbValue } from '../competition/rankings';
 import { entriesPerAlliance } from '../competition/settings';
@@ -151,8 +152,12 @@ export function CompDetail({
   const mine = v.entryId !== null ? (entries.get(v.entryId) ?? null) : null;
   const myCalled = data.matches.find((m) => m.status === 'called' && inMatch(m, v.entryId)) ?? null;
   const upcoming = data.matches.filter((m) => m.status === 'scheduled' || m.status === 'called');
-  const myNext = v.entryId !== null ? (upcoming.find((m) => m.status === 'scheduled' && inMatch(m, v.entryId)) ?? null) : null;
-  const ahead = myNext ? upcoming.filter((m) => m.stage === myNext.stage && m.number < myNext.number && m.status === 'scheduled').length : 0;
+  // a match left on the schedule of a stage that is over, or of an event that is, will not be called
+  const playing = { qual: 'qualification', playoff: 'playoffs' } as const;
+  const mineLeft = v.entryId !== null ? upcoming.filter((m) => m.status === 'scheduled' && c.status === playing[m.stage] && inMatch(m, v.entryId)) : [];
+  const myHeld = mineLeft.find((m) => m.held) ?? null;
+  const myNext = mineLeft.find((m) => !m.held) ?? null;
+  const ahead = myNext ? upcoming.filter((m) => !m.held && m.stage === myNext.stage && m.number < myNext.number && m.status === 'scheduled').length : 0;
   const hasPlayoffs = !!(data.bracket || data.selection || data.alliances) && c.settings.playoffs.enabled;
   const tabs: { id: CompTab; label: string }[] = [
     { id: 'overview', label: 'Overview' },
@@ -205,6 +210,13 @@ export function CompDetail({
           <button className="ds-btn primary" onClick={() => onPlay(slug)}>
             {myCalled.live ? 'Rejoin match' : 'Join match'}
           </button>
+        </div>
+      )}
+      {!myCalled && myHeld && (
+        <div className="ds-comp-call quiet">
+          <span>
+            Your match <b>{myHeld.label}</b> did not start and is waiting for the event’s staff to decide it. You don’t need to do anything.
+          </span>
         </div>
       )}
       {!myCalled && myNext && (
@@ -473,7 +485,7 @@ function Overview({ data, onProfile }: { data: CompetitionDetail; onProfile: (u:
             <dt>No-shows</dt>
             <dd>
               {minutesLabel(s.run.joinGraceSec)} to join a called match;{' '}
-              {s.run.noShow === 'forfeit' ? 'missing it forfeits.' : 'the referee decides.'}
+              {s.run.noShow === 'forfeit' ? `missing it forfeits. ${NEITHER_CAME}` : 'the referee decides.'}
             </dd>
             {data.staff.length > 0 && (
               <>
@@ -564,6 +576,9 @@ function Entrants({
   const referee = v.role !== null;
   const c = data.competition;
   const before = c.status === 'draft' || c.status === 'published';
+  const over = c.status === 'completed' || c.status === 'cancelled';
+  const lastPlace = c.status === 'selection' ? ' If you put them back after the next pick, they go to the end of the order.' : '';
+  const partnerLeft = c.format === '2v2' && c.teamMode === 'solo';
   const order: Record<string, number> = { registered: 0, pending: 1, waitlist: 2, disqualified: 3, withdrawn: 4 };
   const rows = [...data.entries].sort((a, b) => order[a.status] - order[b.status] || a.registeredAt - b.registeredAt);
   const act = (entry: number, action: string, extra: Record<string, unknown> = {}) =>
@@ -646,7 +661,7 @@ function Entrants({
                               {e.checkedIn ? 'Undo check-in' : 'Check in'}
                             </button>
                           )}
-                          {manager && e.status === 'waitlist' && (
+                          {manager && before && e.status === 'waitlist' && (
                             <button className="ds-btn ghost small" disabled={busy} onClick={() => act(e.id, 'promote')}>
                               Let in
                             </button>
@@ -657,7 +672,7 @@ function Entrants({
                               disabled={busy}
                               onClick={() => {
                                 const s = window.prompt(`Seed for ${e.name} (blank clears it)`, e.seed ? String(e.seed) : '');
-                                if (s !== null) act(e.id, 'seed', { seed: s.trim() === '' ? null : Number(s) });
+                                if (s !== null) act(e.id, 'seed', { seed: s.trim() === '' ? null : /^\d+$/.test(s.trim()) ? Number(s) : s });
                               }}
                             >
                               Seed
@@ -675,29 +690,29 @@ function Entrants({
                               Rename
                             </button>
                           )}
-                          {manager && e.status === 'disqualified' && (
+                          {manager && !over && !e.neverDrawn && (e.status === 'disqualified' || e.status === 'withdrawn') && (
                             <button className="ds-btn ghost small" disabled={busy} onClick={() => act(e.id, 'reinstate')}>
                               Reinstate
                             </button>
                           )}
-                          {manager && !before && e.status === 'registered' && (
+                          {manager && !before && !over && e.status === 'registered' && (
                             <button
                               className="ds-btn ghost small danger"
                               disabled={busy}
                               onClick={() => {
-                                const why = window.prompt(`Disqualify ${e.name}? Their remaining matches go to their opponents. Reason (shown to them):`, '');
+                                const why = window.prompt(`Disqualify ${e.name}? ${partnerLeft ? 'Their partner plays the remaining matches alone.' : 'Their remaining matches go to their opponents.'}${lastPlace} Reason (shown to them):`, '');
                                 if (why !== null) act(e.id, 'disqualify', { note: why });
                               }}
                             >
                               Disqualify
                             </button>
                           )}
-                          {manager && e.status !== 'withdrawn' && (
+                          {manager && !over && e.status !== 'withdrawn' && (
                             <button
                               className="ds-btn ghost small danger"
                               disabled={busy}
                               onClick={() => {
-                                if (window.confirm(`Remove ${e.name}?\n\n${before ? 'Their place goes to the waitlist.' : 'They are withdrawn; matches they played stay.'}`)) act(e.id, 'remove');
+                                if (window.confirm(`Remove ${e.name}?\n\n${before ? 'Their place goes to the waitlist.' : `They are withdrawn; matches they played stay.${lastPlace}`}`)) act(e.id, 'remove');
                               }}
                             >
                               Remove

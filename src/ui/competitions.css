@@ -19,6 +19,10 @@
 .ds-comp > .ds-back {
   align-self: flex-start;
 }
+/* on a phone the rail beside the page already has Back */
+.ph-frame-body > .ds-comp > .ds-back {
+  display: none;
+}
 /* seven sections do not fit a phone's width: the strip WRAPS (docs/area/ui.md, phone layout),
    it does not scroll a section out of sight. The page's own gap spaces it, not the shared margin. */
 .ds-comp > .ds-tabs {

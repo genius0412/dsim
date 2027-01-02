@@ -48,9 +48,13 @@ async function post<T = { ok: true; note?: string }>(path: string, payload: unkn
       headers: { 'content-type': 'application/json', authorization: `Bearer ${t}` },
       body: JSON.stringify(payload ?? {}),
     }),
-  );
+  ).catch(() => {
+    throw new CompError('Couldn’t reach the server. Try again.', 0);
+  });
   const body = (await res.json().catch(() => ({}))) as T & { error?: string };
-  if (!res.ok) throw new CompError(body.error ?? `Couldn’t do that (error ${res.status}). Try again in a moment.`, res.status);
+  // a 5xx carries "internal error", which is for the log; a 503 is written for people (site closed)
+  const said = (res.status < 500 || res.status === 503) && body.error;
+  if (!res.ok) throw new CompError(said || `Couldn’t do that (error ${res.status}). Try again in a moment.`, res.status);
   return body;
 }
 

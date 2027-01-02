@@ -2805,7 +2805,8 @@ export function App() {
             ? undefined
             : phoneSettings || phoneRecords || phoneProfile
               ? 'own'
-              : { title: crumbs[crumbs.length - 1]?.label ?? 'DSIM', onBack: phoneBack }
+              : // "Events": the narrow rail cannot hold "Competitions" on one line
+                { title: screen === 'competitions' ? 'Events' : (crumbs[crumbs.length - 1]?.label ?? 'DSIM'), onBack: phoneBack }
         }
         decor={winter && screen === 'home' ? <winter.WinterLights menu /> : null}
       >

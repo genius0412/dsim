@@ -420,6 +420,8 @@ export interface CompNoticeData {
   about?: string;
   /** competition.removed: how */
   how?: 'removed' | 'disqualified';
+  /** competition.removed: you had a partner in each match, who plays on */
+  partner?: boolean;
   /** competition.result: the match and what happened to it */
   label?: string;
   what?: 'entered' | 'corrected' | 'forfeit' | 'void' | 'reset';
@@ -469,7 +471,7 @@ function competitionNotice(kind: string, d: Record<string, unknown>, game: strin
       return {
         title: d.how === 'disqualified' ? `You were disqualified from ${name}` : `You were removed from ${name}`,
         meta,
-        lines: [d.how === 'disqualified' ? 'Your remaining matches go to your opponents.' : 'Matches you already played still count.'],
+        lines: [d.how === 'disqualified' ? (d.partner ? 'Your partners play your remaining matches without you.' : 'Your remaining matches go to your opponents.') : 'Matches you already played still count.'],
         tone: 'bad',
       };
     case 'competition.result': {

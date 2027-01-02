@@ -268,6 +268,9 @@ function withWhy(line: string, why: string): string {
   return why ? `${line}. ${why}` : `${line}.`;
 }
 
+/** what "Their alliance forfeits" does when neither alliance comes (the server's `settleEmpty`) */
+export const NEITHER_CAME = 'If nobody comes on either side, a qualification match is void and a playoff match goes to the better seed.';
+
 /** why a called match did not become one, as the server codes it (`competitionCallFailed`) */
 export type CallFailure = 'noshow' | 'bail' | 'unready';
 

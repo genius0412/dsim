@@ -721,13 +721,22 @@ export const MATCH_READ_MAX = 2000;
 
 export async function listMatches(competitionId: string, query: Tx = q): Promise<MatchRow[]> {
   const rows = await query<MatchDbRow>(
-    `${MATCH_SELECT} where m.competition_id = $1 group by m.id order by m.stage desc, m.number limit ${MATCH_READ_MAX + 1}`,
+    // an older server voided the same empty playoff match again and again, past the cap: not read
+    `${MATCH_SELECT} where m.competition_id = $1
+        and not (m.stage = 'playoff' and m.status = 'void' and m.note is not distinct from 'Nobody left to play it.')
+      group by m.id order by m.stage desc, m.number limit ${MATCH_READ_MAX + 1}`,
     [competitionId],
   );
   // unreachable while the draw's cap holds; if it ever is not, fail the read rather than run an
   // event on part of its schedule
   if (rows.length > MATCH_READ_MAX) throw new Error(`competition ${competitionId} has more than ${MATCH_READ_MAX} matches`);
   return rows.map(matchOf);
+}
+
+/** the highest number used in a stage, counting the voided matches `listMatches` leaves out */
+export async function lastMatchNumber(competitionId: string, stage: MatchStage, query: Tx = q): Promise<number> {
+  const rows = await query<{ n: number }>(`select coalesce(max(number), 0) as n from competition_matches where competition_id = $1 and stage = $2`, [competitionId, stage]);
+  return Number(rows[0]?.n ?? 0);
 }
 
 export async function getMatch(id: number, query: Tx = q): Promise<MatchRow | null> {
@@ -816,27 +825,33 @@ export async function setSlot(matchId: number, alliance: 'red' | 'blue', slot: n
  * CALL A MATCH: a new attempt with a new room. Conditional on the match still being callable,
  * so a double-click or two referees cannot call it twice into two rooms.
  */
-export async function callMatchRow(id: number, code: string, fromStatus: CompMatchStatus[]): Promise<number | null> {
+export async function callMatchRow(id: number, code: string, fromStatus: CompMatchStatus[], attempt: number): Promise<number | null> {
   const rows = await q<{ attempt: number }>(
     `update competition_matches
         set status = 'called', attempt = attempt + 1, room_code = $2, called_at = now(),
             claimed_at = null, call_note = null
-      where id = $1 and status = any($3::text[])
+      where id = $1 and status = any($3::text[]) and attempt = $4
       returning attempt`,
-    [id, code, fromStatus],
+    [id, code, fromStatus, attempt],
   );
   return rows[0]?.attempt ?? null;
 }
 
-/** take the call back without a result: the match goes back on the schedule */
-export async function uncallMatch(id: number, attempt: number | null, note: string | null): Promise<boolean> {
+/** take the call back without a result: the match goes back on the schedule. `unclaimed`: only while
+ *  nobody has joined it (the server's own, from a read that saw nobody) */
+export async function uncallMatch(id: number, attempt: number | null, note: string | null, unclaimed = false): Promise<boolean> {
   const rows = await q<{ id: string }>(
     `update competition_matches set status = 'scheduled', claimed_at = null, call_note = $3
-      where id = $1 and status = 'called' and ($2::int is null or attempt = $2)
+      where id = $1 and status = 'called' and ($2::int is null or attempt = $2) and (claimed_at is null or not $4::boolean)
       returning id`,
-    [id, attempt, note],
+    [id, attempt, note, unclaimed],
   );
   return rows.length > 0;
+}
+
+/** take back every call of a competition, without reading its matches */
+export async function uncallAll(competitionId: string, note: string): Promise<void> {
+  await q(`update competition_matches set status = 'scheduled', claimed_at = null, call_note = $2 where competition_id = $1 and status = 'called'`, [competitionId, note]);
 }
 
 /**
@@ -885,14 +900,14 @@ export async function writeResult(
     cards?: Record<string, CardColour> | null;
     dqAdd?: number[];
   },
-  opts: { attempt?: number; fromStatus?: CompMatchStatus[] } = {},
+  opts: { attempt?: number; fromStatus?: CompMatchStatus[]; unclaimed?: boolean } = {},
   query: Tx = q,
 ): Promise<boolean> {
   const params: unknown[] = [
     id, r.red, r.blue, r.redFoul, r.blueFoul, r.winner, r.source,
     r.matchId ?? null, r.replayId ?? null,
   ];
-  let cond = '';
+  let cond = opts.unclaimed ? ' and claimed_at is null' : '';
   if (opts.attempt !== undefined) {
     params.push(opts.attempt);
     cond += ` and attempt = $${params.length}`;
@@ -956,10 +971,15 @@ export async function clearResult(id: number, note: string | null): Promise<bool
 
 /** void a match: a new attempt, for the reason `clearResult` takes one (a result typed after the
  *  void must not take a ruling made before it) */
-export async function voidMatch(id: number, note: string | null): Promise<boolean> {
+/** `attempt`: only while it is still that undecided attempt, and `unclaimed` while nobody has joined it
+ *  (the server's own voids; a referee's is not conditional) */
+export async function voidMatch(id: number, note: string | null, attempt: number | null = null, unclaimed = false): Promise<boolean> {
   const rows = await q<{ id: string }>(
-    `update competition_matches set status = 'void', attempt = attempt + 1, note = $2, call_note = null where id = $1 returning id`,
-    [id, note],
+    `update competition_matches set status = 'void', attempt = attempt + 1, note = $2, call_note = null
+      where id = $1 and ($3::int is null or (attempt = $3 and status in ('scheduled', 'called')))
+        and (claimed_at is null or not $4::boolean)
+      returning id`,
+    [id, note, attempt, unclaimed],
   );
   return rows.length > 0;
 }
@@ -1045,7 +1065,8 @@ export async function setCallNote(id: number, attempt: number, note: string): Pr
 }
 
 /**
- * Users already standing in a CALLED match anywhere (any competition), other than `exceptMatch`.
+ * Users already standing in a CALLED match anywhere (any RUNNING competition: a call left behind by
+ * a cancelled one holds nobody), other than `exceptMatch`.
  * A driver cannot be in two rooms at once, and the second call would make a no-show of them.
  */
 export async function usersInCalledMatches(userIds: string[], exceptMatch: number): Promise<Set<string>> {
@@ -1053,11 +1074,13 @@ export async function usersInCalledMatches(userIds: string[], exceptMatch: numbe
   const rows = await q<{ u: string }>(
     `select distinct u from (
        select e.user_id as u from competition_matches m
+         join competitions c on c.id = m.competition_id and c.status in ('qualification','playoffs')
          join competition_match_slots s on s.match_id = m.id
          join competition_entries e on e.id = s.entry_id
         where m.status = 'called' and m.id <> $2
        union all
        select e.partner_id as u from competition_matches m
+         join competitions c on c.id = m.competition_id and c.status in ('qualification','playoffs')
          join competition_match_slots s on s.match_id = m.id
          join competition_entries e on e.id = s.entry_id
         where m.status = 'called' and m.id <> $2
@@ -1113,6 +1136,25 @@ export async function addLog(
     `insert into competition_log (competition_id, actor, kind, data, public) values ($1,$2,$3,$4::jsonb,$5)`,
     [competitionId, actor, kind, JSON.stringify(data), isPublic],
   );
+}
+
+/** how many of a match's calls failed under this no-show rule since it was last reset (`putBack` marks
+ *  the ones that count; a referee's cancel, and a line from before the mark, have none) */
+export async function failedCalls(competitionId: string, matchId: number, rule: string): Promise<number> {
+  const rows = await q<{ n: string }>(
+    `select count(*) as n from competition_log
+      where competition_id = $1 and data->>'match' = $2 and kind = 'match.uncalled' and data->>'rule' = $3
+        and id > coalesce((select max(id) from competition_log
+                            where competition_id = $1 and data->>'match' = $2 and kind = 'match.reset'), 0)`,
+    [competitionId, String(matchId), rule],
+  );
+  return Number(rows[0]?.n ?? 0);
+}
+
+/** the entries that sat out a Swiss round: in the draw, and maybe in no match */
+export async function byeEntries(competitionId: string): Promise<number[]> {
+  const rows = await q<{ e: string }>(`select distinct data->>'entry' as e from competition_log where competition_id = $1 and kind = 'schedule.bye'`, [competitionId]);
+  return rows.map((r) => Number(r.e));
 }
 
 /** how many log lines of `kind` this actor wrote in a competition in the last `minutes` */
@@ -1201,7 +1243,7 @@ export async function entryOpenMatches(entryId: number): Promise<(MatchRow & { a
       where m.id in (select s2.match_id from competition_match_slots s2 where s2.entry_id = $1)
         and m.status in ('scheduled','called')
       group by m.id
-      order by m.stage desc, m.number
+      order by (m.status = 'called') desc, m.stage desc, m.number
       limit 20`,
     [entryId],
   );

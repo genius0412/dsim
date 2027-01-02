@@ -12,6 +12,7 @@ import {
   bonusLabel,
   measureLabel,
   minutesLabel,
+  NEITHER_CAME,
 } from '../competition/copy';
 import { entriesPerAlliance } from '../competition/settings';
 import type { GameId } from '../games/types';
@@ -53,7 +54,9 @@ export function CompManage({
   const stageMatches = c.status === 'playoffs' ? playoffs : quals;
   const decided = stageMatches.filter((m) => m.status === 'done' || m.status === 'void').length;
   const called = stageMatches.filter((m) => m.status === 'called');
-  const nextUp = stageMatches.filter((m) => m.status === 'scheduled').sort((a, b) => a.number - b.number)[0] ?? null;
+  // a call that failed waits for a referee under "The referee decides", so the next one is offered first
+  const waiting = stageMatches.filter((m) => m.held);
+  const nextUp = stageMatches.filter((m) => m.status === 'scheduled').sort((a, b) => Number(!!a.callNote) - Number(!!b.callNote) || a.number - b.number)[0] ?? null;
   const registered = data.entries.filter((e) => e.status === 'registered');
   const checkedIn = registered.filter((e) => e.checkedIn).length;
   const per = entriesPerAlliance(c.format, c.teamMode);
@@ -149,8 +152,11 @@ export function CompManage({
                     disabled={busy}
                     onClick={() => {
                       const open = quals.filter((m) => m.status === 'scheduled').length;
-                      if (!confirm('End qualifications', open ? `${open} unplayed match${open === 1 ? ' is' : 'es are'} voided. The rankings are frozen for seeding.` : 'The rankings are frozen for seeding.')) return;
-                      status('selection', { force: open > 0 });
+                      const rounds = Math.max(0, ...quals.map((m) => m.round));
+                      const early = s.quals.kind === 'swiss' && rounds < s.quals.matchesPerEntry;
+                      const lost = `${open ? `${open} unplayed match${open === 1 ? ' is' : 'es are'} voided. ` : ''}${early ? `Only ${rounds} of ${s.quals.matchesPerEntry} Swiss rounds have been drawn. ` : ''}`;
+                      if (!confirm('End qualifications', `${lost}The rankings are frozen for seeding.`)) return;
+                      status('selection', { force: open > 0 || early });
                     }}
                   >
                     {s.playoffs.enabled ? 'End qualifications' : 'Finish the competition'}
@@ -200,7 +206,7 @@ export function CompManage({
           )}
           {c.status === 'selection' && registered.length < playoffNeed && (
             <p className="ds-hint warn">
-              The playoffs need {playoffNeed} entries and {registered.length} are left. Lower the playoff alliances in the settings.
+              The bracket has places for {playoffNeed} entries and {registered.length} {registered.length === 1 ? 'is' : 'are'} left. Empty places are byes, or lower the playoff alliances in the settings.
             </p>
           )}
         </div>
@@ -217,11 +223,16 @@ export function CompManage({
                 ? `Auto-calling is on: up to ${s.run.maxConcurrent} matches at once, each driver resting ${s.run.restSec} s between matches.`
                 : 'Matches are called by hand.'}{' '}
               A called match waits {minutesLabel(s.run.joinGraceSec)} for its drivers;{' '}
-              {s.run.noShow === 'forfeit' ? 'an alliance missing a driver forfeits.' : 'then it goes back on the schedule for you to decide.'}
+              {s.run.noShow === 'forfeit' ? `an alliance missing a driver forfeits. ${NEITHER_CAME}` : 'then it goes back on the schedule for you to decide.'}
             </p>
+            {waiting.length > 0 && (
+              <p className="ds-hint warn">
+                {waiting.length} match{waiting.length === 1 ? ' needs' : 'es need'} your decision: {waiting.map((m) => m.label).join(', ')}. Call {waiting.length === 1 ? 'it' : 'each'} again, or give a forfeit or a result.
+              </p>
+            )}
             <div className="ds-actions">
               {nextUp && (
-                <button className="ds-btn primary" disabled={busy} onClick={() => void run(() => compAction(slug, 'match', { action: 'call', match: nextUp.id }))}>
+                <button className="ds-btn primary" disabled={busy} onClick={() => void run(() => compAction(slug, 'match', { action: 'call', match: nextUp.id, attempt: nextUp.attempt }))}>
                   Call {nextUp.label}
                 </button>
               )}
@@ -364,7 +375,9 @@ export function MatchDesk({
   const [blue, setBlue] = useState(m.result?.blue != null ? String(m.result.blue) : '');
   const [redFoul, setRedFoul] = useState(String(m.result?.redFoul ?? 0));
   const [blueFoul, setBlueFoul] = useState(String(m.result?.blueFoul ?? 0));
-  const [note, setNote] = useState('');
+  // before the start, and once it is over, the server takes nothing but a note
+  const noteOnly = ['draft', 'published', 'completed', 'cancelled'].includes(data.competition.status);
+  const [note, setNote] = useState(noteOnly ? (m.note ?? '') : '');
   // entries to disqualify with a forfeit (no-shows): R7, qualification matches only
   const [absent, setAbsent] = useState<number[]>([]);
   const act = (action: string, extra: Record<string, unknown> = {}) =>
@@ -385,11 +398,35 @@ export function MatchDesk({
   };
   // what disqualifies each entry here, cards and their escalation included (`effectiveDq`)
   const out = dqOf(m);
+  if (noteOnly) {
+    return (
+      <form
+        className="ds-form ds-comp-grid"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void act('note');
+        }}
+      >
+        <label className="wide">
+          <span>Note (shown on the match)</span>
+          <input className="ds-input" maxLength={200} value={note} onChange={(e) => setNote(e.target.value)} />
+        </label>
+        <div className="ds-actions wide">
+          <button className="ds-btn" type="submit" disabled={busy}>
+            Save note
+          </button>
+          <button className="ds-btn ghost" type="button" onClick={onClose}>
+            Close
+          </button>
+        </div>
+      </form>
+    );
+  }
   return (
     <div className="ds-comp-stack">
       <div className="ds-actions">
         {stageLive && m.status !== 'done' && m.status !== 'void' && (
-          <button className="ds-btn" disabled={busy} onClick={() => void act('call')}>
+          <button className="ds-btn" disabled={busy} onClick={() => void act('call', { attempt: m.attempt })}>
             {m.status === 'called' ? 'Call again (new room)' : 'Call'}
           </button>
         )}
@@ -411,7 +448,7 @@ export function MatchDesk({
             </button>
           </>
         )}
-        {(m.status === 'done' || m.status === 'void') && (
+        {stageLive && (m.status === 'done' || m.status === 'void') && (
           <button className="ds-btn ghost" disabled={busy} onClick={() => window.confirm(`Reset ${m.label}?\n\nIts result is cleared and it goes back on the schedule.`) && void act('reset')}>
             Play again
           </button>
