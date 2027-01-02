@@ -618,7 +618,8 @@ const BASELINE = {
   // 2026-12-30: 1134.4 -> 504.91 (-629.5), MEASURED: the 2D physics engine left for its own chunk (`physics2d`),
   // fetched behind the page instead of before it.
   // The two together, MEASURED on the merged build: 528.6.
-  main: { gzip: 528.6 * 1000 },
+  // 2027-01-02: 528.6 -> 535.44, MEASURED with Zenith: PRs 140 to 148 merged (room links, kick and ban, held seats, ties).
+  main: { gzip: 535.44 * 1000 },
   // 2026-12-30: NEW, MEASURED: Rapier 2D (`rapier2d-*.js`). Unchanged bytes keep their name, so a deploy no longer
   // sends it again; the two sim workers import the same file.
   physics2d: { gzip: 626.57 * 1000 },
@@ -649,7 +650,8 @@ const BASELINE = {
   // build limits, folded starts). The last patch is 0.2 KB of it. Nothing new is imported.
   // 2026-12-30: 835.38 -> 207.39 (-627.99), MEASURED without Zenith on both sides (788.63 -> 160.64): the 2D engine is
   // the shared `physics2d` file now.
-  hostWorker: { gzip: 207.39 * 1000 },
+  // 2027-01-02: 207.39 -> 211.98, RAISED: kick, ban, held seats and the robot door in the shared `room.ts`. Nothing new is imported.
+  hostWorker: { gzip: 211.98 * 1000 },
   // 2026-10-07: NEW, MEASURED. `paceWorker-*.js` (see the route table): the server-safe sim and
   // Rapier 2D, the replay player and the curve. The same weight as the LAN host's sim, and like it
   // fetched only by somebody who uses it: a player with a pace on whose curve is not yet stored.

@@ -1,3 +1,23 @@
+# HANDOFF: 2027-01-02 (PRs 140, 141 and 143 to 148 reviewed, fixed and merged)
+
+**State: on alpha, server and site. `SIM_PATCH` stays 30. Four new migrations, `0067` to `0070`. Production has not been touched and needs the owner's go-ahead and a start time.** Owner: "Review the PRs from baron". All eight are BaronClaps's, who **has not signed the CLA** (`CONTRIBUTORS.md`).
+
+What each does, and what review changed (every fix has a check unless it says so):
+- **140 server safety.** A claimed Ko-fi payment can't be claimed again after its account is deleted, a signed-in player keeps the account's name in rooms, a socket with 4 MB unsent is dropped. Its new check stood outside a block, so `npm test` refused to run; it has one now.
+- **141 server checks.** A robot that does not fit is refused at the door. ⚠️ It refused half of the BIOBUZZ robots production can build: it searches further now, within 5% of the thread's time (`fitDoor.ts`). About a quarter of those are still refused until the page is refreshed. Also: a cleaned name could change when cleaned again, and the star reward waited for a later visit.
+- **143 accounts and records.** ⚠️ Deleting read the suspension, the paid months and the email before it locked the profile, so one saved in that moment was lost (`removeAccount`; `scripts/dbrace.ts`, real Postgres). Uploads work in Safari 15 again. The privacy text says what stays after a deletion, and `LEGAL_UPDATED` is 30 December 2026: **the owner has to read it before production.**
+- **144 rooms.** A teammate left in their seat by a network ban was refused when they reloaded. A phone offered Ban where the server always refuses it.
+- **145 GitHub tests.** `ci.yml` on every PR and push to alpha, `nightly.yml` once it is on `main`. tsx 4.23.15: with 4.23.0 the room workers never loaded under `npm run test:workers`, which passed anyway.
+- **146 loading and desktop.** The 2D engine is its own file, so `main` went from 1157 to 535 KB gzipped. Same physics to the bit. A record run whose engine failed twice offers a reload now. On a very slow line a replay link opens later than before (33 s against 28 s at 400 kbit/s).
+- **147 competitions.** ⚠️ A site closure decided every match by forfeit, and a player with two held matches never saw "your match is called". Both fixed, with "End qualifications" voiding matches before it refused. **A playoff match whose room closed three times now waits for the referee under both no-show rules** (`ROOM_STUCK`); it went to the better seed.
+- **148 setup pictures.** Nothing changed. On a phone the BIOBUZZ robot is cropped out of its card.
+
+Driven on the combined build, in Chromium: a room link opened while the engine was still loading, joining, reloading back into the seat, and the match starting for both.
+
+**Left, known:** kicked from a room, production's client keeps a frozen room screen (gone once it updates). Two staff entering different results: the last one wins. A name sweep for hidden characters exists and only an admin starts it: read its dry run first. `npm run physics:test` has 11 failures, the same on alpha before this.
+**Not checked:** Safari and Firefox, a real GitHub or Discord link, the desktop app on Windows and macOS.
+**Blocking the release:** three signatures (featurescript, johnlaur, BaronClaps), Vercel's Production variables, the privacy text, and the start time. `docs/releases/winter-update.md` is current.
+
 # HANDOFF: 2027-01-01 (PR 139 merged, driving through POLLEN is bulldozing, release prepared)
 
 **State: on alpha, server and site. `SIM_PATCH` 30. No new migration. Production has not been touched and needs the owner's go-ahead and a start time.** Owner: "Review all PRs and prepare for release."

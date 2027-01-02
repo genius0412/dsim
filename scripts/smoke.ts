@@ -31775,8 +31775,10 @@ const dumperSetup = (): RobotSetup => {
   );
 }
 
-check('server: a socket has a limit on what is queued for it',
-  /if \(ws\.bufferedAmount > MAX_SOCKET_BACKLOG\) \{[\s\S]{0,200}?ws\.terminate\(\);/.test(readFileSync('server/index.ts', 'utf8').replace(/\r\n/g, '\n')));
+{
+  check('server: a socket has a limit on what is queued for it',
+    /if \(ws\.bufferedAmount > MAX_SOCKET_BACKLOG\) \{[\s\S]{0,200}?ws\.terminate\(\);/.test(readFileSync('server/index.ts', 'utf8').replace(/\r\n/g, '\n')));
+}
 
 /** A SIGNED-IN SEAT KEEPS ITS ACCOUNT'S NAME: the join door sets it, and a room patch no longer replaces it. */
 {
