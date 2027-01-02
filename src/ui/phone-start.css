@@ -237,7 +237,11 @@
   background: var(--ds-stage-bg);
 }
 /* out of flow: a picture's own size never pushes the words off the card */
-.ph-choice > .art > * {
+.ph-choice > .art > picture {
+  display: contents;
+}
+.ph-choice > .art > :not(picture),
+.ph-choice > .art > picture > img {
   position: absolute;
   inset: 0;
   width: 100%;
