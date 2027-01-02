@@ -1,0 +1,67 @@
+name: CI
+
+# Runs on every pull request, on every push to alpha, and as the first step of a desktop release.
+# Holds no secret and no write token, so a pull request from a fork runs exactly the same checks.
+# Zenith is private: every job here builds with its stand-ins (docs/area/autos.md, "Building without
+# Zenith"), so the autonomous lanes that need the real packages skip themselves.
+on:
+  pull_request:
+  push:
+    branches: [alpha]
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # a new push to a pull request stops the run before it; nothing else is ever cancelled. By NUMBER:
+  # two forks can use the same branch name. Called from a release, `github` is the release's, so this
+  # is `ci-<its run id>` and never the release's own `desktop-release` group (which would deadlock).
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+env:
+  # no job here opens Electron
+  ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      # cheap first, so a typo is reported in the first minute
+      - run: npm run server:check
+      - run: npm run docaudit && npm run uiaudit && npm run contrast && npm run siteaudit
+      - run: npm run test:comp && npm run test:mm
+      - run: npm run build
+      - run: npm run bundleaudit
+      - run: npm run server:build && npm run server:bundle && npm run desktop:bundle
+      - run: npm run dbtest
+
+  shared:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: node scripts/smokeshard.mjs --shards=4
+
+  biobuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: node scripts/bbshard.mjs --shards=4 --quiet

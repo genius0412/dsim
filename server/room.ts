@@ -1693,10 +1693,10 @@ export class Room {
   private modQueued = new Set<string>();
 
   /** the free-text names a roster carries, as one string: the cheap "did this patch change
-   *  anything moderation cares about" test. ` ` separates the fields so text cannot slide
+   *  anything moderation cares about" test. `\x00` separates the fields so text cannot slide
    *  between two of them and hash the same. */
   private static nameFingerprint(p: LobbyPlayer): string {
-    return [p.name, p.teamName ?? '', p.spec.name ?? '', p.spec.teamName ?? ''].join(' ');
+    return [p.name, p.teamName ?? '', p.spec.name ?? '', p.spec.teamName ?? ''].join('\x00');
   }
 
   /** true when this room's results must NOT be written to the leaderboard/ELO DB — an

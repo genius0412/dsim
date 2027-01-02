@@ -163,6 +163,7 @@
 import { readdirSync, readFileSync, statSync, existsSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { join } from 'node:path';
+import { zenithMissing } from './zenith-fallback.mjs';
 
 // `BUNDLE_DIST` points the audit at another build: `scripts/robot-import/bundle.mjs` builds one
 // with the importer reachable, before the editor that will reach it exists.
@@ -1183,6 +1184,10 @@ console.log();
 
 let failed = 0;
 let ratcheted = 0;
+// without the private Zenith packages these routes build from stand-ins and are smaller: not a
+// shrink to lock in, since it would fail every build that has the packages. Growth still fails.
+const zenithRoutes = zenithMissing().length ? ['autos', 'hostWorker'] : [];
+if (zenithRoutes.length) console.log(`Zenith is not installed: not checking ${zenithRoutes.join(' and ')} for shrinkage.`);
 for (const [route, base] of Object.entries(BASELINE)) {
   const entries = byRoute.get(route) ?? [];
   const totalGzip = entries.reduce((sum, e) => sum + e.gzip, 0);
@@ -1196,7 +1201,7 @@ for (const [route, base] of Object.entries(BASELINE)) {
   }
   const tolerance = Math.max(base.gzip * 0.02, 4 * 1000);
   const over = totalGzip > base.gzip + tolerance;
-  const under = totalGzip < base.gzip * 0.95;
+  const under = totalGzip < base.gzip * 0.95 && !zenithRoutes.includes(route);
   const state = over ? 'FAIL' : under ? 'IMPROVED' : 'ok';
   if (over) failed++;
   if (under) ratcheted++;

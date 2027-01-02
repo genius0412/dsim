@@ -282,7 +282,7 @@ function text(v: unknown, max: number): string {
   // client sends, and throwing away a genuine view over somebody's odd input method would be a
   // worse outcome than a cleaned string.
   // eslint-disable-next-line no-control-regex
-  return v.replace(/[ -]/g, '').trim().slice(0, max);
+  return v.replace(/[\x00-\x1f\x7f]/g, '').trim().slice(0, max);
 }
 
 /**

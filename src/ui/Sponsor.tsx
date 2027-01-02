@@ -32,7 +32,8 @@ import { trackEvent } from '../analytics';
  *  either file has loaded, so nothing moves when they do — `npm run shiftaudit`
  *  fails on any element shifting more than 0.5px, and an image that sizes itself
  *  on load IS that shift. Toggling `src` from JS would also re-request on every
- *  theme change and flash. CSS picks the visible one; the other costs a decode.
+ *  theme change and flash. CSS picks the visible one; lazy keeps the
+ *  `display: none` one from downloading until a theme switch shows it.
  *
  *  ⚠️ THE IN-GAME CHIP THEMES TOO, even though the field underneath it never does.
  *  It is not the field the logo has to read against — it is the chip's own plate,
@@ -60,10 +61,11 @@ export function SponsorLogo({ h }: { h: number }) {
         width={w}
         height={h}
         alt={alt}
+        loading="lazy"
       />
       {/* the dark cut carries alt="" — the pair is ONE logo, and two identical alts
           would have a screen reader announce the sponsor twice on every surface */}
-      <img className="sponsor-logo on-dark" src={SPONSOR_LOGO_DARK} width={w} height={h} alt="" />
+      <img className="sponsor-logo on-dark" src={SPONSOR_LOGO_DARK} width={w} height={h} alt="" loading="lazy" />
     </span>
   );
 }

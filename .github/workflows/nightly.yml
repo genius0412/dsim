@@ -1,0 +1,32 @@
+name: Nightly
+
+# Too slow to hold up a pull request. GitHub runs a schedule only from the default branch, so this
+# file has to be on main; it tests alpha.
+on:
+  schedule:
+    - cron: '23 9 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  slow:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: room workers, run: 'npm run test:workers' }
+          - { name: competition end to end, run: 'npx tsx scripts/compe2e.ts' }
+          - { name: bot tiers, run: 'npm run test:ai -- --seeds 20' }
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: alpha, persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+        env: { ELECTRON_SKIP_BINARY_DOWNLOAD: '1' }
+      - run: ${{ matrix.run }}

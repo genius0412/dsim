@@ -761,6 +761,7 @@ the app. Nobody tags or uploads anything, and there is no version to bump.
 
 - **Dry run:** Actions > Release desktop build > Run workflow on any branch other than `main`
   builds all three, checks every asset is there (`collect`) and publishes nothing.
+- **Tests run first** (section 2c): with a red one there is no draft, no build and no release.
 - ⚠️ **The build jobs hold no write token** (2026-11-18). The builds are unsigned, so who can write a
   release is the whole of an update's integrity. The workflow is `contents: read`; `build` checks
   out with `persist-credentials: false`, packages with `--publish never` and uploads its files as
@@ -781,6 +782,18 @@ the app. Nobody tags or uploads anything, and there is no version to bump.
   `dist-electron/updater.cjs` (the package ships no node_modules). Verified 2026-11-16 with a
   test-identity NSIS install: 0.2.0 found 0.2.1 on a local feed, downloaded it, and installed it
   silently on quit.
+
+## 2c. What GitHub tests, and when (2026-12-30)
+
+- **`.github/workflows/ci.yml`**: every pull request, every push to `alpha`, and the first job of
+  every desktop release. Three jobs side by side: `checks` (server typecheck, the audits, `test:comp`,
+  `test:mm`, the client and server builds, `bundleaudit`, `dbtest`), `shared` (`scripts/smoke.ts`)
+  and `biobuzz` (`scripts/smoke-biobuzz/`). No secrets and a read-only token, so a fork's pull
+  request runs the same checks; without the Zenith packages the autonomous lanes skip themselves.
+- **`.github/workflows/nightly.yml`**: `alpha`, once a night: `test:workers`, `scripts/compe2e.ts` and
+  `test:ai -- --seeds 20`. GitHub reads a schedule only from the default branch, so it starts once the
+  file is on `main`.
+- Neither deploys anything: Fly deploys stay by hand (section 2a).
 
 ## 3. Local dev
 
