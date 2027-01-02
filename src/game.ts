@@ -361,6 +361,8 @@ export interface HudSnapshot {
   game: GameId;
   /** a WATCHER's HUD: no robot of its own, so no YOU tag, no robot card and no "click to drive" */
   spectator?: boolean;
+  /** the match ends at the AUTO buzzer (`World.runLength`), so later periods score nothing */
+  autoOnly?: true;
   /**
    * WHICH SOLVE THIS WORLD IS RUNNING ON (`'2d'` | `'3d'`), read off the world rather than off
    * the session so a spectator and a mid-match joiner answer it too. The in-match connection
@@ -3985,6 +3987,7 @@ export class GameController {
       chain,
       mode: w.mode,
       phase: w.match.phase,
+      ...(w.runLength === 'auto' ? { autoOnly: true as const } : {}),
       timeLeft: Math.max(0, w.match.phaseTimeLeft),
       alliance: a,
       motif: w.motif,

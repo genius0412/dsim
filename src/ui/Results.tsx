@@ -541,6 +541,8 @@ export function Results({
             ],
           ],
         ];
+  // AN AUTO-ONLY MATCH HAS NO LATER PERIODS: their rows would all read 0
+  if (hud.autoOnly) sections = sections.filter(([t, rows]) => t === 'PENALTIES' || t === 'AUTONOMOUS' || rows.some(([, v]) => v.some((n) => n !== 0)));
   if (single) {
     // NOBODY FOULS A RUN WITH NO OPPONENT, so the game's own line is always 0 here. What there is to say is
     // the run's own fouls: taken off a record's net score, and the other alliance's points in practice.

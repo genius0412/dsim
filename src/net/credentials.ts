@@ -77,7 +77,7 @@ export function trustedFor(url: string, allow: readonly string[]): boolean {
  *
  * A list, so adding a second one is a one-line change in the place somebody adding a
  * credential to the protocol will actually look. `authToken` is today's only member: the Neon
- * Auth JWT, attached by `LobbyClient.join`, `.spectate` and `.queue`.
+ * Auth JWT, attached by `LobbyClient.join`, `.spectate`, `.queue` and its lobby `rejoin`.
  *
  * Deliberately NOT a pattern like /token|auth/i. `queue` carries `party` — a challenge token —
  * which is issued BY the cloud FOR one specific pairing and is meaningless anywhere else; a

@@ -126,6 +126,18 @@ export function replaceRoute(url: string): void {
   shownId = currentEntry().id;
 }
 
+/** a note kept in the entry on screen: it survives a reload and Back/Forward, and is not in a copied address */
+const NOTE_KEY = 'dsimNote';
+export function noteEntry(note: object | null): void {
+  if (!webHistory) return;
+  const st = window.history.state;
+  window.history.replaceState({ ...(isObj(st) ? st : {}), [NOTE_KEY]: note }, '');
+}
+export function entryNote(): unknown {
+  const st: unknown = webHistory ? window.history.state : null;
+  return isObj(st) ? st[NOTE_KEY] : null;
+}
+
 /** declare how the NEXT page lands: at `anchor`, or at the top when the address did not change */
 export function arrive(anchor: string | null, again: boolean): void {
   pending = anchor || again ? { a: { kind: 'navigate', anchor, again }, id: shownId } : null;

@@ -2750,6 +2750,9 @@ button.ds-key:where(:not(:disabled)):active,
 .ds-popup > .ds-panel + .ds-panel {
   margin-top: 0;
 }
+.ds-popup > .ds-panel {
+  flex-shrink: 0; /* the popup scrolls; a panel that shrank hid its own foot */
+}
 /* ...and the trailing half, because the sibling rule above only fires when a panel is
    followed by ANOTHER panel. In Career the practice-replay panel is followed by the
    period picker, which is not one, so it had no gap below it at all and sat flush

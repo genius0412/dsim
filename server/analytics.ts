@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash, randomBytes } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
+import { isIPv6 } from 'node:net';
 import { RATE_SWEEP_EVERY_MS, sweepGate } from './sweepGate';
 import { dbEnabled, pool, q, tx, type Tx } from './db/pool';
 
@@ -98,6 +99,23 @@ export function clientIp(req: IncomingMessage): string {
   const one = (v: string | string[] | undefined): string =>
     (Array.isArray(v) ? v[0] : (v ?? '')).split(',')[0].trim();
   return one(req.headers['fly-client-ip']) || one(req.headers['x-forwarded-for']) || req.socket.remoteAddress || '';
+}
+
+/**
+ * THE NETWORK A CLIENT IS ON, for a ban that says it covers one: the address itself for IPv4 (an
+ * IPv4-mapped IPv6 address is the IPv4 one), and the /64 for IPv6, which is one household's or one
+ * device's and gives out a fresh address whenever it is asked.
+ */
+export function clientNetwork(req: IncomingMessage): string {
+  const ip = clientIp(req).replace(/%.*$/, '');
+  if (!isIPv6(ip)) return ip;
+  // the URL parser writes one spelling: lower case, hex groups, `::` for the longest run of zeros
+  const [head, tail] = new URL(`http://[${ip}]`).hostname.slice(1, -1).split('::');
+  const a = head ? head.split(':') : [];
+  const b = tail ? tail.split(':') : [];
+  const g = [...a, ...Array<string>(8 - a.length - b.length).fill('0'), ...b].map((x) => parseInt(x, 16));
+  if (g[5] === 0xffff && g.slice(0, 5).every((x) => x === 0)) return [g[6] >> 8, g[6] & 255, g[7] >> 8, g[7] & 255].join('.');
+  return `${g.slice(0, 4).map((x) => x.toString(16)).join(':')}::/64`;
 }
 
 /**

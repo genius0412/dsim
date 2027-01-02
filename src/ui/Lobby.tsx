@@ -23,7 +23,7 @@ import { roomJoinRegion } from '../net/roomRegion';
 import { takePendingLanRoom } from '../lan/pending';
 import type { ResumedRoom } from './roomReturn';
 import { WebSocketTransport, type Transport } from '../net/transport';
-import { LobbyClient, type MatchStart } from '../net/lobbyClient';
+import { LobbyClient, type MatchStart, type SeatClaim } from '../net/lobbyClient';
 import { ServerSession } from '../net/serverSession';
 import { coerceRoomSettings, roomCapacity, CUSTOM_ROOM_WATCHERS, ROOMS3_CAP, type RoomSettings, type BotPatch, type LobbyPlayer, type QueueMode, type RoomConfig, type ErrorCode, type RoomWatcher } from '../net/protocol';
 import type { NetSession } from '../net/session';
@@ -34,6 +34,8 @@ import { RoomScreen, type RoomBots, type RoomHostPanel } from './RoomScreen';
 import { PhoneRoom } from './PhoneRoom';
 import { useIsPhone } from './device';
 import { ConsoleHead } from './ConsoleHead';
+import { roomLinkUrl, roomScreenGone, roomWithoutAddress, showRoomAddress, dropRoomAddress } from './roomLink';
+import { madeByMyJoin } from './roomLinkRules';
 import { useEscape } from './useEscape';
 import { DISCORD_REGION } from '../net/discordActivity';
 import { roomServerHas, roomTakesImportedRobots, roomTakesImportSettings, roomTakesSandboxRobots, roomTakesImportVisuals, serverCaps } from '../net/api';
@@ -123,6 +125,13 @@ interface Props {
   autoJoinTyped?: boolean;
   /** `autoJoin` is to WATCH (a friend's room, a code from Watch): attach as a watcher, take no seat */
   autoJoinWatch?: boolean;
+  /** `autoJoin` is a code the player was GIVEN (typed, a Browse row, a link): a room nobody has open is
+   *  said, not made. Off for an invite, whose host may still be on the way in, and for a reload */
+  autoJoinFind?: boolean;
+  /** the settings the room had when this tab was last in it (a reload), for making it again if it is gone */
+  autoJoinSettings?: RoomSettings;
+  /** the seat this tab had in it (a reload), asked for before joining */
+  autoJoinSeat?: SeatClaim | null;
   /** the typed code turned out to be a duo-record room: the caller opens the record screen on it */
   onRecordCode?: (room: string, region?: string) => void;
   /** running as a Discord Activity — surfaces the in-room name / robot-name editor
@@ -173,6 +182,9 @@ const SLOW_CONNECT_MS = 5000;
 const IN_PROGRESS_RETRY_S = 10;
 /** debounce on writing the Discord identity back to `settings.spec` (see the effect) */
 const IDENTITY_SAVE_MS = 500;
+/** the room bar while the connection is down. The server holds a lobby seat for 45 s. */
+const RECONNECTING =
+  'Connection lost. Reconnecting… Changes you make are kept. If this takes over a minute, join again with the code.';
 /** the one line every connecting screen says while the transport retries */
 const STILL_CONNECTING = 'Still connecting to the game server. It keeps trying for about a minute.';
 /** how long a reaction bubble stays on its sender's card */
@@ -273,6 +285,9 @@ export function Lobby({
   onAutoJoinConsumed,
   autoJoinTyped = false,
   autoJoinWatch = false,
+  autoJoinFind = false,
+  autoJoinSettings,
+  autoJoinSeat,
   onRecordCode,
   discordActivity = false,
   group = '',
@@ -307,6 +322,8 @@ export function Lobby({
   /** the connect is slow enough to need saying so: `SLOW_CONNECT_MS`, or the transport
    *  telling us it dropped and is retrying. */
   const [slowConnect, setSlowConnect] = useState(false);
+  /** this room's host may kick and ban (`roster.kick`) */
+  const [mayKick, setMayKick] = useState(false);
   /**
    * THE ROOM'S PHYSICS IS NOT A CHOICE ANY MORE (owner ruling, 2026-09-18).
    *
@@ -331,7 +348,7 @@ export function Lobby({
    * have had to learn about it.
    */
   const [starting, setStarting] = useState<{ deadline: number; mode: QueueMode } | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<'code' | 'link' | null>(null);
   // One app, several regions: a shared room code only lands two people on the same machine
   // if they connect to the same one. JOINING an invite, that is not a choice — it is
   // wherever the host already is, and offering a picker there was the bug. Creating a room,
@@ -366,6 +383,15 @@ export function Lobby({
   /** this cloud server creates a PUBLIC room with imported robots off (`'imports2'`); an older one never did, so nothing changes there */
   const serverImports2Ref = useRef(false);
   const creatingRef = useRef(false);
+  /** the room being dialled is one the player was given a code for (`autoJoinFind`) */
+  const findRef = useRef(false);
+  /** the last settings each room this screen was in had: joining it again makes it with those if it is gone */
+  const keptRef = useRef<{ code: string; settings?: RoomSettings } | null>(null);
+  /** a seat this screen may still have in a room it is about to dial: `join` asks for it once */
+  const seatRef = useRef<(SeatClaim & { code: string }) | null>(null);
+  const keepSeat = (roomCode: string, seat?: SeatClaim | null): void => {
+    seatRef.current = seat ? { ...seat, code: roomCode } : null;
+  };
   useEffect(() => {
     let alive = true;
     void serverCaps().then((c) => {
@@ -630,6 +656,24 @@ export function Lobby({
   // Escape before this one (`RoomScreen`'s `SetupDrawer`, `useEscape`'s stack).
   useEscape(building ? () => setBuilding(false) : onCancel);
 
+  // THE DEVICE LOST ITS NETWORK. The browser can leave the socket "open" for most of a minute after
+  // that, so the room would look normal; the empty patch asks for a roster, which clears the notice.
+  useEffect(() => {
+    if (phase !== 'room' || lanActive()) return;
+    const down = (): void => setSlowConnect(true);
+    const up = (): void => {
+      if (lobbyRef.current?.transport.isOpen === false) return; // it is redialling and says so itself
+      if (spectatingRef.current) setSlowConnect(false);
+      else lobbyRef.current?.update({});
+    };
+    window.addEventListener('offline', down);
+    window.addEventListener('online', up);
+    return () => {
+      window.removeEventListener('offline', down);
+      window.removeEventListener('online', up);
+    };
+  }, [phase]);
+
   // The other half of the connecting signal: the FIRST attempt neither drops nor opens for
   // a while (a cold Fly machine, a suspended iframe waking up), and `onDown` above fires
   // only once the attempt has actually failed.
@@ -702,7 +746,8 @@ export function Lobby({
    * landed when the roster shows it; an in-socket move that has not landed waits for its own answer
    * (its refusal is an `error`), and a side change by `update` is given until `sideTimerRef` fires.
    */
-  function applyRoster(list: LobbyPlayer[], host: string, set: RoomSettings | undefined, ws: RoomWatcher[] | undefined, myClientId: string): void {
+  function applyRoster(list: LobbyPlayer[], host: string, set: RoomSettings | undefined, ws: RoomWatcher[] | undefined, myClientId: string, kick = false): void {
+    setMayKick(kick);
     setRoomSet(set);
     setPlayers(list);
     setHostId(host);
@@ -742,8 +787,14 @@ export function Lobby({
 
   /** create a brand-new room with a freshly generated code (you host it) */
   function createRoom(): void {
-    creatingRef.current = serverRooms2 && !isRecord;
-    join(generateRoomCode());
+    makeRoom(generateRoomCode());
+  }
+  /** ⚠️ ALWAYS WITH ITS SETTINGS: a room made without them is the old kind, with no settings panel. Only a
+   *  LAN server is asked first; the cloud's answer can be missing just because it was restarting. */
+  function makeRoom(roomCode: string): void {
+    creatingRef.current = !isRecord && (serverRooms2 || !lanActive());
+    findRef.current = false;
+    join(roomCode);
   }
 
   /** a duo-record partner joins the room their host's code names */
@@ -754,6 +805,7 @@ export function Lobby({
       setPhase('error');
       return;
     }
+    findRef.current = true;
     join(c);
   }
 
@@ -792,7 +844,10 @@ export function Lobby({
     // WHAT THIS ATTEMPT KNOWS ABOUT THE HOST'S IMPORTED-ROBOTS SETTING, before any roster says: a room
     // refused at the door this tab session, or a PUBLIC room being created here (it starts off, on a
     // server that says so). Another room's roster is not this one's, so a fresh join forgets it.
-    if (!how.inRoom) roomSetRef.current = undefined;
+    if (!how.inRoom) {
+      roomSetRef.current = undefined;
+      rosterPrevRef.current = null; // or its host reads as a change of host
+    }
     forcedOffRef.current = hostOffRooms.has(roomCode) || (creatingRef.current && listed && signedIn && serverImports2Ref.current);
     /**
      * A TAB-HOSTED LAN ROOM ARRIVES ALREADY CONNECTED.
@@ -846,11 +901,15 @@ export function Lobby({
     // tag the room with the Discord Activity group (if any) so it shows in this
     // activity's lobby browser. The server only applies it when CREATING the room;
     // an existing room keeps its creator's group.
-    const lobby = wire(transport, roomCode);
+    // a room this screen was already in is not looked for: a server that restarted has none of them yet
+    const find = findRef.current && !adopted && !lanActive() && !group && !how.inRoom && keptRef.current?.code !== roomCode;
+    const lobby = wire(transport, roomCode, find);
+    const seat = seatRef.current?.code === roomCode ? seatRef.current : null;
+    seatRef.current = null;
     if (how.spectate) lobby.spectate(roomCode, name.trim() || undefined);
     // a fresh join of an ordinary room lands where the open seats are (`'rooms3'`; an older server
     // ignores the flag); a seat picked from the watchers keeps the side that was picked
-    else lobby.join(roomCode, myPlayer(how.alliance), roomConfig(), group || undefined, !how.alliance && !isRecord);
+    else lobby.join(roomCode, myPlayer(how.alliance), roomConfig(roomCode, find), group || undefined, !how.alliance && !isRecord, find, seat && { clientId: seat.clientId, seatToken: seat.seatToken });
   }
 
   /**
@@ -917,7 +976,10 @@ export function Lobby({
 
   /** carry the selected game so the room builds the right world (defaults to the caller's
    *  config game if it pinned one, else the player's setting) */
-  function roomConfig(): RoomConfig {
+  function roomConfig(roomCode = code, find = false): RoomConfig {
+    const kept = keptRef.current?.code === roomCode ? keptRef.current.settings : undefined;
+    // an invite can arrive before its host does, so it carries a shape too; a room that exists ignores it
+    const shape = creatingRef.current || (autoEntry && config.kind === 'versus' && !find && !group && !lanActive());
     return {
       ...config,
       game: config.game ?? settings.game,
@@ -936,9 +998,11 @@ export function Lobby({
        */
       physics: physicsOffered ? '3d' : undefined,
       // Public shows in Browse rooms (`Room.listing` lists it only while its host is signed in)
-      settings: creatingRef.current
+      settings: kept
+        ? kept
+        : shape
         ? coerceRoomSettings('versus', undefined, {
-            preset: setup,
+            preset: autoEntry ? 'casual-2v2' : setup,
             listed: listed && signedIn,
             runLength: serverAutoOnly ? settings.runLength : undefined,
           })
@@ -952,7 +1016,7 @@ export function Lobby({
    * handlers rather than drifting apart. The difference between them is only the frame sent
    * afterwards: `join` for a seat we do not have, `resume` for one we already do.
    */
-  function wire(transport: Transport, roomCode: string): LobbyClient {
+  function wire(transport: Transport, roomCode: string, find = false): LobbyClient {
     const lobby = new LobbyClient(transport);
     lobbyRef.current = lobby;
     setRobotRefused(null);
@@ -980,13 +1044,33 @@ export function Lobby({
      */
     transport.onDown(() => setSlowConnect(true));
 
-    lobby.on('roster', (list, host, set, ws) => {
+    /** an older server opens an empty room under a code nobody has open: leave it and say so */
+    const nobodyThere = (): void => {
+      lobby.dispose();
+      setError('No room with that code.');
+      setErrorCode('no_room');
+      setPhase('error');
+    };
+    /** the seat the last roster was for: another one means this client has just joined, again after a restart */
+    let seated = '';
+    lobby.on('roster', (list, host, set, ws, kick) => {
       if (lobbyRef.current !== lobby) return;
+      const joined = seated !== lobby.clientId;
+      seated = lobby.clientId;
+      if (find && phaseRef.current === 'connecting' && madeByMyJoin(list, host, ws?.length ?? 0, lobby.clientId)) return nobodyThere();
       seatTryRef.current = false; // whatever was asked for has been answered
-      applyRoster(list, host, set, ws, lobby.clientId);
+      applyRoster(list, host, set, ws, lobby.clientId, kick);
       setSlowConnect(false); // whatever it was, we are talking to the room again
       setError(''); // an in-room refusal (see 'error') is answered by the room moving on
       setPhase((p) => (p === 'connecting' ? 'room' : p));
+      const was = keptRef.current?.code === roomCode ? keptRef.current.settings : undefined;
+      // this join made the room again: a new room takes only its preset, visibility and run length, so its
+      // seats and sides go back the way a host changes them
+      if (set && was && joined && madeByMyJoin(list, host, ws?.length ?? 0, lobby.clientId)) {
+        lobby.roomSettings({ perAlliance: was.perAlliance, teamSwitch: was.teamSwitch });
+        if (was.importedRobots === 'off') lobby.roomSettings({ importedRobots: 'off' });
+      }
+      if (set && !group && !lanActive()) keptRef.current = { code: roomCode, settings: set };
     });
     lobby.on('react', (from, k) => {
       if (lobbyRef.current !== lobby) return;
@@ -1016,6 +1100,27 @@ export function Lobby({
     });
     lobby.on('error', (msg, code) => {
       if (lobbyRef.current !== lobby) return; // the last word of a socket this screen already left
+      // THE HOST PUT US OUT. The socket goes too, so nothing reconnects by itself: coming back after a
+      // kick is the player's own press.
+      if (code === 'kicked' || code === 'banned' || code === 'other_tab') {
+        // ANOTHER TAB OF THIS BROWSER HAS THE SEAT NOW (a duplicated tab). The same: the two would take it
+        // from each other for ever, so this one stops and says so. USE THIS TAB asks for the seat.
+        if (code === 'other_tab') keepSeat(roomCode, lobby.heldSeat);
+        lobby.dispose();
+        dropRoomAddress(); // nor does a reload
+        movingRef.current = null;
+        seatTryRef.current = false;
+        spectatingRef.current = false;
+        setSpectating(false);
+        setPending(null);
+        setSetupOpen(false);
+        setSetupBot(null);
+        setSlowConnect(false);
+        setError(msg);
+        setErrorCode(code);
+        setPhase('error');
+        return;
+      }
       /*
        * AN IN-SOCKET SEAT MOVE (`'rooms3'`) THE ROOM REFUSED. The server asks the refusing door's
        * cap before giving up the old role, so usually nothing changed; when it had (somebody took
@@ -1145,7 +1250,8 @@ export function Lobby({
          network. The cloud keeps its socket open after a refusal, which is why it never
          showed. The first thing said stands. */
       if (!startedRef.current && !refusedRef.current) {
-        setError('Lost connection to the game server.');
+        keepSeat(roomCode, lobby.heldSeat);
+        setError(lobby.clientId ? 'Lost connection to the game server.' : 'Couldn’t reach the game server. Check your connection and try again.');
         setPhase('error');
       }
     });
@@ -1216,7 +1322,7 @@ export function Lobby({
     setPhase('room');
     setMyId(resume.clientId);
     // the roster the room sent with the recycle landed on the match's session; draw it now
-    if (resume.roster) applyRoster(resume.roster.players, resume.roster.hostId, resume.roster.settings, resume.roster.watchers, resume.clientId);
+    if (resume.roster) applyRoster(resume.roster.players, resume.roster.hostId, resume.roster.settings, resume.roster.watchers, resume.clientId, resume.roster.kick);
     const lobby = wire(resume.transport, resume.code);
     if (resume.spectator) {
       // A WATCHER COMES BACK AS A WATCHER. It used to be handed the driver's resume: no side
@@ -1260,6 +1366,10 @@ export function Lobby({
         spectatingRef.current = true;
         setSpectating(true);
       }
+      creatingRef.current = false;
+      findRef.current = autoJoinFind;
+      if (autoJoinSettings) keptRef.current = { code: autoJoin, settings: autoJoinSettings };
+      keepSeat(autoJoin, autoJoinSeat);
       join(autoJoin, autoJoinRegion, autoJoinWatch ? { spectate: true } : {});
       onAutoJoinConsumed?.();
     }
@@ -1310,6 +1420,34 @@ export function Lobby({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [group, autoEntry, phase, errorCode, code]);
 
+  /** a room with an address: not a record run, an activity's, or one on a LAN, which no link can reach */
+  const linkable = phase === 'room' && !!code && config.kind === 'versus' && !group && !lanActive() && lobbyRef.current?.transport instanceof WebSocketTransport;
+  const linkRegion = multiServer() ? region || undefined : undefined;
+  useEffect(() => {
+    if (phase !== 'room' || !code) return;
+    if (!linkable) {
+      roomWithoutAddress(code.toUpperCase());
+      return roomScreenGone;
+    }
+    // stamped again while in the room, so "the last ten minutes" counts from leaving it, however it was left
+    const stamp = (): void => showRoomAddress({ code: code.toUpperCase(), name, settings: roomSet, watch: spectating || undefined, seat: spectating ? null : lobbyRef.current?.heldSeat }, linkRegion);
+    stamp();
+    const t = window.setInterval(stamp, 30_000);
+    return () => {
+      window.clearInterval(t);
+      roomScreenGone();
+    };
+  }, [phase, linkable, code, linkRegion, name, roomSet, spectating]);
+  // through `copyText`, and the tick only on a copy that actually happened: this lobby is reachable over a
+  // plain-http LAN origin, where the Clipboard API does not exist, and in a locked-down embed (the Discord
+  // activity) a blocked copy shows no tick either. The code is on screen beside the button either way.
+  const copyRoom = (what: 'code' | 'link', text: string): void =>
+    copyText(text, (ok) => {
+      if (!ok) return;
+      setCopied(what);
+      window.setTimeout(() => setCopied(null), 1500);
+    });
+
   /** change side (a seated driver): drawn at once, put back with a line if the room drops it */
   const setAlliance = (alliance: Alliance): void => {
     const lobby = lobbyRef.current;
@@ -1322,7 +1460,8 @@ export function Lobby({
     sideTimerRef.current = window.setTimeout(() => {
       if (pendingRef.current !== move) return;
       setPending(null);
-      setSeatNote({ to: alliance, text: 'That seat was taken.' });
+      // while the connection is down nobody has answered: the move is sent again when it is back
+      if (lobby.transport.isOpen !== false) setSeatNote({ to: alliance, text: 'That seat was taken.' });
     }, SIDE_ANSWER_MS);
   };
   const toggleReady = (): void => lobbyRef.current?.update({ ready: !me?.ready });
@@ -1593,8 +1732,8 @@ export function Lobby({
     return (
       <Room
         title={create ? roomTitle(false, listed && signedIn) : 'Room'}
-        code={code ? code.toUpperCase() : '······'}
-        copied={false}
+        code="" // held back until the room answers: a code copied before that may name nothing
+        copied={null}
         onCopy={() => {}}
         onLeave={onCancel}
         players={[]}
@@ -1641,7 +1780,35 @@ export function Lobby({
           <div className="ds-console-in narrow">
             <ConsoleHead title={joiningGroup ? 'Discord lobby' : 'Room'} />
             <div className="ds-panel ds-panel-body stack">
-              {phase === 'error' && errorCode === 'in_progress' ? (
+              {phase === 'error' && errorCode === 'no_room' ? (
+                <>
+                  <p className="ds-form-err">⚠ No room with that code</p>
+                  <p className="ds-hint">
+                    {code.toUpperCase()} isn’t open{linkRegion ? ` in ${gameServers().find((s) => s.region === region)?.label ?? 'that region'}` : ''}. It
+                    may have closed. Check the code{linkRegion ? ' and the region' : ''} with whoever sent it.
+                  </p>
+                  <div className="ds-actions">
+                    <button
+                      className="ds-cta"
+                      onClick={() => {
+                        lobbyRef.current?.dispose();
+                        makeRoom(code);
+                      }}
+                    >
+                      Make a room with this code
+                    </button>
+                    <button
+                      className="ds-btn"
+                      onClick={() => {
+                        lobbyRef.current?.dispose();
+                        join(code, region);
+                      }}
+                    >
+                      Try again
+                    </button>
+                  </div>
+                </>
+              ) : phase === 'error' && errorCode === 'in_progress' ? (
                 /* NOT AN ERROR, A QUEUE. The room is running a match and will open again on
                    its own, so this reads as a wait rather than a red line — and the waiting
                    is done for them (see the retry effect). The button is what somebody who
@@ -1684,7 +1851,8 @@ export function Lobby({
                       Change the season on the home page, then join this code again.
                     </p>
                   )}
-                  <div className="ds-actions">
+                  {/* a banned code and another season's room refuse the same press the same way */}
+                  {errorCode !== 'banned' && (errorCode !== 'game_mismatch' || joiningGroup) && <div className="ds-actions">
                     <button
                       className="ds-cta"
                       onClick={() => {
@@ -1693,9 +1861,9 @@ export function Lobby({
                         join(code, autoJoinRegion, { spectate: spectatingRef.current });
                       }}
                     >
-                      TRY AGAIN
+                      {errorCode === 'other_tab' ? 'USE THIS TAB' : errorCode === 'kicked' ? 'JOIN AGAIN' : 'TRY AGAIN'}
                     </button>
-                  </div>
+                  </div>}
                 </>
               ) : (
                 <>
@@ -1964,6 +2132,7 @@ export function Lobby({
           tiers: botTiers,
           tier: botTier,
           onTier: setBotTier,
+          waiting: slowConnect,
           // a `'rooms3'` server seats it on the side it was pressed on; an older one on the emptier side
           onAdd: (a, tier) => lobbyRef.current?.addBot(tier ?? botTier, serverRooms3 ? a : undefined),
           onRemove: (id) => lobbyRef.current?.removeBot(id),
@@ -2061,7 +2230,7 @@ export function Lobby({
 
   const regionLabel = multiServer() && !lanActive() ? gameServers().find((sv) => sv.region === region)?.label : undefined;
   const anyOpen = seatFree(players, roomSet, capacity, 'red') || seatFree(players, roomSet, capacity, 'blue');
-  const startWarn = !startLegal
+  const startWarn = slowConnect ? RECONNECTING : !startLegal
     ? 'Your start position isn’t legal for this chassis. Open Setup to fix it.'
     : isHost && restartPending
       ? 'Server is restarting shortly. Starting is paused for a moment.'
@@ -2090,17 +2259,8 @@ export function Lobby({
         code={code.toUpperCase()}
         region={regionLabel}
         copied={copied}
-        onCopy={() =>
-          // through `copyText`, and the tick only on a copy that actually happened: this lobby is
-          // reachable over a plain-http LAN origin, where the Clipboard API does not exist, and in a
-          // locked-down embed (the Discord activity) a blocked copy shows no tick either. The code
-          // is on screen beside the button either way.
-          copyText(code.toUpperCase(), (ok) => {
-            if (!ok) return;
-            setCopied(true);
-            window.setTimeout(() => setCopied(false), 1500);
-          })
-        }
+        onCopy={() => copyRoom('code', code.toUpperCase())}
+        onCopyLink={linkable ? () => copyRoom('link', roomLinkUrl(settings.game, code, linkRegion)) : undefined}
         onInvite={signedIn && !lanActive() ? () => setInviteSignal((n) => n + 1) : undefined}
         onLeave={onCancel}
         notice={roomNotice}
@@ -2130,6 +2290,8 @@ export function Lobby({
         }}
         canMove={(p) => hostMoveOffered(p, roomSet, { isHost, record: isRecord })}
         onMove={(id, a) => lobbyRef.current?.moveMember(id, a)}
+        onKick={mayKick && isHost && !spectating ? (id, ban) => lobbyRef.current?.removeMember(id, ban) : undefined}
+        guestBan={!group}
         bots={bots}
         host={hostPanel}
         outline={
@@ -2146,11 +2308,11 @@ export function Lobby({
           error: error || robotRefused?.msg || null,
           ready:
             me && !spectating
-              ? { on: me.ready, disabled: !startLegal && !me.ready, onClick: toggleReady }
+              ? { on: me.ready, disabled: slowConnect || (!startLegal && !me.ready), onClick: toggleReady }
               : undefined,
           start:
             isHost && me && !spectating
-              ? { label: isRecord ? 'START RUN' : 'START MATCH', disabled: !canStart, onClick: () => lobbyRef.current?.start() }
+              ? { label: isRecord ? 'START RUN' : 'START MATCH', disabled: slowConnect || !canStart, onClick: () => lobbyRef.current?.start() }
               : undefined,
         }}
         drawerTitle={botOpen?.bot ? `${botLabel(botOpen.bot)} bot setup` : 'Your setup'}

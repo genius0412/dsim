@@ -3,7 +3,7 @@ import type { Alliance } from '../types';
 import { ROOM_REACTIONS, type LobbyPlayer, type RoomSettings } from '../net/protocol';
 import { isImportedSpec } from '../net/imported';
 import { BadgeMarks } from './BadgeMark';
-import { HostPanel, SetupDrawer, type RoomScreenProps } from './RoomScreen';
+import { BanDialog, HostPanel, SetupDrawer, type RoomScreenProps } from './RoomScreen';
 import { SupporterBadge } from './SupporterBadge';
 import { botLabel } from './SoloSetup';
 import { canTakeSeat, seatMap, watchBlocked } from './lobbyRules';
@@ -51,6 +51,8 @@ const roomShape = (s: RoomSettings | undefined, capacity: number): [string, stri
  */
 export function PhoneRoom(props: RoomScreenProps) {
   const { players, settings, capacity, pending, myId, spectating, bar, bots } = props;
+  /** the player a ban is being asked about */
+  const [banning, setBanning] = useState<LobbyPlayer | null>(null);
   /** what the open sheet is about: a seat's holder, an open side, or one of the panel's buttons */
   const [sheet, setSheet] = useState<{ id: string } | { open: Alliance } | 'settings' | 'react' | 'watch' | null>(null);
   const close = (): void => setSheet(null);
@@ -88,6 +90,10 @@ export function PhoneRoom(props: RoomScreenProps) {
     } else if (props.isHost && props.canMove(p)) {
       add('move', `Move to ${to}`, () => props.onMove(p.clientId, to), isFull(to));
     }
+    if (props.onKick && !mine && !p.bot) {
+      add('kick', `Kick ${p.name}`, () => props.onKick?.(p.clientId, false));
+      if (p.account || props.guestBan !== false) add('ban', `Ban ${p.name}`, () => setBanning(p));
+    }
     if (p.bot && bots) {
       if (bots.onSetup) add('bot', 'Bot setup', () => bots.onSetup?.(p.clientId));
       else
@@ -95,7 +101,7 @@ export function PhoneRoom(props: RoomScreenProps) {
           add(`tier-${t}`, `Make it a ${t} bot`, () => {
             bots.onRemove(p.clientId);
             bots.onAdd(p.alliance, t);
-          });
+          }, bots.waiting);
       add('remove', 'Remove the bot', () => bots.onRemove(p.clientId));
     }
     if (props.outline && !p.bot && p.clientId !== myId && isImportedSpec(p.spec))
@@ -118,7 +124,7 @@ export function PhoneRoom(props: RoomScreenProps) {
           <SupporterBadge supporter={p.supporter} role={p.role} />
           <BadgeMarks badges={p.badges} />
           {p.clientId === props.hostId && <span className="host">Host</span>}
-          <span className={p.ready ? 'st on' : 'st'}>{p.ready3d === false ? 'Loading' : p.ready ? 'Ready' : 'Not ready'}</span>
+          <span className={p.ready ? 'st on' : 'st'}>{p.away ? 'Reconnecting' : p.ready3d === false ? 'Loading' : p.ready ? 'Ready' : 'Not ready'}</span>
         </span>
         <span className="ph-seat-sub">
           <span>{[p.bot ? null : p.spec.name, props.startLabel(p)].filter(Boolean).join(' · ')}</span>
@@ -158,7 +164,7 @@ export function PhoneRoom(props: RoomScreenProps) {
     );
     const go = take && bots ? () => setSheet({ open: a }) : take ? () => props.onTake(a) : bots ? () => bots.onAdd(a) : null;
     return go ? (
-      <button key={`open-${i}`} type="button" className={`ph-seat open ${a}`} onClick={go}>
+      <button key={`open-${i}`} type="button" className={`ph-seat open ${a}`} disabled={!take && bots?.waiting} onClick={go}>
         {inner}
       </button>
     ) : (
@@ -201,9 +207,16 @@ export function PhoneRoom(props: RoomScreenProps) {
           <span aria-hidden="true">←</span>
         </button>
         <h1>{props.title}</h1>
-        <button type="button" className="ds-btn ph-key ph-room-code" onClick={props.onCopy} aria-label={`Copy the room code, ${props.code.split('').join(' ')}`}>
-          {props.code} · {props.copied ? 'Copied' : 'Copy'}
-        </button>
+        {props.code && (
+          <button type="button" className="ds-btn ph-key ph-room-code" onClick={props.onCopy} aria-label={`Copy the room code, ${props.code.split('').join(' ')}`}>
+            {props.code} · {props.copied === 'code' ? 'Copied' : 'Copy'}
+          </button>
+        )}
+        {props.onCopyLink && (
+          <button type="button" className="ds-btn ph-key" onClick={props.onCopyLink}>
+            {props.copied === 'link' ? 'Copied' : 'Copy link'}
+          </button>
+        )}
         {props.onInvite && (
           <button type="button" className="ds-btn ph-key" onClick={props.onInvite}>
             Invite
@@ -276,7 +289,7 @@ export function PhoneRoom(props: RoomScreenProps) {
               Take this seat
             </button>
             {bots?.tiers.map((t) => (
-              <button key={t} type="button" className="ds-btn ph-btn" onClick={act(() => bots.onAdd(sheet.open, t))}>
+              <button key={t} type="button" className="ds-btn ph-btn" disabled={bots.waiting} onClick={act(() => bots.onAdd(sheet.open, t))}>
                 Add {t === 'easy' ? 'an' : 'a'} {t} bot
               </button>
             ))}
@@ -311,6 +324,7 @@ export function PhoneRoom(props: RoomScreenProps) {
           </ul>
         </PhoneSheet>
       )}
+      {banning && <BanDialog player={banning} onBan={() => props.onKick?.(banning.clientId, true)} onClose={() => setBanning(null)} />}
       {props.drawerOpen && (
         <SetupDrawer title={props.drawerTitle} onClose={props.onCloseDrawer}>
           {props.drawer}
