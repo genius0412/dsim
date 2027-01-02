@@ -30,6 +30,7 @@ to production**, or it is taken out or written again. One signature covers every
 
 - featurescript — GitHub @featurescript — pending (PRs 137 and 138, and earlier 118, 120 and 124)
 - johnlaur — GitHub @johnlaur — pending (PR 132)
+- Baron — GitHub @BaronClaps — pending (PRs 140, 141 and 143 to 148, and the earlier work listed below)
 
 ## Pre-CLA contributors (agreement pending)
 

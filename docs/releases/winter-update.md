@@ -1,6 +1,6 @@
 # Winter update release (alpha → main)
 
-Prepared 2026-12-25, checked against the 2027-01-01 build (`SIM_PATCH` 30). Nothing here has been
+Prepared 2026-12-25, checked against the 2027-01-02 build (`SIM_PATCH` 30). Nothing here has been
 published or deployed.
 
 Alpha already has `main` (`49f6fc14`) as an ancestor, so `main` fast-forwards to it. If `main` has moved
@@ -14,9 +14,9 @@ since, merge it in again and run the gates again before going on.
    that, cut their lines too.
 2. **DECIDED 2026-12-25: BIOBUZZ opens Act 3 · Season 1.** Contact, fouls and the intake all changed. DECODE
    and Chain Reaction do not roll. The planned day, 26 December 2026, has passed. **Pick a new one.**
-3. **Two contributors have not signed the CLA** (`CONTRIBUTORS.md`, “Merged into alpha, not signed yet”).
+3. **Three contributors have not signed the CLA** (`CONTRIBUTORS.md`, “Merged into alpha, not signed yet”).
    They sign before the release, or their changes come out. Ranked decay, the free brief push in G408 and the
-   AprilTag stickers are among them. If decay or the free push comes out, cut its lines below.
+   AprilTag stickers are among them, and so are PRs 140 to 148 (BaronClaps). If decay or the free push comes out, cut its lines below.
 4. **The robot importer stays on alpha** (`IMPORTER_CHANNELS` in `src/net/imported.ts`). Nothing below
    mentions it. Sandbox robots are not behind that gate and do ship.
 5. **Self-updating desktop app: checked 2026-12-25.** The workflow has run twice by hand, on `alpha`: the
@@ -36,7 +36,9 @@ client-first order was for Act 2 only.
 - **Before the merge**, check that Vercel's Production scope has the variables `docs/deploy.md` lists for it. A
   missing one fails the build, and the old site stays up against the new server.
 - **The server deploy is not optional.** Sandbox robots in rooms, G408, cards, Browse rooms, ranked decay and
-  seven migrations (`0059` to `0063`, `0065` and `0066`) are all server side.
+  eleven migrations (`0059` to `0063` and `0065` to `0070`) are all server side.
+- **Do not roll the server back once it is up** unless you must: the old server runs on the new tables, but drops the paid
+  months of a supporter who deleted their account and came back.
 - A client on the new build talking to the old server keeps its sandbox robot out of rooms and sends the
   last standard robot instead, so a gap between the two deploys is safe.
 - **Roll BIOBUZZ into Act 3 after the server is verified, with maintenance still up**: admin console, Acts and
@@ -48,7 +50,7 @@ client-first order was for Act 2 only.
   closes with nothing lost. Its rules are in the BIOBUZZ note below: do not publish
   `2026-12-26-ranked-decay.md` as well.
 - `BALANCE_VERSION` stays 4, `SIM_VERSION` goes 4 → 7, `SIM_PATCH` 8 → 30, `REPLAY_FORMAT` 2 → 7 and the
-  terms go from 25 September to 28 November 2026. Only the Act 3 roll resets anything, and only in BIOBUZZ.
+  terms go from 25 September to 30 December 2026. Only the Act 3 roll resets anything, and only in BIOBUZZ.
 - START NEW ACT publishes its own `act` announcement, so edit that one. After a roll with `announce=0`, publish it first: title `BIOBUZZ · Act 3 · Season 1`, tagline
   `A NEW ACT BEGINS`, body “Record boards and ranked ratings start fresh. Act 2’s boards stay viewable.”
 - Publish the patch notes after the deploy is verified. They are live to everybody at once.
@@ -151,6 +153,7 @@ Admin console, kind `patch`, tagline empty, one entry per game. Paste everything
 - **Home and Play are new.** Your robot stands on the field, and every mode is one click away.
 - **Full prediction is the default online**: every robot and element responds at once. To pick a lighter one, go to Configure, Network.
 - **Browse rooms**: make your room Public and anyone can find it.
+- **Share a room with a link.** The host can kick or ban, and a dropped connection keeps your seat for 45 seconds.
 - **Competitions**: when one is open, sign up and follow its matches from Play.
 - **A new room screen**: pick sides, set up bots, or switch to watching.
 - **A new results screen** keeps the breakdown, the penalties and your rating change in one place.
@@ -159,6 +162,7 @@ Admin console, kind `patch`, tagline empty, one entry per game. Paste everything
 - **Pace** shows how far you are ahead of or behind your best, the world record or a replay.
 - **Brake or Coast** at zero power, hold or toggle for each button, and separate drive and turn curves for sticks.
 - **Friends never meet in ranked**, and rated 1v1 challenges are gone.
+- **Ties** show as ties in your match history, and both drivers see a duo run.
 ```
 
 ### DECODE, title `DECODE · Winter update`
@@ -207,6 +211,7 @@ Admin console, kind `patch`, tagline empty, one entry per game. Paste everything
 - **DSIM Wrapped 2026** is on Home. Sign in to see yours.
 - **Home and Play are new.** Your robot stands on the field, and every mode is one click away.
 - **Browse rooms**: make your room Public and anyone can find it.
+- **Share a room with a link.** The host can kick or ban, and a dropped connection keeps your seat for 45 seconds.
 - **Competitions**: when one is open, sign up and follow its matches from Play.
 - **A new room screen**: pick sides, set up bots, or switch to watching.
 - **A new results screen** keeps the breakdown, the penalties and your rating change in one place.
@@ -215,6 +220,7 @@ Admin console, kind `patch`, tagline empty, one entry per game. Paste everything
 - **Auto and TeleOp boards** beside Total, for records set from now on. Custom rooms can play AUTO only.
 - **Pace** shows how far you are ahead of or behind your best, the world record or a replay.
 - **Friends never meet in ranked**, and rated 1v1 challenges are gone.
+- **Ties** show as ties in your match history, and both drivers see a duo run.
 ```
 
 ### Chain Reaction, title `Chain Reaction · Winter update`
@@ -254,6 +260,7 @@ Admin console, kind `patch`, tagline empty, one entry per game. Paste everything
 - **DSIM Wrapped 2026** is on Home. Sign in to see yours.
 - **Home and Play are new.** Your robot stands on the field, and every mode is one click away.
 - **Browse rooms**: make your room Public and anyone can find it.
+- **Share a room with a link.** The host can kick or ban, and a dropped connection keeps your seat for 45 seconds.
 - **Competitions**: when one is open, sign up and follow its matches from Play.
 - **A new room screen**: pick sides, set up bots, or switch to watching.
 - **A new results screen** keeps the breakdown, the penalties and your rating change in one place.
@@ -261,6 +268,7 @@ Admin console, kind `patch`, tagline empty, one entry per game. Paste everything
 - **Auto and TeleOp boards** beside Total, for records set from now on. Custom rooms can play AUTO only.
 - **Pace** shows how far you are ahead of or behind your best, the world record or a replay.
 - **Friends never meet in ranked**, and rated 1v1 challenges are gone.
+- **Ties** show as ties in your match history, and both drivers see a duo run.
 ```
 
 ## 4. DSIM Discord
