@@ -68,6 +68,7 @@ export function drawBiobuzzBalls(
   world: World,
   screenUp: Vec2,
   localRobotId?: number,
+  hideShotPath = false,
 ): void {
   // SHADOWS FIRST, all of them, so a shadow never lands on top of an element that is lower
   // than the one casting it.
@@ -95,7 +96,7 @@ export function drawBiobuzzBalls(
   drawBiobuzzReachCue(ctx, world, localRobotId);
   // Drawn only when the shot would actually go in (`drawShot.ts` / `shotPath.ts`). It is an
   // instrument, so nothing on the field is allowed to sit on top of it.
-  drawBiobuzzShotPath(ctx, world, screenUp, localRobotId);
+  if (!hideShotPath) drawBiobuzzShotPath(ctx, world, screenUp, localRobotId);
 }
 
 /** the batched colour passes over every loose element `pick` admits — see the header. */

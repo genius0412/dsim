@@ -1,4 +1,4 @@
-<!-- governs: src/ui/**, src/input/**, src/render/**, src/tutorial/**, src/settings.ts, src/theme.ts, src/winter.ts, src/audio.ts, src/penaltyFeed.ts, src/toastFeed.ts, src/main.tsx, src/optionalChunks.ts, src/seo.ts, src/download.ts, src/contributors.ts, src/desktop.ts, src/perfStats.ts -->
+<!-- governs: src/ui/**, src/input/**, src/render/**, src/settings.ts, src/theme.ts, src/winter.ts, src/audio.ts, src/penaltyFeed.ts, src/toastFeed.ts, src/main.tsx, src/optionalChunks.ts, src/seo.ts, src/download.ts, src/contributors.ts, src/desktop.ts, src/perfStats.ts -->
 # UI — controls, settings, audio, HUD, and the copy rules
 
 Rebindable controls, assists, persisted settings, HUD product rules, and the UI COPY house rules — which were settled by a measured audit, so read them before writing any user-visible string. `docs/ui-standard.md` is the CSS half.
@@ -1080,7 +1080,8 @@ names a setpoint wheel's speed (and preset) and READY / SPIN UP.
   it still reads "doesn’t have access".
 - HUD mimics the FTC live scoring display: red|timer|blue bar at the BOTTOM.
 - **THE PACE LINE** (`src/ui/pace/`, 2026-10-07; owner asked for a "+/- of what PB would be at
-  the given time"): `+12 PB`, the FIRST CHIP in the row over the score bar (`.breakdown-row`,
+  the given time"): `+12 PB`, the FIRST CHIP in the row over the score bar (second, after RAMP, in a phone's DECODE row under 740
+  wide; `.breakdown-row`,
   beside NECTAR LOCKED / CLASSIFIED / PARTICLES), in SOLO PRACTICE and RECORD runs only.
   Setting `GameSettings.pace` (Off · Your best · World record · Replay) in Audio and Visual beside
   the other read-outs; the replay is picked with **Use as pace** in the replay viewer
@@ -1115,7 +1116,8 @@ names a setpoint wheel's speed (and preset) and READY / SPIN UP.
   scoring look"; then "make it another chip like how NECTAR LOCKED is, in that row, of the same
   style"). Under the total it made a BIOBUZZ panel four lines, beside it it pushed the total off
   centre, and a tab on the panel's edge was a third shape in the HUD. The row now wraps as whole
-  chips at every size (it did only in the compact block): at 627px wide the extra chip made
+  chips at every size (it did only in the compact block; the one exception is a phone's DECODE row under 740
+  wide, one row where a chip with no room is not shown, PHONES AND TABLETS): at 627px wide the extra chip made
   NECTAR LOCKED and PENDING break their own words onto two lines.
   ⚠️ **SOLO PRACTICE RECORDS ITS OWN CURVE WHILE IT IS PLAYED** (`GameController.paceRec`, stored
   with the run by `keepPracticeRun`). Re-simulating a BIOBUZZ run in the worker beside a live match
@@ -1213,7 +1215,7 @@ names a setpoint wheel's speed (and preset) and READY / SPIN UP.
   SHOOT with INTAKE in portrait and hung the drive stick off the left edge), so the pad packs
   itself into two thumb columns against the live viewport and reads a stored position only once
   the player has dragged that control. In LANDSCAPE the score bar and the breakdown chips are in
-  the left and right gutters, and the packer treats both as obstacles.
+  the left and right gutters (DECODE's chips under 740 wide: one row over the field), and the packer treats both as obstacles.
   **Touch labels sit on the 11px floor** (`.mb-lbl` is `1em` of the button's 11px, 12px on SHOOT; it was
   `0.82em` = 9px, and an `em` is why the type audit never saw it). The one exception is CATALYST, eight
   capitals that touch the ring of a 64px circle at 11px, so `.mobile-btn.catalyst .mb-lbl` keeps 9px. In a
@@ -1311,84 +1313,9 @@ same arguments are not had again:
 - Code comments and JSDoc are OUT of this ruleset. The verbose in-code voice this file is
   written in is deliberate house style.
 
-## The TUTORIAL (`src/tutorial/`, content in `src/games/<id>/tutorial.ts`)
+## The TUTORIAL
 
-A tutorial is a scripted solo practice: a list of STEPS, each a staged field, a goal predicate
-over the world, a hint naming the player's own bound keys, and a step card in the HUD band. The
-ENGINE is shared and DOM-free; the CONTENT is per game, on `GameModule.tutorial`.
-
-⚠️ **STAGING IS WORLD CONSTRUCTION, NEVER A MID-RUN TELEPORT.** `docs/area/netcode.md` states the
-invariant solo practice depends on: a run is fully SIM-DRIVEN so `{seed, setups, commands}` alone
-reproduce it. So a step's `stage(world)` is applied to a world that has just been built, at tick 0,
-before the robot may move — the same moment `stageBiobuzz` lays the field out — and moving to the
-next step **REBUILDS** the world and stages that one, exactly as `startMatch`/`restart` do
-(`GameController.rebuildForTutorial`). Everything else follows from that:
-
-- **It runs as FREE DRIVE**, and all three consequences are wanted. Drivable from tick 0 (no
-  countdown and no 30-second AUTO, six times over); BIOBUZZ bills **no fouls outside the played
-  periods**, so the step that asks for a NECTAR in a FLOWER cannot hand out a G410 MAJOR for doing
-  as it says; and free drive is **never recorded** (`startMatch` returns on a phase that is not
-  `pre`), which is the honest answer to "could a replay reproduce a staged world" — it could not,
-  so none is kept. ⚠️ **DECODE's penalty engine DOES run in `freeplay`** (`src/sim/penalties.ts`
-  says so), so a DECODE step staged near the gate can bill the player; the TUTORIAL lane asserts
-  every scripted run ends with zero fouls.
-- **It is not a `GameSettings` field.** A run is not a preference: settings persist to
-  localStorage and sync to Postgres per account, so a "in the tutorial right now" bit would follow
-  the account to another machine and survive a reload onto a screen with no idea what was staged.
-  It is a `GameView` prop and a `GameController` option, and it does not survive a refresh.
-- **The seen flag is `decodesim.tutorial.v1`**, per device, PER GAME, and FAIL-OPEN both ways
-  (`src/tutorial/flag.ts`, the `chainDisclaimer.ts` pattern): a read that throws answers "not
-  seen" so the offer appears, and a write that throws is swallowed. Set on completion, on Exit,
-  and on the Modes card's Not now. The value is a comma list of game ids; the legacy value
-  `'1'` means EVERY game (whichever tutorial wrote it cannot be recovered, and re-offering one
-  to somebody who has done one is the nag the flag exists to stop).
-- **Predicates are evaluated every SIM TICK**, not at the 10 Hz HUD poll: several of the things a
-  step asks for are cleaned up by the ticks that follow them (an up CELL is emptied by the tip it
-  caused), so a predicate read six ticks late can look at a field that has already been tidied.
-- ⚠️ **A PREDICATE MUST BE FALSE ON THE STAGED WORLD.** A step that is already true when it opens
-  completes instantly and teaches nothing, and the failure is invisible — the card flashes past.
-  The SHOOT step shipped as `contents.length > 0` and the field stages three NECTAR in every up
-  CELL, so it was true at tick 0 for both alliances. The TUTORIAL lane asserts non-vacuity for
-  every step under both physics and both alliances, which is the only place that can catch it.
-- **Hints are functions of `ControlBindings`**, never strings. Every control in this app is
-  rebindable, and a tutorial that names a key the player has moved is worse than one with no hints:
-  they press what it says, nothing happens, and the step they are stuck on is the one that was
-  meant to teach them the control. A connected pad names the BUTTON instead.
-  **Compose them with the `say` template tag** (`src/tutorial/hints.ts`):
-  `` say`Hold ${control(c, 'fire', 'fire')}. The turret aims for you.` ``. A hint is a list of
-  parts: prose, and controls that `TutorialCard` renders as `.ds-key.fixed` keycaps with the
-  key's spoken name in a `.ds-sr` span (an `aria-label` on a `<kbd>` may be ignored). **An
-  unbound control collapses the WHOLE hint** to "Shoot has no key. Bind one in Controls." via
-  `resolveHint`, applied ONCE at the top (`runner.view`, `hintText`), never inside `say`, or a
-  nested `driveHint` would collapse mid-sentence. The TUTORIAL lane holds the prose: **≤ 25
-  words** on every device, opens with a capital, **game nouns lowercase** in hint prose (the
-  caps belong to the HUD chips; a keycap part keeps its own), and aim assist worded once, the
-  same in both games: "The turret aims for you."
-- **The finished card** reads eyebrow "Tutorial complete", title "Try a Solo practice match",
-  hint "Open MENU and pick Solo practice for a full scored match." (sentence case, matching the
-  mode tile) — a next action, not a sign-off.
-- **A step may not apply to a build.** `TutorialStep.applies(spec)` is resolved once, when the
-  runner is constructed, so the card numbers the steps that are actually going to be asked for.
-  BIOBUZZ's two FLOWER steps are exactly complementary (place a NECTAR needs a Box Tube *and* a
-  launcher that carries NECTAR; retrieve a POLLEN needs neither), and the lane asserts every build
-  is offered exactly one of them.
-- **The card is a `data-hud-band` element, never an overlay** — no popups over the field, per the
-  HUD rules above, and a step card is up for the whole of a step. `data-hud-band` is load-bearing:
-  `GameController.refreshHudInsets` measures it so the 3D camera reframes the field above it, and
-  `.game-root.view-3d [data-hud-band]` is what gives it the fixed dark scrim a lit 3D background
-  needs. Its CSS is `src/ui/tutorial.css`, imported last from `main.tsx`
-  as its own file so its additive rules merge without conflicts.
-- **Surfaces**: the first-run card on the Modes page (hidden once THIS game's flag is set), and a
-  permanent "{Season} tutorial" row with a Start button in Controls ▸ All games (`activeGame`), running the
-  ACTIVE season's tutorial — which is where somebody who skipped it, or who has just rebound half
-  their keys, gets it back. A game with no `tutorial` (Chain Reaction) shows neither.
-- **Verification**: the `TUTORIAL` lane in `scripts/smoke-biobuzz/` (`npm run test:bb`, also
-  inside `npm test`). It drives every step of both games to completion with scripted commands
-  under both physics and both alliances, and asserts non-vacuity, ball conservation, the
-  hopper/held mirror, determinism of staging, the `applies` partition, and that the hints follow
-  rebound keys and a connected pad.
-
-
+Its own guide: [tutorial.md](tutorial.md).
 
 ## Dialog titles, and the phone sweep (2026-09-22)
 
@@ -1553,6 +1480,21 @@ phone: `docs/mobile-ui-guidelines.md`.
   - **No view button and no frame rate over the field.** Match view (whole field, or follow the robot) is
     in Controls and is the Camera pick (`auto` / `chase`); the 2D games follow through `Camera.follow`,
     which stops near the field's edge. The performance read-out is off on touch until it is turned on.
+  - ⚠️ **DECODE'S NOTES UNDER 740 WIDE ARE ONE ROW OVER THE FIELD** (2026-12-27): RAMP at the card, then the
+    pace, then the fouls; CLASSIFIED / OVERFLOW / PATTERN (`.tally`) are not shown there. The gutter beside the
+    85px hopper card holds the column only from 740 up; at 568 it lay on blue's goal and starting robot. One
+    row only: a second is back on the goal, so a chip with no room is not shown. A new chip in that row has
+    205px at 568.
+    - ⚠️ **IN THAT ROW THE FOULS GIVE WAY, NEVER THE PACE** (THE PACE LINE: a refusal is said on the chip). The
+      pace is whole at every width (the widest refusal is 130 and RAMP 65, of 205). The fouls chip is as wide
+      as the room left (`foul-room`, a container): it drops its word first (`2 MIN · 1 MAJ`), and under 100px
+      there is NO fouls chip, whatever the tally, so one never goes when a foul is added. Under 620 wide a
+      paced row has none (the room turns on the pace's digits); from 620 every pace value leaves it room, and
+      from 667 every refusal. So on a 568 phone with the pace on, the fouls are the event lines and the
+      score. Pace last, one foul of each kind took the pace off a 568 phone.
+    - The two `@container` rules that bring the word back are spelled with the row's whole selector: shorter,
+      they lost to the rule that takes it out and the word never came back (caught in the real app, 736 wide).
+    - Checks: TUTORIAL lane, `notes`.
 - **TOUCH BUTTONS CAN BE HIDDEN** (owner, 2026-12-26). `MobileLayout.hidden` holds the ids and `visibleTouchButtons`
   is the one filter. The sticks, SHOOT and INTAKE cannot be hidden. ⚠️ A hidden button must stay in the match menu,
   or the action is unreachable. Simple and All buttons are presets (`withTouchPreset`); Custom is what anything
@@ -1609,7 +1551,8 @@ phone: `docs/mobile-ui-guidelines.md`.
   new link rule belongs there and not at a call site.
 - **`.ds-sr` is the ONE visually-hidden utility** (`shell.css`). Use it for a spoken name
   beside a glyph or a keycap, a live region's text, a table caption. Do not write another
-  clip-rect rule for a single component.
+  clip-rect rule for a single component. (One exception, with its reason: the title of a phone's lesson
+  caption, `.ph-match .ds-tut.foot > .ds-tut-row`. Only the sheet knows that card is a phone's bar.)
   ⚠️ **It is `position: absolute`, so it needs a positioned ancestor INSIDE `.ds-app`.** The app
   scrolls in `.ds-app`; `html` and `body` are `overflow: hidden`. A `.ds-sr` with no
   positioned ancestor is placed against the page at its static spot, outside `.ds-app`'s clip,

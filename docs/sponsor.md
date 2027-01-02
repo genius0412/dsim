@@ -32,7 +32,7 @@ Do not fold one into the other.
 |---|---|---|---|
 | `home` | home menu, under the title | `SponsorPresents` | logo, h=32 |
 | `footer` | the shell footer, every page | `SponsorFooterMark` | logo, h=14 |
-| `game` | the live field's top-left MENU / RESET line | `SponsorGameChip` | label + logo, h=24 |
+| `game` | the live field's top-left MENU / RESET line; during a tutorial on a sideways phone, under the FREE DRIVE tab (the goal is top left there) | `SponsorGameChip` | label + logo, h=24; label over logo, h=18, in that tutorial spot |
 | `download` | the download page | `SponsorDownloadMark` | logo, h=28 |
 | `splash` | the Electron splash window | `electron/splash.html` | logo, 158×40 |
 | `replay` | burned into every exported MP4/WebM | `src/ui/replayOverlay.ts` | logo, h=20 |

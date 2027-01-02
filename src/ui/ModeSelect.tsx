@@ -4,7 +4,6 @@ import { QueueCounts } from './QueueCounts';
 import { discordInstanceId, inDiscordActivity, roomCodeForInstance } from '../net/discordActivity';
 import { RobotStrip } from './Menu';
 import { isSolo, SIGN_IN_FIRST, useModeEntries, type ModeEntry } from './playModes';
-import { APP_NAME } from '../seasons';
 import type { GameId } from '../games/types';
 import { StageRobot } from './StageRobot';
 import { markTutorialSeen, tutorialSeen } from '../tutorial/flag';
@@ -129,6 +128,11 @@ export function ModeSelect(props: PlayProps) {
     </div>
   );
 
+  /** NOT NOW: the flag that finishing or exiting a run sets (design review 12-13) */
+  const notNow = (): void => {
+    markTutorialSeen(settings.game);
+    setSeen(true);
+  };
   const notice = !!activeGame || (!!onTutorial && !seen);
   /* THE ROBOT'S SPACE: the drag surface for the 3D orbit, or the 2D robot on a 2D stage */
   const view = (
@@ -177,16 +181,9 @@ export function ModeSelect(props: PlayProps) {
           )}
           {onTutorial && !seen && (
             <div className="ds-tut-offer">
-              <b>New to {APP_NAME}?</b>
-              {/* NOT NOW sets the flag that finishing or exiting a run sets (design review 12-13) */}
+              <b>New here? Learn to drive and score in 2 minutes.</b>
               <span className="ds-tut-offer-acts">
-                <button
-                  className="ds-btn ghost small"
-                  onClick={() => {
-                    markTutorialSeen(settings.game);
-                    setSeen(true);
-                  }}
-                >
+                <button className="ds-btn ghost small" onClick={notNow}>
                   Not now
                 </button>
                 <button className="ds-btn primary small" onClick={onTutorial}>

@@ -1,3 +1,31 @@
+# HANDOFF: 2027-01-01 (PR 139 merged, driving through POLLEN is bulldozing, release prepared)
+
+**State: on alpha, server and site. `SIM_PATCH` 30. No new migration. Production has not been touched and needs the owner's go-ahead and a start time.** Owner: "Review all PRs and prepare for release."
+
+**PR 139** (aevalmere, the only open one): lessons for every BIOBUZZ and DECODE robot, a gamepad window-switch fix, DECODE's phone notes in one row. Merged with these fixes, each with a check in the tutorial lane:
+- A touch hint named PARK, FLIP or PASS after Easy, a new phone's layout, took them off the pad (`inReach`, `hints.ts`).
+- RESET with the finished card up built the new robot without the player's Auto-fire (`restart()` leaves the lesson first).
+- Under 740 px the DECODE foul line covered the foul count, and the sponsor's card covered its first words. It is under both now.
+- The tutorial rules moved out of `ui.md` into `docs/area/tutorial.md`.
+- Left: at 568 px with pace on, the row has no room for the foul count. The lessons are in the main chunk (about 19 KB gzipped) and could be lazy.
+
+**`SIM_PATCH` 30, G407** (public issue 133: a full robot that drove through one POLLEN for half a second drew the WARNING, and the third time the MAJOR and the YELLOW). Rules in `docs/area/biobuzz.md`, "AND THE SAME FOR G407'S".
+- A loose element counts toward 4 only once it is pushed for 3 s, past 140 in/s, or into your own GARDEN: G408's tests (patch 25), one copy of the code (`bbPushes`). The hopper and the frame count at once, as before.
+- The WARNING comes first and the MAJOR for six 3 s after it. Letting go in between draws no MAJOR.
+- G408 and the physics did not move. Replays stamped 29 or lower keep the old rule.
+- The owner's to move: a push made while the robot was still legal does not count toward the 3 s.
+
+**Release:** `docs/releases/winter-update.md` is current: order, notes, posts. Tried both ways round, production's client on the new server and the new client on production's server code: all three games play. Server first. `main` fast-forwards. Issue 42's critical finding and the high ones were checked against alpha and are fixed.
+**Blocking:** featurescript and johnlaur have not signed (`CONTRIBUTORS.md`), Vercel's Production variables can only be checked by the owner, and the start time. BIOBUZZ rolls to Act 3 once the server is verified.
+
+# HANDOFF: 2026-12-30 (the ramp and the intake no longer cut through each other as they come down)
+
+**State: drawing only. No `SIM_PATCH`, no server deploy, no migration: the site alone.** Owner: "when the game starts doesnt the ramp fuse with the intake for a sec?" It did, on about 1 folding ramp robot in 11, in the first fifth of the swing.
+
+- `visorPath` (`renderIntakeLay.ts`) kept them apart at its 16 steps and not between them. It has 32 steps and looks between them now (`S`), tries every hinge height (`VISOR_Z`), and gives up at once where the robot alone allows no way. Lane RENDER looks at 49 poses of the way down, not 8, and fails on the old planner.
+- ⚠️ **Sweep the DETAILED robot** (`import scene/renderKit` or `bbLoadKit()`), which is what High draws: without it `buildRobotGroup` is the plain one, and a private sweep passed while lane RENDER failed. There the ramp's arm brushed the upper side plates' screw heads, so those are sunk flush (`renderKitChassis.ts`).
+- Each step also costs what it is off an even pace, or the finer steps turn the ramp first, wait, and then swing it. Laying out a ramp robot costs what it did (about 180 ms on the cloud box, three at once, 590 at most).
+
 # HANDOFF: 2026-12-29b (the FLOWER ramp clips nothing and is legal as it falls; `SIM_PATCH` 29)
 
 **State: `SIM_PATCH` 29 is a SERVER change (server first, then the site). No migration.** Owner: "Robot still illegal with intake and ramp. The ramp goes into the robot." Right on both. Rules in `docs/area/biobuzz.md` (search "The FLOWER ramp" and "COUNTS AT ITS FURTHEST").

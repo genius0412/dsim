@@ -611,9 +611,13 @@ const BASELINE = {
   // the settling line that opens it.
   // 2026-12-28: 1111.3 -> 1134.4, MEASURED: 21.97 of it was already there (alpha @ d54ae4b5 builds at 1133.27, inside
   // the tolerance); the rest is the preset picker, its data and the New robot popup.
+  // 2026-12-28: 1134.4 -> 1156.3 (+21.9), MEASURED: the tutorial work, which is both games' lessons, the marker
+  // drawn on the field and the card. Against alpha's own two figures above the same build is +21.8 and +21.9, so
+  // none of it is drift. Measured on a build without Zenith: measure it again on one that has it.
   // 2026-12-30: 1134.4 -> 504.91 (-629.5), MEASURED: the 2D physics engine left for its own chunk (`physics2d`),
   // fetched behind the page instead of before it.
-  main: { gzip: 504.91 * 1000 },
+  // The two together, MEASURED on the merged build: 528.6.
+  main: { gzip: 528.6 * 1000 },
   // 2026-12-30: NEW, MEASURED: Rapier 2D (`rapier2d-*.js`). Unchanged bytes keep their name, so a deploy no longer
   // sends it again; the two sim workers import the same file.
   physics2d: { gzip: 626.57 * 1000 },

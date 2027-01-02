@@ -45,6 +45,7 @@ import {
   BB_G402_CROSS_IN,
   BB_G402_REARM_S,
   BB_MOMENTARY_S,
+  BB_PLOW_S,
   bbAwardFoul,
   bbFootprintGap,
   bbIntrusion,
@@ -1496,8 +1497,9 @@ function g407DrivenChecks(check: Check): void {
   for (const physics of ['2d', '3d'] as const) {
     {
       // SIX herded, empty hopper: every element in the count is one it shoved.
+      // Seven seconds: three until the push is more than bulldozing (`BB_PLOW_S`), three more to the MAJOR
       const s = scene(physics, 'teleop', 6);
-      s.drive(1, 6);
+      s.drive(1, 7);
       const warn = s.lines().filter((e) => e.startsWith('WARNING'));
       const major = s.lines().filter((e) => e.includes('MAJOR'));
       check(`G407 DRIVEN (${physics}): shoving six across the floor WARNS`,
@@ -1507,7 +1509,7 @@ function g407DrivenChecks(check: Check): void {
       /**
        * ...AND IT ESCALATES. Six sustained past `BB_MOMENTARY_S` is Table 10-4's clause (A)
        * outright — "picks up and CONTROLS 6 or more SCORING ELEMENTS, moving them to a scoring
-       * location" — so a six-second shove is a MAJOR on the first instance, not a second one.
+       * location" — so a seven-second shove is a MAJOR on the first instance, not a second one.
        */
       check(`G407 DRIVEN (${physics}): a sustained 6+ shove escalates to the STRATEGIC MAJOR`,
         major.length === 1 && s.w.match.fouls.blue.major === 1,
@@ -1526,7 +1528,7 @@ function g407DrivenChecks(check: Check): void {
       // A FULL HOPPER plus a herd: the hopper is capped at 4 for good, so everything past the
       // limit here is plowed. This is the owner's own shape — driving with a full load.
       const s = scene(physics, 'teleop', 6, { hopper: BB_CONTROL_LIMIT });
-      s.drive(1, 6);
+      s.drive(1, 7);
       check(`G407 DRIVEN (${physics}): a FULL hopper plowing a pile is billed too`,
         s.lines().some((e) => e.startsWith('WARNING')) && s.w.match.fouls.blue.major === 1,
         s.lines().join(' | ') || '(none)');
@@ -1535,7 +1537,7 @@ function g407DrivenChecks(check: Check): void {
     {
       // FOUR herded is the legal number, driven exactly the same way.
       const s = scene(physics, 'teleop', 4);
-      s.drive(1, 6);
+      s.drive(1, 7);
       check(`G407 DRIVEN (${physics}): shoving FOUR bills nothing — that is the legal number`,
         s.lines().length === 0, s.lines().join(' | '));
     }
@@ -1581,7 +1583,7 @@ function g407DrivenChecks(check: Check): void {
    */
   for (const physics of ['2d', '3d'] as const) {
     const s = scene(physics, 'freeplay', 6);
-    s.drive(1, 6);
+    s.drive(1, 7);
     check(`G407 FREE DRIVE (${physics}): practice bills what a match would`,
       s.lines().some((e) => e.startsWith('WARNING')) && s.w.match.fouls.blue.major === 1,
       s.lines().join(' | ') || '(none)');
@@ -1653,10 +1655,11 @@ function g407DrivenChecks(check: Check): void {
       const v = 30;
       r.vel = { x: v, y: 0 };
       for (const b of pile) b.vel = { x: v, y: 0 };
-      for (let i = 0; i < ticks(1.2); i++) {
+      for (let i = 0; i < ticks(BB_PLOW_S + 0.7); i++) {
         r.pos = { x: r.pos.x + v * SIM_DT, y: r.pos.y };
         for (const b of pile) b.pos = { x: b.pos.x + v * SIM_DT, y: b.pos.y };
         updateBiobuzzPenalties(w, SIM_DT, new Map());
+        w.time += SIM_DT;
       }
       return w.events.filter((x) => x.includes('G407')).length;
     };
@@ -2203,10 +2206,12 @@ function penaltyChecks(check: Check): void {
       }
     };
 
-    // FIVE, herded. The confirm window (0.45 s) only opens once the carry distance (5 in) has
-    // been covered, so a second of shoving is comfortably past both gates.
+    // FIVE, herded, for long enough to be more than bulldozing (`BB_PLOW_S`, `SIM_PATCH` 30).
+    const LONG = BB_PLOW_S + 0.6;
     const five = stagePile(5);
     herd(five, 1, 30);
+    check('G407: a second of pushing five is bulldozing, and warns nothing', warnings() === 0, String(warnings()));
+    herd(five, LONG - 1, 30);
     check('G407: a HERDED pile of five warns — and the hopper is EMPTY', warnings() === 1, String(warnings()));
     check('G407: ...and the line names the COUNT, which is now hopper + herded',
       w.events.some((e) => e === 'WARNING - BLUE (G407 CONTROL of 5+ elements)'),
@@ -2218,20 +2223,20 @@ function penaltyChecks(check: Check): void {
     // FOUR, herded exactly the same way: the legal number, and silence.
     const four4 = warnings();
     const four = stagePile(4);
-    herd(four, 1, 30);
+    herd(four, LONG, 30);
     check('G407: FOUR herded is the legal number and warns nothing', warnings() === four4, String(warnings() - four4));
 
     // FIVE, but STANDING STILL. The detector is HERDING, not proximity — a robot parked against
     // a pile controls none of it, which is the whole reason the shared test was worth importing
     // instead of hand-rolling a "touching and moving" stand-in.
     const still = stagePile(5);
-    herd(still, 1, 0);
+    herd(still, LONG, 0);
     check('G407: five the robot is merely PARKED against warn nothing — CONTROL is not contact',
       warnings() === four4, String(warnings() - four4));
 
     // ...and a SECOND shove after letting go is a SECOND instance (§10.6, per instance).
     const again = stagePile(5);
-    herd(again, 1, 30);
+    herd(again, LONG, 30);
     check('G407: herding five AGAIN after letting go warns again', warnings() === four4 + 1, String(warnings() - four4));
 
     /**
@@ -2247,7 +2252,8 @@ function penaltyChecks(check: Check): void {
     herd(mouth, 0.7, 30);
     check('G407: with the intake running, the element in the MOUTH is not a fifth element',
       warnings() === mouthed, String(warnings() - mouthed));
-    herd(mouth, 1.5, 30);
+    // ...and then it is a push like any other, with `BB_PLOW_S` of its own
+    herd(mouth, 0.9 + LONG, 30);
     check('G407: ...and the exemption AGES OUT, so a long shove warns anyway',
       warnings() === mouthed + 1, String(warnings() - mouthed));
     check('G407: ...and that is this robot’s THIRD instance, so it is STRATEGIC however short: one MAJOR, one YELLOW CARD',
@@ -2352,6 +2358,7 @@ function penaltyChecks(check: Check): void {
         r.pos = { x: r.pos.x, y: r.pos.y + v * SIM_DT };
         for (const b of pile) b.pos = { x: b.pos.x, y: b.pos.y + v * SIM_DT };
         updateBiobuzzPenalties(w, SIM_DT, NO_CMD);
+        w.time += SIM_DT;
       }
     };
 
@@ -2361,19 +2368,31 @@ function penaltyChecks(check: Check): void {
      * (0.45 s) with room to spare. It is deliberately the SLOWEST shove that still qualifies,
      * because the zone is only 24 in deep in y and the row has to still be inside it when the
      * count lands.
+     *
+     * One such leg is bulldozing now (`BB_PLOW_S`), so the same push is made in LEGS: robot and row go
+     * back to the start together and go again, touching throughout.
      */
     const HERD_S = 0.7;
     const HERD_V = 23;
+    const legs = (pile: Artifact[]): void => {
+      const from = { ...r.pos };
+      const at = pile.map((b) => ({ ...b.pos }));
+      for (let i = 0; i < Math.ceil((BB_PLOW_S + 0.6) / HERD_S); i++) {
+        r.pos = { ...from };
+        pile.forEach((b, k) => (b.pos = { ...at[k] }));
+        herdY(pile, HERD_S, HERD_V);
+      }
+    };
 
     // OPEN FLOOR: clear of both LOADING ZONES, both GARDENS and the HIVE frame bars.
     const open = restock(-50, 20);
-    herdY(open, HERD_S, HERD_V);
+    legs(open);
     check('G407: two carried and three herded is five, and in open floor that warns',
       warnings() === 1, String(warnings()));
 
     // ...and the SAME five, the same shove, inside blue's own LOADING ZONE.
     const zone = restock(63.5, -53.9);
-    herdY(zone, HERD_S, HERD_V);
+    legs(zone);
     check('G407: collecting the restock inside the own LOADING ZONE is not herding',
       warnings() === 0, String(warnings()));
 

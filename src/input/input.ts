@@ -1,5 +1,6 @@
 import type { RobotCommand, RobotState } from '../types';
 import { clamp } from '../math';
+import { arcadeTank } from '../sim/drivetrain';
 import { Keyboard } from './keyboard';
 import { GamepadInput } from './gamepad';
 import { KEY_ACTIONS, actionMode, type ControlBindings } from './bindings';
@@ -66,12 +67,42 @@ const noTouch = (): VirtualInput => ({
   flyPreset: false,
 });
 
+/**
+ * How far off centre a touch stick counts as HELD, for the mute below. The pad's own rule
+ * (`muteStick`, gamepad.ts) for the same failure: at a bare 0.05, about 3px of thumb, a thumb only
+ * resting on a stick was muted by a rebuild, and pushing it did nothing until it was lifted.
+ */
+const TOUCH_HELD = 0.25;
+
+/** is this touch control being held? A stick is asked as a whole (`stickHeld`) */
+const isLive = (v: number | boolean): boolean => (typeof v === 'number' ? Math.abs(v) > TOUCH_HELD : v === true);
+const stickHeld = (v: VirtualInput): boolean => Math.hypot(v.driveX, v.driveY) > TOUCH_HELD;
+
+/**
+ * THE TWO SIDE COMMANDS OF A TANK, which are all the sim's tank branch reads. Applied by
+ * `GameController.frameLogic` after Flip front and Park mode, which only touch driveY and rotate.
+ *
+ * 'normal' mixes them from drive and turn. 'traditional' ("One side each") keeps the raw ones from
+ * the keys and the pad's two sticks, EXCEPT while the touch pad is driving: it has a DRIVE and a TURN
+ * stick and nothing that writes a side, so a tank on that setting did not move at all on a phone.
+ * A side command that IS being given wins: on a tablet with a keyboard, a palm on the glass turned a
+ * spin (one side forward, one back) into driving straight.
+ */
+export function resolveTankSides(cmd: RobotCommand, mode: 'normal' | 'traditional', touchDriving: boolean): void {
+  if (mode !== 'normal' && (!touchDriving || cmd.leftDrive !== 0 || cmd.rightDrive !== 0)) return;
+  const { left, right } = arcadeTank(cmd.driveY, cmd.rotate);
+  cmd.leftDrive = left;
+  cmd.rightDrive = right;
+}
+
 export class InputManager {
   readonly keyboard = new Keyboard();
   private gamepad = new GamepadInput();
   gamepadConnected = false;
   /** edge-triggered "start match / confirm" from either device */
   startPressed = false;
+  /** the level under `startPressed`: a tutorial step is skipped by holding it (`TutorialRunner.start`) */
+  startHeld = false;
   /** edge-triggered restart from either device */
   restartPressed = false;
   /** edge-triggered "flip robot front" from either device */
@@ -82,6 +113,11 @@ export class InputManager {
    *  is played as Hold (`GameController.frameLogic`) */
   flipHeld = false;
   parkHeld = false;
+  /** fire is down only by a hold from before a switch of window, on the keyboard or the pad: it shoots, but
+   *  it is no new press (`AutoFireReturn`) */
+  fireHeldOver = false;
+  /** a thumb is on the touch pad's DRIVE or TURN stick this frame, and not muted (`resolveTankSides`) */
+  touchDriving = false;
 
   /** HOLD OR TOGGLE (`pressModes.ts`): one of each, used only while its action is off its
    *  native mode */
@@ -105,6 +141,53 @@ export class InputManager {
   }
 
   private virtualState = noTouch();
+
+  /**
+   * EVERYTHING HELD RIGHT NOW IS IGNORED UNTIL IT IS LET GO (`suppressHeld`).
+   *
+   * A tutorial step change builds a new world under the player's hands. Measured on the first
+   * tutorial: W held from step 1 finished step 2 a quarter of a second later, and Space held from
+   * the shoot step fired the tipping shot of the next with no new input. `resetModes` clears
+   * latches only; the keyboard's down set, the pad and the touch pad are all still live.
+   *
+   * EACH DEVICE IS MUTED AT ITS OWN SOURCE, by the thing the player is physically holding: the
+   * keyboard by key (`Keyboard.muteHeld`), the pad by button and by stick (`GamepadInput.muteHeld`),
+   * the touch pad by control (`touchMuted`, below). It was one mask over the MERGED command, and
+   * that failed three ways: a tap of the opposite key cancelled a held pad stick's axis to zero,
+   * which read as a release and handed the stick back; an opposite key pressed in the frame after
+   * the call was swallowed with it; and a pad button on a sim toggle played as Hold (ramp, bar,
+   * drive mode) or on Flip front / Park mode played as Hold is not a live command field at all, so
+   * it was never masked and the new world got the press.
+   *
+   * A control pressed AFTER the call is live at once, on every device.
+   */
+  private touchMuted = new Set<keyof VirtualInput>();
+
+  suppressHeld(): void {
+    this.keyboard.muteHeld();
+    this.gamepad.muteHeld();
+    const v = this.virtualState;
+    for (const k of Object.keys(v) as (keyof VirtualInput)[]) if (isLive(v[k])) this.touchMuted.add(k);
+    // the drive stick is one control: muted whole, like a pad stick
+    if (stickHeld(v)) {
+      this.touchMuted.add('driveX');
+      this.touchMuted.add('driveY');
+    }
+  }
+
+  /** the touch pad as the command reads it: a muted control is at rest until it is let go */
+  private touch(): VirtualInput {
+    const v = this.virtualState;
+    if (this.touchMuted.size === 0) return v;
+    const stick = stickHeld(v);
+    const out = { ...v } as unknown as Record<string, number | boolean>;
+    for (const k of [...this.touchMuted]) {
+      const held = k === 'driveX' || k === 'driveY' ? stick : isLive(v[k]);
+      if (!held) this.touchMuted.delete(k);
+      else out[k] = typeof v[k] === 'number' ? 0 : false;
+    }
+    return out as unknown as VirtualInput;
+  }
 
   constructor(private bindings: ControlBindings) {
     this.applyPreventKeys();
@@ -145,10 +228,12 @@ export class InputManager {
     this.pulses.set(bit, { ms, until: null });
   }
 
-  /** the touch pad's state this frame, pulses included */
+  /** the touch pad's state this frame: a muted control at rest (`touch`), the menu's pulses included. A pulse
+   *  is a press made after the mute, so it is live */
   private touchNow(t: number): VirtualInput {
-    if (!this.pulses.size) return this.virtualState;
-    const v = { ...this.virtualState };
+    const held = this.touch();
+    if (!this.pulses.size) return held;
+    const v = { ...held };
     for (const [bit, p] of this.pulses) {
       p.until ??= t + p.ms;
       if (t <= p.until) v[bit] = true;
@@ -241,8 +326,11 @@ export class InputManager {
       list.reduce((hit, key) => k.justPressed(key) || hit, false);
     // HOLD OR TOGGLE (`pressModes.ts`). Keyboard and pad only: the touch pad's own buttons are
     // OR'd in after, unchanged.
+    // A LATCH IS FLIPPED BY A PRESS ONLY. A hold from before a switch of window comes back as the keyboard's
+    // auto-repeat, or as the pad's next reading: it flipped the latch once more, with nothing pressed
+    const pressedNow = (a: LatchAction): boolean => keys[a].some((key) => k.held(key) && !k.heldOver(key)) || (g[a] && !this.gamepad.heldOver(a));
     const held = (a: LatchAction, raw: boolean): boolean =>
-      actionMode(b, a) === 'toggle' ? this.latches[a].step(raw, t) : raw;
+      actionMode(b, a) === 'toggle' ? this.latches[a].step(pressedNow(a), t) : raw;
     const sim = (a: FollowAction, raw: boolean): boolean =>
       actionMode(b, a) === 'hold' ? this.followers[a].step(raw, robot ? simToggleOf(robot, a) : null, t) : raw;
 
@@ -263,6 +351,7 @@ export class InputManager {
     const vFlip = this.takeTap('flipFront');
     const vPark = this.takeTap('park');
     this.startPressed = pressedAny(keys.start) || g.start || vStart;
+    this.startHeld = heldAny(keys.start) || g.startHeld;
     this.restartPressed = pressedAny(keys.restart) || g.restart || vRestart;
     // Flip front and Park mode played as Hold: the controller reads the level, and the edge is
     // the touch pad's tap alone
@@ -274,6 +363,8 @@ export class InputManager {
     this.parkPressed = (actionMode(b, 'park') === 'toggle' && parkEdge) || vPark;
 
     const touch = this.touchNow(t);
+    this.fireHeldOver = (heldAny(keys.fire) || g.fire) && !pressedNow('fire') && !touch.fire;
+    this.touchDriving = touch.driveX !== 0 || touch.driveY !== 0 || touch.rotate !== 0;
     const cmd: RobotCommand = {
       driveX: clamp(kx + g.driveX + touch.driveX, -1, 1),
       driveY: clamp(ky + g.driveY + touch.driveY, -1, 1),

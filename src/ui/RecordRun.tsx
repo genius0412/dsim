@@ -15,6 +15,7 @@ import { coerceRoomSettings, type ErrorCode, type RecordKind } from '../net/prot
 import { loadActiveGame } from '../net/activeGame';
 import { announcePhysicsReady, preloadRoomPhysics, roomNeeds3d, roomPhysicsReady } from '../net/roomPhysics';
 import { preloadRoomView } from '../net/roomView';
+import { engineRetry } from './engineGate';
 import { ConsoleHead } from './ConsoleHead';
 import { useEscape } from './useEscape';
 import { VerifyEmailInline } from './VerifyCodeForm';
@@ -56,6 +57,8 @@ export function RecordRun({
    * becomes a behaviour change.
    */
   const [loadingPhysics, setLoadingPhysics] = useState(false);
+  /** how many times the physics has failed to load here: the second time the way on is a reload (`engineRetry`) */
+  const [physicsFails, setPhysicsFails] = useState(0);
   const [error, setError] = useState('');
   /** the server's machine-readable reason, when it gave one (older servers give none —
    *  see the message fallback where this is set) */
@@ -114,6 +117,7 @@ export function RecordRun({
     const connectNow = (): void => {
       if (cancelled) return;
       setLoadingPhysics(false);
+      setPhysicsFails(0);
       setStatus('Connecting to the record server…');
       const room = 'rec-' + Math.random().toString(36).slice(2, 9); // private, ephemeral
       // route to the picked region (one-app multi-region); solo, so no cross-region concern
@@ -221,6 +225,7 @@ export function RecordRun({
         setLoadingPhysics(false);
         // eslint-disable-next-line no-console
         console.warn('The physics failed to load; refusing to start a record run.', err);
+        setPhysicsFails((n) => n + 1);
         setError(`Couldn’t load the ${engine} that record runs need. Check your connection and try again.`);
       });
     } else {
@@ -304,6 +309,7 @@ export function RecordRun({
     const stuckInAnother = errorCode === 'active_game';
     // the code, or the sentence from a server deployed before the code existed
     const unverified = errorCode === 'email_unverified' || /verify your email/i.test(error);
+    const again = engineRetry(physicsFails > 1, retry);
     const canRejoin = stuckInAnother && !!onRejoinActive && !!loadActiveGame();
     // plain ink, no accent word and no ⚠: a failure is not a place for decoration (06-22)
     return page(
@@ -331,8 +337,8 @@ export function RecordRun({
           ) : (
             !stuckInAnother &&
             (!unverified || verifiedHere) && (
-              <button className="ds-cta" onClick={retry}>
-                {verifiedHere ? 'START RUN' : 'TRY AGAIN'}
+              <button className="ds-cta" onClick={again.press}>
+                {verifiedHere ? 'START RUN' : again.label.toUpperCase()}
               </button>
             )
           )}

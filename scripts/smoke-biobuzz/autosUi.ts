@@ -384,7 +384,7 @@ export function autoUiChecks(check: Check): void {
     const game = read('src/ui/GameView.tsx');
     check(
       'AUTOUI copy: the match button reads RESET, the start card’s button says RESET, and the panel carries no Free drive paragraph (W4-D14)',
-      /label: 'RESET', glyph: '⟲'/.test(game) && /\{a\.glyph\}<\/span> \{a\.label\}\s*<\/button>/.test(game) && /restart\(\)}>\s*RESET\s/.test(game) && !/RESET plays it again/.test(panel) && !/Restart plays/.test(panel),
+      /label: 'RESET',\s*glyph: '⟲'/.test(game) && /\{a\.glyph\}<\/span> \{a\.label\}\s*<\/button>/.test(game) && /restart\(\)}>\s*RESET\s/.test(game) && !/RESET plays it again/.test(panel) && !/Restart plays/.test(panel),
     );
     const css = read('src/ui/shell.css');
     const on = /\.ds-app\.stage-home \.ds-home-games \.ds-seg\.on \{([^}]*)\}/.exec(css)?.[1] ?? '';

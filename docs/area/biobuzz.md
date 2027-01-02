@@ -972,6 +972,8 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
     it leans forward (`L.lean`) as far as a turret head over the mouth needs. **For the start its pivot goes up and over its
     hinge, back over the frame**, on an arm of its own (`L.visor`, `rampAt`, `poseRamp`), and the sheet stands in front of the folded stage.
     `visorPath` (A* over arm, turn and the stage's fold) keeps sheet, rails and arms clear of the stage and the robot all the way.
+    ⚠️ **It looks BETWEEN its 32 steps too (`S`).** Clear at every step and not between them, the sheet cut through the stage early in the
+    way down on 1 folding ramp robot in 11, and the lane, which looked in eighths, passed (owner, 2026-12-30: "doesnt the ramp fuse with the intake for a sec?"). It looks at 49 poses now.
     ⚠️ **ITS ARMS ARE IN THE SIDE PLATES' OWN PLANE** (0.16 to 0.28 in inside the mouth's edge), so they may only pass OVER those. They
     used to go down past the hinge, through the plates (owner, 2026-12-29: "The ramp goes into the robot"), and lane RENDER never
     compared the ramp with the still robot there. `intake/clear: ...nor do the ramp, its arms` does now. `RAMP_FOLDED` has to keep up with the drawn corners.
@@ -2786,6 +2788,9 @@ seconds all bill **nothing**. The BIOBUZZ tutorial — whose worlds are FREE DRI
 the mode just opened — bills **0 G407 lines over all seven steps × both alliances × both
 pipelines**, ten seconds of scripted driving each.
 
+(Since `SIM_PATCH` 30 a loose element also has to be pushed past bulldozing before it counts: "AND THE SAME FOR
+G407'S LOOSE ELEMENTS", below. The rates and times in this section are from before it.)
+
 **AND THE RATE ON REAL PLAY IS THE 2D RATE.** The honest control here is free: 2D match play was
 already billing this rule and had been shipping, so it is the accepted baseline. Over 8 seeded
 2v2 AI-vs-AI matches per cell, 60 s of TELEOP, four bots driving:
@@ -3568,6 +3573,7 @@ re-simulates the match it was (golden `'biobuzz 2v2 (2d) @ patch 12'`, fixed `PI
 | G408 forced | billed | an opponent within a NECTAR's width driving at you (`BB_G204_SHOVE_STICK`) while you are NOT driving toward the element (`BB_G204_OWN_STICK`) is excused while momentary (`bbForcedInto`) | G204 |
 | mouth carve-out | any element at a running mouth was "on its way in" | only one this intake can take (`ControlGeometry.takes`: `bbIntakeAccepts` and the bar) | herding |
 | G407 STRATEGIC | MAJOR | MAJOR + YELLOW CARD per MATCH (`awardCard`, latch `g407card`); the MAJOR still bills per instance | Table 10-4, owner 2026-09-22 |
+| G407 loose elements | the herd test's 0.45 s | the same; from `SIM_PATCH` 30 only past bulldozing (below) | G407 note D |
 | G407 REPEATED | — | the 3rd 5+ instance this match is STRATEGIC however short (`BB_G407_REPEAT_N`); instances re-arm on `pen.episodes['g407-<id>']`, 1 s | QA23 |
 | G407 count, 3D | an element resting on the frame was not counted | `bbAboard`: centre inside the chassis in plan, moving with the robot (≤ `BB_ABOARD_SLIP` 12 in/s relative), for `POSSESSION_CONFIRM` | QA34 |
 
@@ -3640,8 +3646,36 @@ Held, and riding on the frame, are CONTROL from the first tick, as before.
 - **Known gaps:** the clocks are per robot and per NECTAR, so pushing five of them 2 s each draws nothing, and two
   partners get 3 s each on the same one. Knocking one out of the opponent's GARDEN is a brief push like any other.
 - **It only ever excuses.** `bbPlow` reads the herd test's own ids, so a push that was free is still free.
-- **G407 has the same two faults and was left alone**: it calls a pile after 0.45 s, and its hold outlives the
-  contact. The bots' `controlGuard` still slows for a NECTAR it could now drive through.
+- The bots' `controlGuard` still slows for a NECTAR it could now drive through.
+
+⚠️ **AND THE SAME FOR G407'S LOOSE ELEMENTS** (2027-01-01, `SIM_PATCH` 30, `bbPushed`; public issue 133: "pushing
+but not intaking balls in the robot's way is not considered as overpossession, though this would be warned in
+the simulator"). G407's note D leaves bulldozing out in the same words as G408's. It had the same two faults: the herd
+test called a push after 0.45 s, and its hold outlived the contact. Measured on patch 29, 2D and 3D alike within 0.03 s:
+
+| | patch 29 | now |
+|---|---|---|
+| full robot, full stick straight through one POLLEN | WARNING at 0.8 s | nothing |
+| that, three times in a match | 3 WARNINGS, then the MAJOR and the YELLOW | nothing |
+| full robot pushing one on and on | WARNING at 0.9 s | WARNING at 3.4 s |
+| six shoved without stopping | WARNING at 0.8 s, MAJOR at 3.8 s | WARNING at 3.3 s, MAJOR at 6.3 s |
+| six shoved, let go 2.5 s after the WARNING | MAJOR, with the robot gone | the WARNING alone |
+| full robot rammed into six by an opponent for 6 s | WARNING, MAJOR and YELLOW | nothing |
+| five into your own GARDEN | WARNING on the way, or as they get there | WARNING as they get there |
+
+The count is the hopper, plus what rides on the frame, plus every loose element whose push is CONTROL by the tests and
+numbers above. The first two count from the first tick, as before. One copy of the clock serves both rules (`bbPushes`): G408's
+are on `bb.g408p`, G407's on `bb.g407p`. STRATEGIC is as it was: the third instance, 6+ past MOMENTARY, a second 5+ past it.
+
+- **A clock opens only while the robot could be over 4**: what it carries plus all it is touching or herding.
+  These fields ship at 30 Hz, and a robot with room brushes POLLEN all match. So a push made while the robot was legal is
+  not on the clock: three in the hopper, one herded for 5 s, and then a fourth taken is a WARNING 3 s later, not at once.
+- **An element counts until it has not been pushed for 1 s** (`BB_CONTROL_REARM_S`), which bridges a bounce in a pile. The
+  MAJOR's 3 s cannot run out inside that second, or letting go at the WARNING would still be billed.
+- **One that rolls into your GARDEN counts for that second too**, where G408 allows 3: this rule is about how many at ONCE, and a
+  delivery must not be added to what the robot takes next.
+- **Known gaps** are G408's: each element has its own clock, so five pushed 2 s each are nothing. An element at a running mouth
+  with room behind it is excused first (`POSSESSION_ACQUIRE_S`), and its 3 s start after that.
 
 **G407's MAJOR stays per instance.** TU07's Table 10-6 expands the G407 row ("VERBAL WARNING. MAJOR
 FOUL and YELLOW CARD per MATCH, if STRATEGIC") without capping the MAJOR; the cap ("Only 1 MAJOR FOUL

@@ -177,6 +177,9 @@ export const BB_MOMENTARY_S = 3;
 /**
  * HOW MANY SCORING ELEMENTS THIS ROBOT IS CONTROLLING (G407) — HOPPER **PLUS HERDED**.
  *
+ * From `SIM_PATCH` 30 this is G407's upper bound: of the herded ones, only those pushed past
+ * bulldozing count (`bbPushed`).
+ *
  * `controlledArtifacts` landed as an export on `alpha` `ea2cba4` (the field-plan §6 request-5
  * sibling this function used to ask for), so the promise the old body made is kept: the body is
  * a call to it and the rule now counts what the glossary counts. CONTROL there is the real
@@ -496,7 +499,8 @@ function bbForcedInto(world: World, r: RobotState, b: Artifact, commands: Map<nu
 }
 
 /**
- * WHERE BULLDOZING ENDS AND HERDING BEGINS, for a loose opponent NECTAR (G408, `SIM_PATCH` 25).
+ * WHERE BULLDOZING ENDS AND HERDING BEGINS, for a loose opponent NECTAR (G408, `SIM_PATCH` 25) and
+ * for the loose elements that would put a robot over 4 (G407, `SIM_PATCH` 30).
  *
  * Owner ruling 2026-12-27: "pushing nectar briefly without excessive velocity is not considered
  * control and is just considered bulldozing/plowing." The manual's G408 note leaves out "bulldozing
@@ -507,7 +511,7 @@ function bbForcedInto(world: World, r: RobotState, b: Artifact, commands: Map<nu
  * ⚠️ NEITHER IS IN THE MANUAL. QA4: "There is no MOMENTARY exception for G408", and QA49: herding "is
  * considered CONTROL", with no length given. The sim cannot see intent, so it reads it off the length.
  */
-/** BRIEFLY: a push of one NECTAR shorter than this is bulldozing (s). MOMENTARY's number, borrowed. */
+/** BRIEFLY: a push of one element shorter than this is bulldozing (s). MOMENTARY's number, borrowed. */
 export const BB_PLOW_S = BB_MOMENTARY_S;
 /**
  * WITHOUT EXCESSIVE VELOCITY: the robot is shoving it no faster than this, at the point of contact (in/s).
@@ -523,34 +527,11 @@ export const BB_PLOW_S = BB_MOMENTARY_S;
  */
 export const BB_PLOW_SPEED = 140; // in/s
 
-/**
- * THE PUSH CLOCKS: which loose opponent NECTAR each robot is pushing, and which of those pushes are
- * CONTROL. `ids` is the herd test's own answer (`controlledArtifacts`), so this only ever EXCUSES: a
- * push that test never counted is still not counted.
- *
- * A push is CONTROL when any of these is true:
- *  · it has gone on for `BB_PLOW_S`. Letting go for less than `BB_CONTROL_REARM_S` does not end it;
- *  · this robot's separate pushes of this NECTAR add up to `BB_PLOW_S`. The sum drains at the herd
- *    test's own `POSSESSION_LEAK`, a tenth of real time, so tapping it along is not a way round;
- *  · the robot is shoving it faster than `BB_PLOW_SPEED`;
- *  · the push put it where it scores for the pusher (its GARDEN or HIVE), then or within
- *    `BB_MOMENTARY_S`. One that was scoring there before the robot touched it has gained nothing.
- *
- * ⚠️ **IT ASKS FOR CONTACT, WHICH `ids` DOES NOT.** The herd test's hold drains at a tenth of the
- * rate it fills, so an element it latched goes on being "controlled" after the robot has left. For
- * G407's pile that bridges a bounce. For one NECTAR it was the bug: pushed for 1 s and driven away
- * from, it drew the WARNING and then, 3 s after the start, the past-MOMENTARY YELLOW CARD with
- * nothing touching it.
- *
- * SHOVED INTO IT (G204, `bbForcedInto`): those ticks are the shover's push, not this robot's. They add
- * nothing and bill nothing, however long they last, until this robot drives at the NECTAR itself.
- *
- * The clocks ride `bb.g408p`, absent until a robot touches an opponent's NECTAR.
- */
-function bbPlow(world: World, dt: number, commands: Map<number, RobotCommand>, r: RobotState, ids: Set<number>): number[] {
-  const bb = world.biobuzz!;
-  const now = world.time;
-  const opp: Alliance = r.alliance === 'red' ? 'blue' : 'red';
+/** one robot's push of one loose element. The fields are described at `g408p` in `state.ts`. */
+type BbPush = { at: number; last: number; touch: number; t: number; scored?: true; rammed?: true };
+
+/** what one robot is up against this tick: which elements are loose, and which of those it touches */
+function bbContacts(world: World, r: RobotState): { isLoose: (b: Artifact) => boolean; against: (b: Artifact) => boolean; chained: (b: Artifact) => boolean } {
   const isLoose = bbLooseElement(world);
   const rad = (b: Artifact): number => b.r ?? BB_POLLEN_R;
   const ext = robotExtents(r);
@@ -559,12 +540,6 @@ function bbPlow(world: World, dt: number, commands: Map<number, RobotCommand>, r
     if (hyp(b.pos.x - r.pos.x, b.pos.y - r.pos.y) > far + rad(b)) return false; // (the common case, and cheap)
     const cp = closestPointOnRobot(r, b.pos);
     return hyp(b.pos.x - cp.x, b.pos.y - cp.y) <= rad(b) + POSSESSION_CONTROL_MARGIN;
-  };
-  const driving = (b: Artifact): boolean => {
-    const stick = driveIntent(r, commands.get(r.id));
-    const dx = b.pos.x - r.pos.x;
-    const dy = b.pos.y - r.pos.y;
-    return stick.x * dx + stick.y * dy > BB_G204_OWN_STICK * hyp(dx, dy);
   };
   // contact through other elements counts as contact (the glossary's "transitively")
   let chain: Set<Artifact> | null = null;
@@ -580,16 +555,65 @@ function bbPlow(world: World, dt: number, commands: Map<number, RobotCommand>, r
     }
     return chain.has(b);
   };
-  const out: number[] = [];
+  return { isLoose, against, chained };
+}
+
+/**
+ * THE PUSH CLOCKS: which loose elements each robot is pushing, and which of those pushes are
+ * CONTROL. G408 runs them on the opponent's NECTAR (`g408p`, `bbPlow`), G407 on what would put the
+ * robot over 4 (`g407p`, `bbPushed`). `ids` is the herd test's own answer (`controlledArtifacts`), so
+ * this only ever EXCUSES: a push that test never counted is still not counted.
+ *
+ * A push is CONTROL when any of these is true:
+ *  · it has gone on for `BB_PLOW_S`. Letting go for less than `BB_CONTROL_REARM_S` does not end it;
+ *  · this robot's separate pushes of this element add up to `BB_PLOW_S`. The sum drains at the herd
+ *    test's own `POSSESSION_LEAK`, a tenth of real time, so tapping it along is not a way round;
+ *  · the robot is shoving it faster than `BB_PLOW_SPEED`;
+ *  · the push put it where it scores for the pusher (its GARDEN or HIVE), then or within
+ *    `BB_MOMENTARY_S` (`home` below). One that was scoring there before the robot touched it has
+ *    gained nothing.
+ *
+ * ⚠️ **IT ASKS FOR CONTACT, WHICH `ids` DOES NOT.** The herd test's hold drains at a tenth of the
+ * rate it fills, so an element it latched goes on being "controlled" after the robot has left. That
+ * bridges a bounce in a pile. For one element it was the bug: a NECTAR pushed for 1 s and driven away
+ * from drew the WARNING and then, 3 s after the start, the past-MOMENTARY YELLOW CARD with nothing
+ * touching it.
+ *
+ * SHOVED INTO IT (G204, `bbForcedInto`): those ticks are the shover's push, not this robot's. They add
+ * nothing and bill nothing, however long they last, until this robot drives at the element itself.
+ *
+ * `mine` is which elements the rule is about, `opens` whether a touch may start a clock, and
+ * `ongoing` whether this push is already CONTROL and only has to go on. The clocks ride `bb[slot]`,
+ * absent until a robot touches one.
+ */
+function bbPushes(
+  world: World,
+  dt: number,
+  commands: Map<number, RobotCommand>,
+  r: RobotState,
+  ids: Set<number>,
+  near: ReturnType<typeof bbContacts>,
+  slot: 'g407p' | 'g408p',
+  rule: { mine: (b: Artifact) => boolean; opens: boolean; ongoing: (key: string) => boolean },
+): { b: Artifact; key: string; home: boolean }[] {
+  const bb = world.biobuzz!;
+  const now = world.time;
+  const driving = (b: Artifact): boolean => {
+    const stick = driveIntent(r, commands.get(r.id));
+    const dx = b.pos.x - r.pos.x;
+    const dy = b.pos.y - r.pos.y;
+    return stick.x * dx + stick.y * dy > BB_G204_OWN_STICK * hyp(dx, dy);
+  };
+  const out: { b: Artifact; key: string; home: boolean }[] = [];
   for (const b of world.balls) {
-    if (b.color !== opp) continue;
+    if (!rule.mine(b)) continue;
     const herded = ids.has(b.id);
-    const touching = isLoose(b) && (against(b) || (herded && chained(b)));
-    if (!touching && !bb.g408p) continue;
+    const touching = near.isLoose(b) && (near.against(b) || (herded && near.chained(b)));
+    if (!touching && !bb[slot]) continue;
     const key = `${r.id}:${b.id}`;
-    let p = bb.g408p?.[key];
-    if (touching) {
-      if (!p) p = (bb.g408p ??= {})[key] = { at: now, last: now, touch: now, t: 0 };
+    let p: BbPush | undefined = bb[slot]?.[key];
+    if (touching && (p || rule.opens)) {
+      if (!p) p = (bb[slot] ??= {})[key] = { at: now, last: now, touch: now, t: 0 };
       if (p.touch === now || now - p.touch > BB_CONTROL_REARM_S) {
         if (bbScoresFor(b, r.alliance)) p.scored = true;
         else delete p.scored;
@@ -611,35 +635,101 @@ function bbPlow(world: World, dt: number, commands: Map<number, RobotCommand>, r
         p.t = Math.max(0, p.t - gap * POSSESSION_LEAK) + (p.rammed ? 0 : dt);
         if (p.rammed) continue;
         const pv = robotPointVelocity(r, closestPointOnRobot(r, b.pos));
-        const inst = bb.g408i?.[key];
-        if (
-          now - p.at > BB_PLOW_S ||
-          p.t > BB_PLOW_S ||
-          hyp(pv.x, pv.y) > BB_PLOW_SPEED ||
-          (inst && now - inst.last <= BB_CONTROL_REARM_S)
-        ) {
+        if (now - p.at > BB_PLOW_S || p.t > BB_PLOW_S || hyp(pv.x, pv.y) > BB_PLOW_SPEED || rule.ongoing(key)) {
           p.t = dt; // spent: it takes another `BB_PLOW_S` to be the next instance
-          out.push(b.id);
+          out.push({ b, key, home: false });
           continue;
         }
       }
     }
     if (!p || p.rammed || p.scored || p.t <= 0 || now - p.last > BB_MOMENTARY_S) continue;
-    if (!bb.g408i?.[key] && bbScoresFor(b, r.alliance)) out.push(b.id);
+    if (bbScoresFor(b, r.alliance)) out.push({ b, key, home: true });
   }
   return out;
 }
 
-/** forget a push once it has drained and the two have been apart for `BB_MOMENTARY_S`, or the element is gone */
-function bbSweepPlow(world: World): void {
+/** G408's pushes: the opponent's NECTAR this robot is herding, not just bulldozing (`SIM_PATCH` 25) */
+function bbPlow(world: World, dt: number, commands: Map<number, RobotCommand>, r: RobotState, ids: Set<number>): number[] {
   const bb = world.biobuzz!;
-  if (!bb.g408p) return;
-  for (const [key, p] of Object.entries(bb.g408p)) {
-    const id = Number(key.slice(key.indexOf(':') + 1));
-    const spent = world.time - p.touch > BB_MOMENTARY_S && p.t <= (world.time - p.last) * POSSESSION_LEAK;
-    if (spent || !world.balls.some((b) => b.id === id)) delete bb.g408p[key];
+  const opp: Alliance = r.alliance === 'red' ? 'blue' : 'red';
+  return bbPushes(world, dt, commands, r, ids, bbContacts(world, r), 'g408p', {
+    mine: (b) => b.color === opp,
+    opens: true,
+    ongoing: (key) => {
+      const inst = bb.g408i?.[key];
+      return !!inst && world.time - inst.last <= BB_CONTROL_REARM_S;
+    },
+  })
+    .filter((x) => !x.home || !bb.g408i?.[x.key])
+    .map((x) => x.b.id);
+}
+
+/**
+ * G407'S PUSHES (`SIM_PATCH` 30): how many loose elements this robot is herding, not just bulldozing.
+ * `base` is what it carries, in the hopper and on the frame.
+ *
+ * ⚠️ **A CLOCK OPENS ONLY WHILE THE ROBOT COULD BE OVER 4**: what it carries plus everything it is
+ * against or herding. These fields ship at 30 Hz, and a robot with room brushes POLLEN all match. It
+ * also means a push made while the robot was legal is not on the clock.
+ *
+ * An element counts from the tick its push becomes CONTROL (`g407p[key].on`) until the robot has
+ * stopped pushing it for `BB_CONTROL_REARM_S`, which bridges a bounce in a pile. One delivered to
+ * where it scores counts for as long after its last push, and no longer: the rule is about how many at ONCE,
+ * and G408's 3 s would add a delivery to the elements taken after it.
+ *
+ * `live` is whether any of them is being pushed on THIS tick. The STRATEGIC clocks may not run out
+ * without it, or a driver who let go at the WARNING would be billed on that one second of bridging.
+ */
+function bbPushed(
+  world: World,
+  dt: number,
+  commands: Map<number, RobotCommand>,
+  r: RobotState,
+  ids: Set<number>,
+  riding: Set<number> | undefined,
+  base: number,
+): { n: number; live: boolean } {
+  const bb = world.biobuzz!;
+  const now = world.time;
+  const near = bbContacts(world, r);
+  let most = base;
+  for (const b of world.balls) if (!riding?.has(b.id) && near.isLoose(b) && (ids.has(b.id) || near.against(b))) most++;
+  const opens = most > BB_CONTROL_LIMIT;
+  if (!opens && !bb.g407p) return { n: 0, live: false };
+  const fresh = (key: string): boolean => {
+    const on = bb.g407p?.[key]?.on;
+    return on !== undefined && now - on <= BB_CONTROL_REARM_S;
+  };
+  const mine = (b: Artifact): boolean => !riding?.has(b.id);
+  for (const x of bbPushes(world, dt, commands, r, ids, near, 'g407p', { mine, opens, ongoing: fresh })) {
+    const p = bb.g407p![x.key];
+    p.on = x.home ? p.last : now;
   }
-  if (Object.keys(bb.g408p).length === 0) delete bb.g408p;
+  let n = 0;
+  let live = false;
+  for (const id of ids) {
+    const key = `${r.id}:${id}`;
+    const p = bb.g407p?.[key];
+    if (!p || p.rammed || riding?.has(id) || !fresh(key)) continue;
+    n++;
+    if (p.last === now) live = true;
+  }
+  return { n, live };
+}
+
+/** forget a push once it has drained and the two have been apart for `BB_MOMENTARY_S`, or the element is gone */
+function bbSweepPlow(world: World, slot: 'g407p' | 'g408p'): void {
+  const bb = world.biobuzz!;
+  const map = bb[slot];
+  if (!map) return;
+  for (const [key, p] of Object.entries(map)) {
+    const id = Number(key.slice(key.indexOf(':') + 1));
+    // (a brush that never became a push has nothing to remember after the re-arm window; `g408p` keeps it as it did)
+    const keep = slot === 'g407p' && p.t === 0 ? BB_CONTROL_REARM_S : BB_MOMENTARY_S;
+    const spent = world.time - p.touch > keep && p.t <= (world.time - p.last) * POSSESSION_LEAK;
+    if (spent || !world.balls.some((b) => b.id === id)) delete map[key];
+  }
+  if (Object.keys(map).length === 0) delete bb[slot];
 }
 
 /** G408's sanctions, both through here so the card is issued once per MATCH whichever test fires. */
@@ -746,7 +836,7 @@ function bbG408(
       }
     }
   }
-  bbSweepPlow(world);
+  bbSweepPlow(world, 'g408p');
   if (!bb.g408i) return;
   for (const key of Object.keys(bb.g408i)) {
     const inst = bb.g408i[key];
@@ -862,6 +952,7 @@ export function updateBiobuzzPenalties(
     // both are absent on every older world, so this is a no-op there).
     delete bb.g408i;
     delete bb.g408p;
+    delete bb.g407p;
     delete bb.aboard;
     return;
   }
@@ -1033,6 +1124,15 @@ export function updateBiobuzzPenalties(
    * (`BB_G407_REPEAT_N`), and every one after it. Such an instance bills once: `g407rep` keeps
    * (A) and (B) from billing it a second time when it also runs long.
    *
+   * ── BULLDOZING IS NOT CONTROL (`SIM_PATCH` 30) ─────────────────────────────
+   * The manual's note D leaves out "bulldozing (inadvertent contact with a SCORING ELEMENT while in
+   * the path of the ROBOT moving about the FIELD)". The herd test calls a push after 0.45 s, so a full
+   * robot that drove through one POLLEN drew the WARNING, and the third time the MAJOR and the card.
+   * A loose element now counts by G408's tests (`bbPushed`): pushed for `BB_PLOW_S`, shoved past
+   * `BB_PLOW_SPEED`, or taken to where it scores. The hopper and the frame count from the first tick,
+   * as before. The instance opens when the count passes 4 that way, so the WARNING comes
+   * `BB_MOMENTARY_S` before (A)'s MAJOR.
+   *
    * ── THE YELLOW CARD (`SIM_PATCH` 13) ───────────────────────────────────────
    * Table 10-4 expands this row as "a MAJOR FOUL is assessed ... and after the MATCH, the
    * violating team is issued a YELLOW CARD". It goes through the shared `awardCard`, once per
@@ -1069,8 +1169,24 @@ export function updateBiobuzzPenalties(
    * below the count and climb back to qualify again. The flag is still SET, as a HUD marker —
    * `hud.ts`'s `controlMajor` chip reads it to show the escalation — but nothing reads it here.
    */
+  const herd30 = simPatchAtLeast(world, 30); // an older replay keeps the herd test's 0.45 s
   for (const r of world.robots) {
-    const controlled = counts.get(r.id) ?? 0;
+    let controlled = counts.get(r.id) ?? 0;
+    let base = controlled; // the part of the count no push is needed for
+    let live = true; // ...and whether any of the rest is being pushed on this tick (`bbPushed`)
+    if (herd30) {
+      const riding = aboard?.get(r.id);
+      base = r.hopper.length + (riding?.size ?? 0);
+      const pushed = r.passive ? { n: 0, live: false } : bbPushed(world, dt, commands, r, loose.get(r.id) ?? new Set(), riding, base);
+      controlled = base + pushed.n;
+      live = pushed.live;
+    }
+    /** seconds of CONTROL of `n` or more. It waits just short of MOMENTARY while nothing is being pushed */
+    const clock = (n: number, prev: number): number => {
+      if (controlled < n) return 0;
+      const t = prev + dt;
+      return base < n && !live && prev < BB_MOMENTARY_S && t >= BB_MOMENTARY_S ? prev : t;
+    };
 
     // THE 5+ STREAK — rule (B)'s underlying instance count. One continuous stretch of
     // controlling 5+; the INSTANCE is counted the tick the stretch crosses MOMENTARY, exactly
@@ -1079,7 +1195,7 @@ export function updateBiobuzzPenalties(
     // keeps it from ever billing.
     const five = controlled >= BB_CONTROL_LIMIT + 1;
     const prev5 = pen.controlHeld[r.id] ?? 0;
-    const now5 = five ? prev5 + dt : 0;
+    const now5 = clock(BB_CONTROL_LIMIT + 1, prev5);
     pen.controlHeld[r.id] = now5;
     const qualified5 = five && prev5 < BB_MOMENTARY_S && now5 >= BB_MOMENTARY_S;
     if (qualified5) pen.possessionBilled[r.id] = (pen.possessionBilled[r.id] ?? 0) + 1;
@@ -1088,7 +1204,7 @@ export function updateBiobuzzPenalties(
     // longer 5+ episode, and rule (A) asks about 6+ ALONE, sustained on its own past MOMENTARY.
     const six = controlled >= BB_CONTROL_LIMIT + 2;
     const prev6 = pen.possession[r.id] ?? 0;
-    const now6 = six ? prev6 + dt : 0;
+    const now6 = clock(BB_CONTROL_LIMIT + 2, prev6);
     pen.possession[r.id] = now6;
     const qualified6 = six && prev6 < BB_MOMENTARY_S && now6 >= BB_MOMENTARY_S;
 
@@ -1126,6 +1242,7 @@ export function updateBiobuzzPenalties(
       delete bb.held[r.id].g407rep;
     }
   }
+  bbSweepPlow(world, 'g407p');
 
   // ── G402 — AUTO interference across the halves. MAJOR on the crosser. ─────
   // Every pair of OPPOSING robots in contact. Same-alliance pairs are skipped: no FTC contact

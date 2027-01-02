@@ -1,6 +1,9 @@
 import type { Artifact, RobotCommand, World, PathPoint, RobotState } from '../types';
 import { COLORS } from '../config';
 import { Camera } from './camera';
+import { drawTutorialMarker, flatProject, markerMemo, sizeMarkerView, type MarkerRobot, type MarkerView } from './tutorialMarker';
+import type { TutorialTarget } from '../tutorial/types';
+import { footprintExtents } from '../sim/field';
 import { drawRobot } from './drawRobot';
 import { gameOf } from '../games';
 import { robotsEnabled } from '../sim/match';
@@ -40,6 +43,9 @@ function winterBackdrop(canvas: HTMLCanvasElement): typeof import('./winterBackd
   return winterDrawing;
 }
 
+/** what else is drawn over the canvas in a lesson: the sticks and buttons, and the HUD's own chips. Each
+ *  chip and not the row it is in, because a row spans gaps where a label is fine. */
+const MARKER_KEEP_OFF = '.mobile-joystick-base, .mobile-btn, .game-buttons .game-btn, .sponsor-chip, .timer-panel, .score-panel, .robot-status, .sub-hud';
 /** the held list handed to a robot carrying nothing — shared, never written to */
 const NO_HELD: readonly Artifact[] = [];
 
@@ -119,6 +125,8 @@ export class Renderer {
   /** hand over (or clear) the live 3D scene. Idempotent and safe to call with the same scene. */
   setScene(scene: GameScene | null): void {
     this.scene = scene;
+    // a scene that arrives in the middle of a step must not draw its first frame without it
+    if (scene && this.hideShotPath) scene.hideShotPath = true;
   }
 
   /** `GameScene.project`'s out-parameter — ONE object, rewritten per label per frame (its
@@ -136,6 +144,126 @@ export class Renderer {
   setZenithPath(legs: { x: number; y: number }[][] | null, alliance: 'red' | 'blue' = 'blue'): void {
     this.zenithPath = legs;
     this.zenithAlliance = alliance;
+  }
+
+  /**
+   * WHERE THE TUTORIAL'S CURRENT STEP WANTS THE PLAYER (`./tutorialMarker.ts`), set by the
+   * controller every frame and null for every run that is not a tutorial. Like the Zenith path it
+   * is not sim state: it belongs to this client's lesson, not to the world.
+   */
+  private tutorialTarget: TutorialTarget | null = null;
+
+  setTutorialTarget(target: TutorialTarget | null, hideShot: boolean): void {
+    // another place, so perhaps another step, whose card may stand at the other end of the screen: look
+    // again now, and until the HUD has moved it
+    if (target && target.label !== this.tutorialTarget?.label) {
+      this.markerReadAt = -Infinity;
+      this.markerSettled = performance.now() + 400;
+    }
+    this.tutorialTarget = target;
+    this.hideShotPath = hideShot;
+    if (this.scene) this.scene.hideShotPath = this.hideShotPath;
+  }
+
+  /** THE GAME'S SHOT PATH IS OUT OF A LESSON'S WAY until a shot is the thing to do (`TutorialRunner.hidesShot`
+   *  decides, and the controller passes it on): beside the lead it is a second green line elsewhere. */
+  private hideShotPath = false;
+
+  /** the marker's view and its memory, one of each for the life of the renderer: it draws every frame */
+  private readonly marker: MarkerView = { project: () => undefined, w: 0, h: 0, dpr: 1, keepOut: null, font: 15, weight: 1, reach: Infinity };
+  private readonly markerMemo = markerMemo();
+  private readonly markerFlat = flatProject(this.camera);
+  private readonly markerScene = (x: number, y: number, z: number, out: { x: number; y: number; visible: boolean }): void => this.scene?.project?.(x, y, z, out);
+  private readonly markerKeepOut = { x: 0, y: 0, w: 0, h: 0 };
+  private markerReadAt = -Infinity;
+  /** the canvas the boxes were read for, and until when they are read often again */
+  private markerReadW = 0;
+  private markerReadH = 0;
+  private markerSettled = 0;
+
+  private drawTutorialMarker(ctx: CanvasRenderingContext2D, world: World, localRobotId: number, flat: boolean): void {
+    if (!this.tutorialTarget) return;
+    const now = performance.now();
+    this.marker.project = flat ? this.markerFlat : this.markerScene;
+    sizeMarkerView(this.marker, this.camera, flat);
+    this.marker.field = flat ? this.fieldPicture(world) : null;
+    this.marker.walls = gameOf(world).bounds;
+    this.readTutorialCard(ctx.canvas, now);
+    drawTutorialMarker(ctx, this.tutorialTarget, this.markerRobot(world, localRobotId), this.marker, this.markerMemo, now);
+  }
+
+  private readonly markerField = { x: 0, y: 0, w: 0, h: 0 };
+
+  /** the field on screen in the 2D view: its two opposite corners, whichever way round it is turned */
+  private fieldPicture(world: World): { x: number; y: number; w: number; h: number } {
+    const b = gameOf(world).bounds;
+    const p = this.projOut;
+    const f = this.markerField;
+    this.markerFlat(-b.halfX, -b.halfY, 0, p);
+    const { x, y } = p;
+    this.markerFlat(b.halfX, b.halfY, 0, p);
+    f.x = Math.min(x, p.x);
+    f.y = Math.min(y, p.y);
+    f.w = Math.abs(p.x - x);
+    f.h = Math.abs(p.y - y);
+    return f;
+  }
+
+  /** WHERE THE TUTORIAL CARD, THE TOUCH CONTROLS AND THE HUD'S CHIPS ARE, so no label is drawn behind them. Twice a second and not every frame:
+   *  a layout read in the frame can force a reflow. The card changes ends only as the target changes
+   *  (`cardAtFoot`), and `setTutorialTarget` looks again at once then. */
+  private readTutorialCard(canvas: HTMLCanvasElement, now: number): void {
+    // ...but often until there is one: the HUD mounts the card up to 100 ms after the first frame, and a
+    // label placed without it stood under it for the half second that followed
+    const { w, h } = this.marker;
+    if (w !== this.markerReadW || h !== this.markerReadH) {
+      // a phone turned over: every box has moved. At once, and again while the page lays itself out.
+      this.markerReadW = w;
+      this.markerReadH = h;
+      this.markerReadAt = -Infinity;
+      this.markerSettled = now + 400;
+    }
+    if (now - this.markerReadAt < (this.marker.keepOut && now > this.markerSettled ? 500 : 50) || typeof document === 'undefined') return;
+    this.markerReadAt = now;
+    const at = canvas.getBoundingClientRect();
+    const boxes: { x: number; y: number; w: number; h: number }[] = [];
+    for (const el of document.querySelectorAll(MARKER_KEEP_OFF)) {
+      const c = el.getBoundingClientRect();
+      if (c.width > 0 && c.height > 0) boxes.push({ x: c.left - at.left, y: c.top - at.top, w: c.width, h: c.height });
+    }
+    this.marker.controls = boxes;
+    const card = document.querySelector('.ds-tut')?.getBoundingClientRect();
+    if (!card) {
+      this.marker.keepOut = null;
+      return;
+    }
+    const k = this.markerKeepOut;
+    k.x = card.left - at.left;
+    k.y = card.top - at.top;
+    k.w = card.width;
+    k.h = card.height;
+    this.marker.keepOut = k;
+  }
+
+  private readonly markerBody: MarkerRobot = { x: 0, y: 0 };
+  private markerSpec: RobotState['spec'] | null = null;
+
+  /** the local robot for the marker (its lead starts there and its label keeps off it), or null (a
+   *  spectator, a lost robot). An import's footprint is walked from its hull, so once a spec. */
+  private markerRobot(world: World, localRobotId: number): MarkerRobot | null {
+    for (const r of world.robots) {
+      if (r.id !== localRobotId) continue;
+      const b = this.markerBody;
+      if (r.spec !== this.markerSpec) {
+        this.markerSpec = r.spec;
+        Object.assign(b, footprintExtents(r.spec));
+      }
+      b.x = r.pos.x;
+      b.y = r.pos.y;
+      b.heading = r.heading;
+      return b;
+    }
+    return null;
   }
 
   render(
@@ -220,7 +348,9 @@ export class Renderer {
         const held = heldBy.get(r.id) ?? NO_HELD;
         (mod.drawRobot ?? drawRobot)(ctx, r, intakeOn, held, screenUp, world);
       }
-      mod.drawBalls(ctx, world, screenUp, localRobotId);
+      mod.drawBalls(ctx, world, screenUp, localRobotId, this.hideShotPath);
+      // the tutorial's marker, over everything on the field so a robot parked on it cannot hide it
+      this.drawTutorialMarker(ctx, world, localRobotId, true);
     }
 
     // THE OVERLAY, THROUGH THE SCENE'S OWN CAMERA (`docs/biobuzz/plan-3d.md` §4.7). A live 3D
@@ -315,6 +445,8 @@ export class Renderer {
       ctx.restore();
       ctx.setTransform(this.camera.dpr, 0, 0, this.camera.dpr, 0, 0);
     }
+
+    this.drawTutorialMarker(ctx, world, localRobotId, false);
 
     // AUTO PATHS first, so a label is never drawn under one.
     if (this.zenithPath) this.drawZenithPathProjected(ctx, scene);

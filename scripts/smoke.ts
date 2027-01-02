@@ -38451,11 +38451,17 @@ const L2_MECH_PINS: Record<string, string> = {
   chain: 'held=2913 280568408:432347152 3067491810:3978456955 2730570165:2501872899',
   // both re-recorded 2026-12-28 for `SIM_PATCH` 23, no gate: 2D starts folded, and the 3D scene's ramp tap in its first
   // four ticks is kept (with that tap taken out, the 3D run is bit-identical to the code before)
-  biobuzz: 'held=1956 71225275:4098734161 4173909831:1812720192 1463030398:1022297216',
+  biobuzz: 'held=1956 71225275:3528612173 4173909831:1812720192 1463030398:1022297216',
   // EVERY BIOBUZZ ROW HERE AND IN THE `_PATCHn` TABLES was re-recorded 2026-12-29 for `SIM_PATCH` 29, no gate: the dumper with
   // a ramp and two intakes is shorter, its ramp counting as it falls. With only that size undone, all 16 were the pins they had.
   // re-recorded again for `SIM_PATCH` 24, no gate: the intakes that fit 18 in are bolted on. With every intake folding
   // again it is the pin it had, held=706 3769757327:3120077562 997766378:923694026. The 2D one did not move
+  bb3d: 'held=869 2572104423:2606419781 362924910:2227618206',
+};
+// `biobuzz` and `bb3d` re-pinned 2027-01-01 for `SIM_PATCH` 30 (a brief push of a loose element is bulldozing, G407):
+// the worldHash halves, the physics, are unchanged. The patch-29 runs must still be the old pins.
+const L2_MECH_PINS_PATCH29 = {
+  biobuzz: 'held=1956 71225275:4098734161 4173909831:1812720192 1463030398:1022297216',
   bb3d: 'held=869 2572104423:2606419781 362924910:3390894370',
 };
 // `biobuzz` and `bb3d` re-pinned 2026-12-28 for `SIM_PATCH` 25 (a brief push of an opponent's NECTAR is bulldozing):
@@ -38598,6 +38604,8 @@ function l2MechRun(g: GameId | 'bb3d', ticks: number, patch?: number, seed = 777
 {
   const got = l2MechRun('biobuzz', 900);
   check('imported mechanisms: STANDARD robots step byte-identically through every intake kind/launcher/Box Tube — biobuzz 2D (worldHash + whole-world JSON, 900 ticks)', got === L2_MECH_PINS.biobuzz, got);
+  const old29 = l2MechRun('biobuzz', 900, 29);
+  check('imported mechanisms: ...and under SIM_PATCH 29 (any push of 0.45 s counted toward G407) the biobuzz 2D run lands on the pin it had before patch 30', old29 === L2_MECH_PINS_PATCH29.biobuzz, old29);
   const old24 = l2MechRun('biobuzz', 900, 24);
   check('imported mechanisms: ...and under SIM_PATCH 24 (any push of 0.45 s was CONTROL) the biobuzz 2D run lands on the pin it had before patch 25', old24 === L2_MECH_PINS_PATCH24.biobuzz, old24);
   const old17 = l2MechRun('biobuzz', 900, 17);
@@ -38617,6 +38625,8 @@ function l2MechRun(g: GameId | 'bb3d', ticks: number, patch?: number, seed = 777
   await initPhysics3d();
   const got = l2MechRun('bb3d', 600);
   check('imported mechanisms: STANDARD robots step byte-identically through every intake kind/launcher/Box Tube — biobuzz 3D (worldHash + whole-world JSON, 600 ticks)', got === L2_MECH_PINS.bb3d, got);
+  const old29 = l2MechRun('bb3d', 600, 29);
+  check('imported mechanisms: ...and under SIM_PATCH 29 (any push of 0.45 s counted toward G407) the biobuzz 3D run lands on the pin it had before patch 30', old29 === L2_MECH_PINS_PATCH29.bb3d, old29);
   const old24 = l2MechRun('bb3d', 600, 24);
   check('imported mechanisms: ...and under SIM_PATCH 24 (any push of 0.45 s was CONTROL) the biobuzz 3D run lands on the pin it had before patch 25', old24 === L2_MECH_PINS_PATCH24.bb3d, old24);
   const old19 = l2MechRun('bb3d', 600, 19);
@@ -44211,7 +44221,7 @@ function fxImportFixed(): RobotSpec {
     const ids = (spec: RobotSpec): string => DECODE_TUTORIAL.steps.filter((s) => s.applies?.(spec) ?? true).map((s) => s.id).join();
     check(
       'no intake: the DECODE tutorial teaches loading at the loading zone in the intake step’s place',
-      ids(d) === 'drive,load,score,return' && ids(DEFAULT_SPEC) === 'drive,intake,score,return',
+      ids(d) === 'drive,score,load,return' && ids(DEFAULT_SPEC) === 'drive,score,intake,return',
       `${ids(d)} / ${ids(DEFAULT_SPEC)}`,
     );
     const load = DECODE_TUTORIAL.steps.find((s) => s.id === 'load')!;
@@ -44221,10 +44231,11 @@ function fxImportFixed(): RobotSpec {
     load.stage?.(w, r.id);
     const staged = r.hopper.length;
     const doneAtStage = load.done(w, r.id);
-    run(w, cmd({ driveY: 0.6 }), 0.6);
+    // staged facing up the driver's screen, like every step of the lesson, so the zone is behind it
+    run(w, cmd({ driveY: -0.6 }), 0.6);
     run(w, cmd({}), 2);
     check(
-      'no intake: the tutorial’s load step starts one short, and driving into the zone and waiting completes it',
+      'no intake: the tutorial’s load step starts one short, and backing into the zone and waiting completes it',
       staged === HOPPER_CAPACITY - 1 && !doneAtStage && load.done(w, r.id),
       JSON.stringify({ staged, doneAtStage, hopper: r.hopper.length, pos: r.pos, inZone: robotIntersectsRect(r, zone) }),
     );
@@ -47528,6 +47539,13 @@ function fxImportFixed(): RobotSpec {
         retries === 1 &&
         gateAt('failed', 1)?.label === 'Reload the page',
     );
+    const recRun = src('src/ui/RecordRun.tsx');
+    check(
+      'engine: a record run whose physics failed twice offers the reload too, not a retry that cannot work',
+      /setPhysicsFails\(\(n\) => n \+ 1\);\s*setError\(`Couldn’t load the/.test(recRun) &&
+        /const again = engineRetry\(physicsFails > 1, retry\);/.test(recRun) &&
+        /onClick=\{again\.press\}/.test(recRun),
+    );
     const lob = src('src/ui/Lobby.tsx');
     const mm = src('src/ui/Matchmaking.tsx');
     check(
@@ -47547,7 +47565,7 @@ function fxImportFixed(): RobotSpec {
       '⚠️ loading: Esc is heard from the first frame, not once the match is built, and the loading screen has a Leave button',
       (() => {
         const boot = gv.slice(gv.indexOf('async function boot()'), gv.indexOf('bootRef.current = boot;'));
-        return !/addEventListener\('keydown'/.test(boot) && /setPadMenuHandler\(\(\) => \{[\s\S]{0,700}?addEventListener\('keydown', onKey\)/.test(gv);
+        return !/addEventListener\('keydown'/.test(boot) && /setPadMenuHandler\(\(\) => \{[\s\S]{0,1000}?addEventListener\('keydown', onKey\)/.test(gv);
       })() && /onClick=\{onLeave\}>\s*Leave/.test(gv) && /steps=\{loadSteps\}\s*onLeave=\{onExit\}/.test(gv),
     );
     check(

@@ -298,6 +298,11 @@ export interface BiobuzzState {
    */
   g408p?: Record<string, { at: number; last: number; touch: number; t: number; scored?: true; rammed?: true }>;
   /**
+   * THE SAME CLOCKS FOR G407 (`bbPushed`, `penalties.ts`, `SIM_PATCH` 30), on the loose elements of a robot
+   * that could be over 4, with the last tick the push was CONTROL (`on`). ABSENT until there is one.
+   */
+  g407p?: Record<string, { at: number; last: number; touch: number; t: number; scored?: true; rammed?: true; on?: number }>;
+  /**
    * SECONDS an element has ridden ON or UNDER a robot's frame, keyed `<robot id>:<element id>`
    * (`bbAboard`, 3D only, `SIM_PATCH` 13). Absent until one does.
    */
