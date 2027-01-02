@@ -5,7 +5,7 @@ import { SEASON_ORDER } from '../../seasons';
 import { BadgeArt } from '../BadgeMark';
 import { Logo } from '../Logo';
 import { ColumnBars, DotGrid, HeadToHead, RiseBars, RowBars, Sparkline, SplitBar } from './charts';
-import { at, drivetrainName, fmtAt, fmtDay, fmtHM, fmtInt, gameName, gameSplit, MONTHS, MONTHS_LONG, modeName, peakIndex, winLoss } from './format';
+import { at, drivetrainName, fmtAt, fmtDay, fmtHM, fmtInt, gameName, gameSplit, MONTHS, MONTHS_LONG, modeName, peakIndex, winLoss, winLossTie } from './format';
 import { BLOBS } from './motion';
 import { drawMat } from './fieldMat';
 import { LEADS, leadOf } from './leads';
@@ -240,14 +240,17 @@ function TopHero({ top }: { top: number }) {
   );
 }
 
+const NO_MATCHES = 'Play a match first';
+
 /** `pos` is the card's 1-based place in this player's run, printed in its eyebrow */
 export function cardView(id: WrappedCardId, d: WrappedData, summary: ReactNode, pos = 0): CardView {
   const lead = leadOf(id, d) ?? '';
   switch (id) {
-    case 'title':
+    case 'title': {
+      const who = [d.username && `@${d.username}`, d.totals.matches === 0 && NO_MATCHES].filter(Boolean).join(' · ');
       return {
         label: 'Wrapped',
-        speech: `DSIM Wrapped ${d.year}. ${d.handle}${d.username ? `, @${d.username}` : ''}.`,
+        speech: `DSIM Wrapped ${d.year}. ${d.handle}${d.username ? `, @${d.username}` : ''}.${d.totals.matches === 0 ? ` ${NO_MATCHES}.` : ''}`,
         body: (
           <>
             <FieldMat />
@@ -260,12 +263,13 @@ export function cardView(id: WrappedCardId, d: WrappedData, summary: ReactNode, 
               </div>
               <div className="wr-who">
                 <p className="wr-name">{d.handle}</p>
-                {d.username && <p className="wr-user ds-num">@{d.username}</p>}
+                {who && <p className="wr-user ds-num">{who}</p>}
               </div>
             </div>
           </>
         ),
       };
+    }
 
     case 'time': {
       const timed = d.totals.seconds > 0;
@@ -385,7 +389,7 @@ export function cardView(id: WrappedCardId, d: WrappedData, summary: ReactNode, 
         body: (
           <>
             <Eyebrow n={pos}>{lead}</Eyebrow>
-            <Hero text={winLoss(r.wins, r.losses)} />
+            <Hero text={winLossTie(r)} />
             <Line>{peak}</Line>
             <div className="wr-fig grow">
               {r.series.length >= 2 && (
@@ -416,7 +420,7 @@ export function cardView(id: WrappedCardId, d: WrappedData, summary: ReactNode, 
               <section className="wr-half wr-half-red">
                 <Eyebrow n={pos}>{LEADS.rival}</Eyebrow>
                 <Word handle text={at(rv.name)} />
-                <Line>{`${winLoss(rv.wins, rv.losses)} · ${fmtInt(rv.matches)} matches`}</Line>
+                <Line>{`${winLossTie(rv)} · ${fmtInt(rv.matches)} matches`}</Line>
                 <div className="wr-fig">
                   <HeadToHead wins={rv.wins} losses={rv.losses} />
                 </div>

@@ -42,7 +42,7 @@
  * Moving this asks EVERY signed-in account to accept the terms again, once — move it for a
  * material change, never for a typo.
  */
-export const LEGAL_UPDATED = 'November 28, 2026';
+export const LEGAL_UPDATED = 'December 30, 2026';
 
 /**
  * THE SAME REVISION, AS A SORTABLE KEY — what an acceptance is recorded against.
@@ -218,7 +218,10 @@ Only if you create an account:
   also holds that robot’s measurements, never its model or pictures.
 - **Ranking**: your Glicko-2 rating, deviation, and match history.
 - **Social**: friend requests, friendships, blocks, room invites, and an online or
-  last-seen status if you use those features.
+  last-seen status if you use those features. A friend request you decline is
+  remembered, so that it does not reach you again for 30 days. The sender is not told: they
+  see it as unanswered. We delete it once the 30 days are over and the sender has cancelled
+  the request.
 - **Robot presets**: the names and specifications you save.
 
 Our game servers also process your IP address to route your connection, as any
@@ -433,7 +436,8 @@ email address is what links your payment to your DSIM account so the membership
 renews without you having to claim it every month; it is never displayed to anyone
 and never used to contact you. If you delete your account, that email address is
 erased, though the payment record itself is kept without it, because it is a
-financial record.
+financial record. Paid months you have not used are kept for you; see “What stays
+after you delete your account” below.
 
 ## Who else touches your data
 
@@ -470,7 +474,8 @@ using them.
 
 Account data is kept while your account exists. Replays and records may be removed
 at the end of a competitive season. Delete your account and the associated profile,
-records, replays, ratings, presets, and social data are deleted with it.
+records, replays, ratings, presets, and social data are deleted with it, except for
+what is listed under “What stays after you delete your account” below.
 
 The **live status snapshot** described above is not kept at all: each update
 replaces the last, and a server's entry disappears within seconds of it going
@@ -495,9 +500,10 @@ request — by then there is nothing left that refers to you.
   downloadable on its own. Other players are left out of it deliberately.
 - **Delete everything**: there is a **Delete account** button on your Profile page, and
   the same one under “Your data” below. It removes your profile, username, settings,
-  robot presets, records and their replays, rating and rating history, and all
-  friendships, blocks, and invites, immediately and permanently. If that button is
-  unavailable for any reason, email us and we will do exactly the same thing by hand.
+  robot presets, records and their replays, the replays of your matches, rating and
+  rating history, and all friendships, blocks, and invites, immediately and permanently.
+  The next section lists what stays. If that button is unavailable for any reason, email
+  us and we will do exactly the same thing by hand.
 - **Turn analytics off**: a switch under “Your data” below. It stops every beacon from
   this browser as soon as you set it, and on the public website it also turns off Google
   Analytics. A browser that sends Global Privacy Control never loads Google Analytics, and
@@ -505,11 +511,44 @@ request — by then there is nothing left that refers to you.
 - **Advertising choices**: see the Advertising section above.
 - **Play anonymously**: do not sign in.
 
-Two things deliberately survive an account deletion, and it is fairer to say so
-than to promise otherwise: matches you played remain in the other players’ match
-history (without your name), because they are a record of their games too; and
-payment records are retained, with your email removed, because they are financial
-records.
+## What stays after you delete your account
+
+Some of what you did in DSIM also belongs to somebody else, and a few things have to
+outlast an account:
+
+- **Matches you played** stay in the other players’ history, with your side shown as
+  “Deleted player”. What is kept for your side is the score, the result, the type of
+  drivetrain, your rating before and after, whether you were in a party with the other
+  players, whether you left early or were away and for how long, and any rating points you
+  lost for leaving or were given back, and when. Your matches share one random number that is
+  not linked to you, so that other players’ ratings can still be checked. Nobody can open a
+  page for it. It is kept for as long as the matches are, and so is a copy of the ratings
+  from before an act was recalculated, under the same number. The replays of those matches are deleted.
+- **Duo records** stay with your partner, as their own record, for as long as records are
+  kept. Your name and your robot are removed from it. If you were the first driver of the
+  run, its replay is deleted. If your partner was, the replay is theirs and stays, and it
+  still shows the robot you drove and that robot’s name.
+- **Payments** are kept without your email address, because they are financial records.
+- **Paid months you have not used** come back if you sign in again with the same
+  sign-in. For that we keep the date your membership ends and which payments paid for it,
+  under your account’s id. Both are deleted within an hour or so of that date passing
+  while anyone is using DSIM, and at once if you come back. A refunded payment gives no
+  months back.
+- **A suspension, a lock on ranked play or a lowered standing score** is kept under your
+  account’s id until you sign in again, and then applies to the new account. With it, as
+  with unused paid months, we keep the time you deleted the account. Deleting an account does
+  not end them.
+- **Competitions**: your entries stay in the results as “Deleted account”, and a
+  competition you organised stays, for as long as the competition is kept. Its log keeps
+  your account’s id, but not your name.
+- **Moderation**: the log of what our staff did about an account, which can
+  include the name it had. It has no end date. Email us to ask about it.
+- **Matches other people hosted and uploaded** from their own computer keep the names that
+  were typed in them, until newer uploads replace them or that person deletes their account.
+
+A match that is still being played when you delete your account is saved when it ends, to
+a new account under your sign-in that holds only that match and its result. Delete that one
+too if you do not want it.
 
 If you are in the UK, EU, or a jurisdiction with comparable law, you have rights of
 access, correction, deletion, and portability. The delete button covers deletion and the

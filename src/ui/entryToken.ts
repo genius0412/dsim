@@ -23,3 +23,9 @@ export const ENTRY_TOKEN: string | null = (() => {
     return null; // a malformed query string is an absent token, never a crash
   }
 })();
+
+/** a dead reset link comes back as `/account/reset?error=…`, with no token */
+export const resetLinkFailed = (pathname: string, query: string): boolean =>
+  /\/account\/reset\/?$/.test(pathname) && !!new URLSearchParams(query).get('error');
+
+export const ENTRY_RESET_FAILED = typeof window !== 'undefined' && resetLinkFailed(window.location.pathname, search);

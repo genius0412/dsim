@@ -6,7 +6,7 @@ import { simModuleFor } from '../src/games/sim';
 import { authorizeUrl, exchangeForId, linkConfigured, readState } from './oauthLink';
 import { runStarSweep } from './stargazers';
 import { BALANCE_VERSION, SIM_DT } from '../src/config';
-import { monthsFor, policyFromEnv, whyNoMonths } from './kofi';
+import { looksLikeKofiId, monthsFor, policyFromEnv, whyNoMonths } from './kofi';
 import { coerceWindow, windowBounds } from './boardWindow';
 import { CHALLENGE_FORMATS, RETIRED_FORMATS, type AccessGroup } from '../src/net/protocol';
 import { coerceName, sanitizeReplay } from '../src/net/sanitize';
@@ -86,6 +86,7 @@ import {
   claimKofiPayment,
   recordKofiPayment,
   deleteAccount,
+  DeletionBusy,
   exportAccount,
   listSeasonsCached,
   recordLeaderboard,
@@ -100,6 +101,8 @@ import {
   UsernameTakenError,
   profileNames,
   hadEarlierSupport,
+  isStandIn,
+  FRIEND_REQUESTS_MAX,
 } from './db/repo';
 import { announce, supporterAnnouncement } from './communityEvents';
 import {
@@ -261,6 +264,7 @@ const CORS = {
  */
 export function readBody(req: IncomingMessage, limit = 512 * 1024): Promise<string> {
   return new Promise((resolve, reject) => {
+    req.setEncoding('utf8'); // a letter split across two chunks stays one letter
     let data = '';
     let settled = false;
     const done = (err: Error | null, body = ''): void => {
@@ -1480,7 +1484,9 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse): Prom
       if (r.outcome === 'not-found') {
         return (
           json(404, {
-            error: "We can’t find that transaction. Ko-fi payments can take a minute to arrive. Try again shortly.",
+            error: looksLikeKofiId(txn.trim())
+              ? 'We can’t find that transaction. Ko-fi payments can take a minute to arrive. Try again shortly.'
+              : 'We can’t find that transaction. Check the ID on your receipt.',
           }),
           true
         );
@@ -1585,7 +1591,11 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse): Prom
         return json(400, { error: 'bad request' }), true;
       }
       if (confirm !== 'DELETE') return json(400, { error: 'confirmation required' }), true;
-      const gone = await deleteAccount(user.userId);
+      const gone = await deleteAccount(user.userId).catch((e: unknown) => {
+        if (e instanceof DeletionBusy) return e;
+        throw e;
+      });
+      if (gone instanceof DeletionBusy) return json(503, { error: gone.message }), true;
       console.log(`[api] account deleted: ${user.userId} -> ${gone}`);
       return json(200, { ok: true, deleted: gone }), true;
     }
@@ -1814,6 +1824,9 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse): Prom
           if (outcome === 'blocked') return json(409, { error: "Couldn’t send that request." }), true;
           if (outcome === 'already-friends') return json(409, { error: 'Already friends.' }), true;
           if (outcome === 'duplicate') return json(409, { error: 'Request already sent.' }), true;
+          if (outcome === 'limit') {
+            return json(409, { error: `You have ${FRIEND_REQUESTS_MAX} friend requests waiting. Cancel one to send another.` }), true;
+          }
           return json(200, { outcome }), true;
         }
         case '/api/friends/accept': {
@@ -2132,6 +2145,10 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse): Prom
       if (!profile) return json(404, { error: 'no such user' }), true;
       return json(200, profile), true;
     }
+
+    // a deleted player's stand-in is a name in somebody's match, never a page of its own
+    const byId = url.pathname.match(/^\/api\/user\/([^/]+)/);
+    if (byId && isStandIn(decodeURIComponent(byId[1]))) return json(404, { error: 'no such user' }), true;
 
     const matchesMatch = url.pathname.match(/^\/api\/user\/([^/]+)\/matches$/);
     if (matchesMatch) {

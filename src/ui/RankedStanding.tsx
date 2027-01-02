@@ -56,6 +56,7 @@ export function RankedStanding({
       </div>
     );
   const { played, wins, losses } = stats.match;
+  const ties = played - wins - losses;
   return (
     <div className="ds-rankedstanding" aria-label={`Your ${mode} standing`}>
       <div className="rs-main">
@@ -66,7 +67,7 @@ export function RankedStanding({
       <div className="rs-side">
         <span>{elo ? (elo.rank ? `Rank #${elo.rank}` : 'Unranked') : 'Unplaced'}</span>
         <span>{elo ? `${elo.games} games` : 'No games yet'}</span>
-        <span>{played > 0 ? `${wins}W · ${losses}L overall` : 'No matches yet'}</span>
+        <span>{played > 0 ? `${wins}W · ${losses}L${ties > 0 ? ` · ${ties}T` : ''} overall` : 'No matches yet'}</span>
       </div>
     </div>
   );

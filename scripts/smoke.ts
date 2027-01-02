@@ -20256,6 +20256,14 @@ const recordDrive: CommandSource = (tick) => {
     sense.includes("if (unit === 'gameh') return !isTouch() || tabletWide();") && sense.includes('return !isTouch();'));
 }
 
+/** a practice run's upload holds the lock the other tabs wait on, so it may not hang for ever */
+{
+  const { readFileSync } = await import('node:fs');
+  const api = readFileSync(new URL('../src/net/api.ts', import.meta.url), 'utf8');
+  const upload = api.slice(api.indexOf('export async function uploadPracticeRun('));
+  check('practice: an upload gives up after a while instead of holding every tab’s', /signal: AbortSignal\.timeout\?\.\(UPLOAD_TIMEOUT_MS\)/.test(upload.slice(0, upload.indexOf('\n}\n'))));
+}
+
 /** DSIM WRAPPED (`src/wrapped.ts`, `src/ui/wrapped/`): which cards a player sees, the helpers the
  *  server fills the year with, and the route that reaches it. */
 {
@@ -20281,6 +20289,14 @@ const recordDrive: CommandSource = (tick) => {
       games.reduce((n, g) => n + g.matches, 0) === d.totals.matches && games.reduce((n, g) => n + g.seconds, 0) === d.totals.seconds &&
         d.rhythm.byMonth.length === 12 && d.rhythm.byHour.length === 24 && d.rhythm.byMonth.reduce((n, x) => n + x, 0) === d.totals.matches);
   }
+  const { winLossText } = await import('../src/playtime');
+  check('ties: a record shows them when there are any, and only then',
+    winLossText({ played: 4, wins: 2, losses: 1 }) === '2–1–1' && winLossText({ played: 3, wins: 2, losses: 1 }) === '2–1' &&
+      F.winLossTie({ matches: 4, wins: 2, losses: 1 }) === '2–1–1' && F.winLossTie(SAMPLE_FULL.ranked) === `${SAMPLE_FULL.ranked.wins}–${SAMPLE_FULL.ranked.losses}`);
+  const { cardView } = await import('../src/ui/wrapped/cards');
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const first = renderToStaticMarkup(cardView('title', { ...SAMPLE_SHORT, totals: { ...SAMPLE_SHORT.totals, matches: 0 } }, null, 1).body as Parameters<typeof renderToStaticMarkup>[0]);
+  check('wrapped: a player with no matches is told so on the username’s own line', first.split('wr-user').length === 2 && first.includes(' · Play a match first'), first.slice(-200));
   check('wrapped: the full sample’s rating series is within the 60-point cap and peaks at its stated peak',
     SAMPLE_FULL.ranked.series.length <= 60 && Math.max(...SAMPLE_FULL.ranked.series) === SAMPLE_FULL.ranked.peak?.rating);
 
@@ -27935,7 +27951,7 @@ const dumperSetup = (): RobotSetup => {
   /* ---- the terms gate ------------------------------------------------------ */
   check(
     'terms gate: LEGAL_VERSION is the ISO form of LEGAL_UPDATED',
-    LEGAL_VERSION === '2026-11-28',
+    LEGAL_VERSION === '2026-12-30',
     LEGAL_UPDATED + ' -> ' + LEGAL_VERSION,
   );
   check(
@@ -51232,9 +51248,35 @@ function fxImportFixed(): RobotSpec {
       /outline and measurements/.test(body) && /only if you turn sharing on/i.test(body) && /never\s+written to a database or a replay/.test(body) && /In a Public room/.test(body) && /signed-in/.test(body) && /keeps it until they leave that room/.test(body) && /show any robot as an outline on their own screen/.test(body) && /report a look after a match/.test(body));
     check('L2.10: the Replays bullet says what a room replay holds of an import', /A replay of a room match with an imported robot\s+also holds that robot’s measurements, never its model or pictures\./.test(P));
     check('L2.10: the terms carry the Imported robots paragraph', /\*\*Imported robots\.\*\* Import only CAD you have the right to use\./.test(LEG.TERMS_MD) && LEG.TERMS_MD.includes('A look must not be offensive: players can hide') && LEG.TERMS_MD.includes('may lose access.'));
-    check('L2.10: the revision is today, and the key derived from it follows', LEG.LEGAL_UPDATED === 'November 28, 2026' && LEG.LEGAL_VERSION === '2026-11-28', LEG.LEGAL_VERSION);
+    check('L2.10: the revision is today, and the key derived from it follows', LEG.LEGAL_UPDATED === 'December 30, 2026' && LEG.LEGAL_VERSION === '2026-12-30', LEG.LEGAL_VERSION);
     check('L2.10: the new text uses typographic apostrophes and no spaced dash', !/\w'\w/.test(body) && !/ [-–—] /.test(body) && !/ [-–—] /.test(LEG.TERMS_MD.slice(LEG.TERMS_MD.indexOf('**Imported robots.**'), LEG.TERMS_MD.indexOf('## What we do not promise'))));
   }
+}
+// ====================================================================================================
+// WHAT AN ACCOUNT DELETION KEEPS: the policy, the delete panel and the FAQ say what `deleteAccount` does
+// (`npm run dbtest`, "deletion:", holds the deletion itself). And a tied match reads TIE, not LOSS.
+// ====================================================================================================
+{
+  const LEG = await import('../src/legalText');
+  const flat = (s: string): string => s.replace(/\r\n/g, '\n').replace(/\s+/g, ' ');
+  const P = flat(LEG.PRIVACY_MD);
+  const at = P.indexOf('## What stays after you delete your account');
+  const kept = P.slice(at, P.indexOf('If you are in the UK, EU', at));
+  const says = (re: RegExp): boolean => at > 0 && re.test(kept);
+  check('deletion text: the policy lists every thing that stays, and no longer says there are two',
+    !/Two things deliberately survive/.test(P) && ['Matches you played', 'Duo records', 'Payments', 'Paid months you have not used', 'A suspension, a lock on ranked play', 'Competitions', 'Moderation', 'Matches other people hosted'].every((t) => kept.includes(`**${t}`)));
+  check('deletion text: ...the match side: “Deleted player”, what is kept of it, for how long, and that it shares a random number',
+    says(/shown as “Deleted player”/) && says(/the score, the result, the type of drivetrain, your rating before and after, whether you were in a party with the other players, whether you left early or were away and for how long, and any rating points you lost for leaving/) && says(/one random number that is not linked to you/) && says(/for as long as the matches are/));
+  check('deletion text: ...the duo record goes to the partner without the name or robot, and which replay goes',
+    says(/stay with your partner, as their own record/) && says(/Your name and your robot are removed/) && says(/first driver of the run, its replay is deleted/));
+  check('deletion text: ...the paid months: what is kept, until when, and none for a refunded payment',
+    says(/the date your membership ends and which payments paid for it/) && says(/deleted within an hour or so of that date passing/) && says(/refunded payment gives no months back/));
+  const panel = flat(readFileSync('src/ui/Account.tsx', 'utf8'));
+  check('deletion text: the delete panel says the same in short and links the policy',
+    /as “Deleted player”, with the score and ratings/.test(panel) && /A duo record stays with your partner, without your name or robot, but the replay of a run they started stays and still shows your robot/.test(panel) && /unless the payment was refunded/.test(panel) && /href=\{appUrl\('\/privacy'\)\}/.test(panel));
+  check('deletion text: ...and so does the FAQ', /as “Deleted player”, and a duo record stays with your partner/.test(readFileSync('site/pages/faq.html', 'utf8')));
+  const hist = readFileSync('src/ui/MatchHistory.tsx', 'utf8');
+  check('tie text: a versus match with no winner reads TIE in the table and Tie on a phone', /r\.won == null \? \(\s*<span className="mh-result">TIE<\/span>/.test(hist) && /r\.won == null \? 'Tie'/.test(hist));
 }
 // ====================================================================================================
 // BATCH Q: the Outline button draws its pressed state (Q1); a look refused for want of an account is
@@ -59966,6 +60008,78 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
     check(`part colors: ...and once more over: the same as it was left there (${way})`, J((third.colors ?? []).filter((c) => c.bodies.length).map((c) => [c.color, c.bodies])) === J([['#0000ff', [12, 15]]]), J(third.colors));
   }
   check('part colors: a deleted part keeps its colour for Restore all; nothing of a colour names a body after a new file is read', J(em.deleteBodies(c1, [2], false).setup.colors) === J(red) && em.readSetup(c1.setup, {}).colors === undefined);
+}
+
+{
+  // ── account wording ───────────────────────────────────────────────────────
+  const src = (f: string): string => readFileSync(f, 'utf8').replace(/\r\n/g, '\n');
+  /* eslint-disable @typescript-eslint/no-explicit-any */
+  const { createElement } = await import('react');
+  const { renderToStaticMarkup } = await import('react-dom/server');
+
+  const admin = src('src/ui/AdminLive.tsx');
+  const words = ((await import('../src/notices')) as any).exactDurationWords;
+  check('ACCT-2: a lockdown’s length is said in full',
+    [words?.(45), words?.(60), words?.(145), words?.(1440)].join('|') === '45 minutes|1 hour|2 hours 25 minutes|1 day', String(words?.(145)));
+  check('ACCT-2: both lockdown boxes hold the typed text until blur, and any lockdown asks first',
+    (admin.match(/<NumberField /g) ?? []).length === 2 && admin.includes("\n    if (!confirmed('Lock down', when,") && !admin.includes('Number(e.target.value) || 1'));
+  const { NumberField } = await import('../src/robotImport/ui/NumberField');
+  const box = renderToStaticMarkup(createElement(NumberField as never, { label: 'Lasting, minutes', value: 30, min: 1, max: 1440, step: 1, disabled: true, onCommit: () => {} } as never));
+  check('ACCT-8: the length box is named, and still goes off with "Until lifted"',
+    admin.includes('label="Lasting, minutes"') && /<input[^>]*disabled/.test(box), box);
+
+  const flows = (await import('../src/lib/authFlows')) as any;
+  const refused = [{ code: 'email_not_confirmed', status: 403 }, { code: 'EMAIL_NOT_VERIFIED', status: 403 }];
+  check('ACCT-3: an unverified address is not called a bad address',
+    refused.every((e) => flows.describeAuthError(e, 'x') === 'Your email isn’t verified yet.' && flows.isUnverifiedEmail?.(e)) &&
+      !flows.isUnverifiedEmail?.({ code: 'email_address_invalid', status: 400 }), flows.describeAuthError(refused[0], 'x'));
+  check('ACCT-3: ...the sign-in form sends a new code and opens the code step',
+    /mode === 'in' && isUnverifiedEmail\(err\)\) \{\s*const sent = await requestEmailVerification\(email\);\s*setUnverified\(true\);\s*setMode\('verify'\);/.test(src('src/ui/AuthPanel.tsx')));
+
+  const page = src('src/ui/Account.tsx');
+  check('ACCT-6: deleting says to email us for the sign-in identity', page.includes('we will remove it.') && !page.includes('Delete it there too'));
+
+  const failedLink = ((await import('../src/ui/entryToken')) as any).resetLinkFailed;
+  check('ACCT-13: a reset link sent back with an error counts as expired, a plain visit does not',
+    failedLink?.('/account/reset', '?error=INVALID_TOKEN') === true && failedLink('/account/reset', '') === false && failedLink('/', '?error=x') === false);
+  check('ACCT-13: ...and the request form says so above itself',
+    /\{ENTRY_RESET_FAILED && <p className="ds-hint err">\{EXPIRED_LINK\}<\/p>\}\s*<label>/.test(src('src/ui/AccountReset.tsx')));
+
+  const shaped = ((await import('../server/kofi')) as any).looksLikeKofiId;
+  check('ACCT-12: only text that cannot be an id is told to check it',
+    shaped?.('x') === false && shaped('hello there') === false && shaped('00000000-1111-2222-3333-444444444444') === true && shaped('9AB12345CD678901E') === true);
+  /* eslint-enable @typescript-eslint/no-explicit-any */
+}
+
+{
+  // ── profiles on small screens, and one uploading tab ───────────────────────
+  const src = (f: string): string => readFileSync(f, 'utf8').replace(/\r\n/g, '\n');
+  const rule = (css: string, sel: string): string => css.split(`\n${sel} {`)[1]?.split('}')[0] ?? '';
+  /* eslint-disable @typescript-eslint/no-explicit-any */
+  const played = ((await import('../src/rankedDecay')) as any).playedOnly;
+  const elo = [{ mode: '1v1', rating: 1200, games: 3 }, { mode: '2v2', rating: 1000, games: 0 }];
+  check('ACCT-4: a mode never played has no rating on any profile',
+    played?.(elo).map((e: { mode: string }) => e.mode).join() === '1v1' && (src('src/net/api.ts').match(/\.then\(played\);/g) ?? []).length === 2);
+
+  const W = await import('../src/wrapped');
+  const { SAMPLE_SHORT } = await import('../src/ui/wrapped/sample');
+  const none = { ...SAMPLE_SHORT, totals: { ...SAMPLE_SHORT.totals, matches: 0, seconds: 0 } };
+  check('ACCT-7: no match played is one card', W.wrappedCards(none).join() === 'title', W.wrappedCards(none).join());
+  check('ACCT-7: ...that says to play one, with nothing to download or share',
+    src('src/ui/wrapped/cards.tsx').includes("const NO_MATCHES = 'Play a match first';") && src('src/ui/wrapped/Wrapped.tsx').includes('data.totals.matches > 0 && <StoryShare'));
+
+  const css = src('src/ui/shell.css');
+  check('ACCT-10: a long name is cut with an ellipsis inside its card, the whole of it on hover',
+    rule(css, '.appr-name').includes('text-overflow: ellipsis') && src('src/ui/Appearance.tsx').includes('className="appr-name" title={name}'));
+  check('ACCT-11: a stretched link button centres its text', rule(css, 'a.ds-cta').includes('text-align: center'));
+
+  const app = src('src/ui/App.tsx');
+  check('NET-7: one tab drains the practice backlog at a time, reading it inside the lock',
+    /const drain = async \(\): Promise<void> => \{\s*const sent = [^\n]*navigator\.locks\?\.query\(\)[^\n]*\s*do \{\s*flushPracticeAgain\.current = false;\s*for \(const meta of pendingPracticeUploads\(\)\)/.test(app) &&
+      app.includes("if (navigator.locks) await navigator.locks.request('dsim-practice-upload', drain);\n      else await drain();"));
+  check('NET-7: ...and skips a run another tab names as sent, mark or no mark',
+    app.includes('if (sent.has(sentName(meta.id))) continue;') && app.includes('navigator.locks?.request(sentName(meta.id), () => new Promise<never>(() => {}));'));
+  /* eslint-enable @typescript-eslint/no-explicit-any */
 }
 
 console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAILURES`);

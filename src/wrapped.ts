@@ -254,8 +254,10 @@ export function wrappedShort(d: WrappedData): boolean {
 /**
  * THE CARDS THIS PLAYER SEES, IN ORDER. A card whose figure would be empty is left out rather
  * than drawn with a zero; the short version is the title, the time, DSIM's year and the summary.
+ * With no match at all it is the title card alone, saying to play one.
  */
 export function wrappedCards(d: WrappedData): WrappedCardId[] {
+  if (d.totals.matches === 0) return ['title'];
   if (wrappedShort(d)) return ['title', 'time', 'community', 'summary'];
   const out: WrappedCardId[] = ['title', 'time'];
   if (d.top) out.push('game');

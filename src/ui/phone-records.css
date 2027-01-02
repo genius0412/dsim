@@ -113,6 +113,12 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* the name before the robot */
+@media (max-width: 720px) {
+  .ph-menu .rb-table .rb-robot {
+    width: 120px;
+  }
+}
 @media (max-width: 639px) {
   .ph-menu .rb-table .rb-robot {
     display: none;

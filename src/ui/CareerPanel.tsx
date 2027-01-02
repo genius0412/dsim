@@ -4,7 +4,7 @@ import { compareAwards } from '../awards';
 import { type UserStats } from '../net/api';
 import { SupporterBadge } from './SupporterBadge';
 import { BadgeMarks } from './BadgeMark';
-import { averageMatch, playtimeLong, playtimeText } from '../playtime';
+import { averageMatch, playtimeLong, playtimeText, winLossText } from '../playtime';
 
 /**
  * The competitive-stats panel shared by "My Stats" (own account) and the public
@@ -131,7 +131,7 @@ export function CareerPanel({
               )}
               {stats.match.played > 0 && (
                 <span>
-                  Ranked <b>{stats.match.wins}–{stats.match.losses}</b>
+                  Ranked <b>{winLossText(stats.match)}</b>
                 </span>
               )}
             </p>
@@ -178,9 +178,7 @@ export function CareerPanel({
           <div className="ds-stats">
             {tiles}
             <div className="ds-stat">
-              <span className="sv">
-                {stats.match.wins}–{stats.match.losses}
-              </span>
+              <span className="sv">{winLossText(stats.match)}</span>
               <span className="sl">Ranked W–L</span>
               <span className="sl">{winPct != null ? `${winPct}% win` : ''}</span>
             </div>

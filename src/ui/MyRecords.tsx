@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type { GameId } from '../types';
 import type { Replay } from '../sim/replay';
 import { fetchSeasons, fetchUserMatches, fetchUserStats, type MatchHistoryOpts, type SeasonInfo, type UserStats } from '../net/api';
+import { winLossText } from '../playtime';
 import { gameServerConfigured } from '../net/env';
 import { authEnabled, authClient } from '../lib/authClient';
 import { periodLabel } from '../seasons';
@@ -222,7 +223,7 @@ function MyRecordsBody({ nav, userId }: { nav: MyRecordsNav; userId: string }) {
       <span className="ds-head-spacer" />
       {stats && stats.match.played > 0 && (
         <span className="rb-wl">
-          Ranked <b>{stats.match.wins}–{stats.match.losses}</b>
+          Ranked <b>{winLossText(stats.match)}</b>
         </span>
       )}
     </>

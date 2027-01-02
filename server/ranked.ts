@@ -586,7 +586,7 @@ export async function persistVersusMatch(
           alliance: p.alliance,
           drivetrain: p.drivetrain,
           score: p.score,
-          won: p.alliance === 'red' ? red > blue : blue > red,
+          won: red === blue ? null : (p.alliance === 'red') === red > blue,
           ratingBefore: u ? u.before : null,
           ratingAfter: u ? u.after : null,
           premade: ranked ? isPremade(p, authed) : null,

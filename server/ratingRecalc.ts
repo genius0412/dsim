@@ -20,6 +20,12 @@
  *     replayed for a corrected match: it gave back what the wrong score cost, and the replay
  *     uses the right score. Games counts cannot change; the run asserts that.
  *
+ * A DELETED PLAYER'S SEATS BELONG TO A STAND-IN (`isStandIn`, `deleteAccount`), which keeps the scores,
+ * the before/after and the charges this needs. It is rated against like anybody, and its seat in a
+ * match is rewritten with the others' (the next recalculation replays it as rated), but it has no
+ * board and no snapshot: it is never listed, ranked, given either, or told. A match that lost a
+ * player BEFORE there were stand-ins lost what rated it, and is reported as a problem.
+ *
  * APPLYING is one transaction that first takes SHARE ROW EXCLUSIVE on the three rating tables:
  * nothing can write a rating while it runs, and it reads the log only once it holds the lock,
  * so every match finished before that instant is in it. A match that finishes during the run
@@ -30,7 +36,7 @@
 import { RATING_FLOOR } from '../src/config';
 import type { Alliance, GameId } from '../src/types';
 import { tx, type Tx } from './db/pool';
-import { addNotices, actFor, type NewNotice } from './db/repo';
+import { addNotices, actFor, isStandIn, type NewNotice } from './db/repo';
 import { computeGlicko, ruleSetAt, RATING_RULES, type EloParticipant, type Glicko, type RatingRules } from './ranked';
 
 type Mode = '1v1' | '2v2';
@@ -335,7 +341,7 @@ export function replayAsRated(log: RecalcLog): { validation: Validation; adjust:
     matches++;
     const rules = ruleSetAt(e.m.rules, e.at);
     const fits = (ups: ReturnType<typeof computeGlicko>) =>
-      e.parts.every((p) => Math.round(ups.find((u) => u.userId === p.userId)!.state.rating) === p.after);
+      ups.length > 0 && e.parts.every((p) => Math.round(ups.find((u) => u.userId === p.userId)!.state.rating) === p.after);
     let ups = computeGlicko(participants(e, out.boards, false), e.rated, { mode: e.m.mode, rules });
     if (!fits(ups) && rules.model === 'team') {
       const closed = computeGlicko(participants(e, out.boards, true), e.rated, { mode: e.m.mode, rules });
@@ -346,6 +352,7 @@ export function replayAsRated(log: RecalcLog): { validation: Validation; adjust:
     }
     // A VOIDED 2v2 from before 0058 stored no absence: everyone who was there shows no change,
     // and the one absentee a loss. Name that absentee early and see whether the rules agree.
+    const lost = (e.m.mode === '1v1' ? 2 : 4) - e.parts.length;
     const unstored = e.parts.every((p) => p.away === null && p.early === null);
     if (!fits(ups) && rules.model === 'team' && e.m.mode === '2v2' && unstored) {
       const movers = e.parts.filter((p) => p.after !== p.before);
@@ -358,6 +365,10 @@ export function replayAsRated(log: RecalcLog): { validation: Validation; adjust:
           ups = trial;
         }
       }
+    }
+    if (!ups.length || (lost > 0 && !fits(ups))) {
+      problems.push(`${new Date(e.at).toISOString()} ${e.m.mode} match ${e.m.id}: ${lost} of its players deleted their account, so it cannot be re-rated`);
+      continue;
     }
     for (const p of e.parts) {
       results++;
@@ -403,7 +414,7 @@ export function replayAsRated(log: RecalcLog): { validation: Validation; adjust:
       problems.push(`board ${k}: stored ${s.rating}/${s.games}g/rd ${s.rd.toFixed(1)}, replay ${r ? `${r.rating}/${r.games}g/rd ${r.rd.toFixed(1)}` : 'none'}`);
     }
   }
-  for (const k of out.boards.keys()) if (!log.boards.has(k)) problems.push(`board ${k}: replayed but not stored`);
+  for (const [k, b] of out.boards) if (!log.boards.has(k) && !isStandIn(b.userId)) problems.push(`board ${k}: replayed but not stored`);
   // ...and so must the season snapshots
   const keptUsers = new Set(kept);
   for (const [k, s] of log.history) {
@@ -445,6 +456,7 @@ export function replayUnder(log: RecalcLog, rules: RatingRules, adjust: Adjust):
       continue;
     }
     const ups = computeGlicko(participants(e, out.boards, adjust.closed.has(e.m.id), adjust.early), e.corrected, { mode: e.m.mode, rules });
+    if (!ups.length) continue; // it lost a whole side: replay 1 has said so, and nothing is applied
     for (const p of e.parts) {
       const u = ups.find((x) => x.userId === p.userId)!;
       const before = (out.boards.get(bkey(p.userId, e.m.mode)) ?? NEW_BOARD).rating;
@@ -525,6 +537,7 @@ export async function recalcAct(opts: {
       return n && (n.rating !== s.rating || Math.abs(n.rd - s.rd) > 1e-3 || Math.abs(n.vol - s.vol) > 1e-6);
     });
     const historyChanged = [...next.history].filter(([k, n]) => {
+      if (isStandIn(n.userId)) return false;
       const s = log.history.get(k);
       return !s || s.rating !== n.rating || Math.abs(s.rd - n.rd) > 1e-3 || s.games !== n.games;
     });
@@ -532,7 +545,8 @@ export async function recalcAct(opts: {
     for (const e of log.events) {
       if (e.kind !== 'match') continue;
       for (const p of e.parts) {
-        const n = next.parts.get(pkey(e.m.id, p.userId))!;
+        const n = next.parts.get(pkey(e.m.id, p.userId));
+        if (!n) continue;
         if (n.before !== p.before || n.after !== p.after) {
           partsChanged.push({ matchId: e.m.id, userId: p.userId, before: n.before, after: n.after, was: [p.before, p.after] });
         }

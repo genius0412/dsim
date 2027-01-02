@@ -1,4 +1,5 @@
 import type { Replay } from '../sim/replay';
+import { playedOnly } from '../rankedDecay';
 import type { AwardRow } from '../awards';
 import type { EquippedBadge } from '../badges';
 import { WRAPPED_YEAR, type WrappedData } from '../wrapped';
@@ -156,6 +157,17 @@ function fetchAuthed(token: string, url: string, init: RequestInit = {}): Promis
 /** what an account action says when it has no token to send (UI COPY: a failure, then the fix) */
 const SIGN_IN_AGAIN = 'Couldn’t confirm your sign-in. Sign in again, then retry.';
 
+/** `fetchAuthed` for an answer a player reads: the server's own words for a refusal, and never "Failed to fetch",
+ *  "internal error" or "sign in required", which are for the log */
+async function fetchSaid(token: string, url: string, init?: RequestInit): Promise<Response> {
+  const res = await fetchAuthed(token, url, init).catch(() => {
+    throw new Error('Couldn’t reach the server. Try again.');
+  });
+  if (res.status === 401) throw new Error(SIGN_IN_AGAIN);
+  if (res.status >= 500 && res.status !== 503) throw new Error(`That didn’t work (error ${res.status}). Try again in a moment.`);
+  return res;
+}
+
 async function getJson<T>(path: string): Promise<T> {
   const base = gameServerHttpUrl();
   if (!base) throw new Error('Leaderboards need the game server, and this build has none.');
@@ -281,7 +293,8 @@ export interface UserMatchRow {
   mode: '1v1' | '2v2';
   alliance: 'red' | 'blue';
   score: number;
-  won: boolean;
+  /** null: a tie */
+  won: boolean | null;
   ratingBefore: number;
   ratingAfter: number;
   createdAt: string;
@@ -298,6 +311,7 @@ export interface UserStats {
   season: number;
   elo: UserEloStat[];
   records: UserRecordStat[];
+  /** a tie is in `played` and in neither of the others */
   match: { played: number; wins: number; losses: number };
   recent: UserMatchRow[];
   /** LIFETIME playtime + games played: this game, and the total across all of them.
@@ -314,12 +328,14 @@ export interface UserStats {
 
 /** One round-trip: a user's whole competitive profile for the current season
  * (ranks computed server-side — no full board pulled to the client). */
+const played = (s: UserStats): UserStats => ({ ...s, elo: playedOnly(s.elo) });
+
 export function fetchUserStats(userId: string, season?: number, game?: GameId): Promise<UserStats> {
   const p = new URLSearchParams();
   if (season != null) p.set('season', String(season));
   if (needsGameParam(game)) p.set('game', game as GameId);
   const qs = p.toString();
-  return getJson(`/api/user/${encodeURIComponent(userId)}/stats${qs ? `?${qs}` : ''}`);
+  return getJson<UserStats>(`/api/user/${encodeURIComponent(userId)}/stats${qs ? `?${qs}` : ''}`).then(played);
 }
 
 export interface GlobalStats {
@@ -619,7 +635,7 @@ export function fetchUserStatsByUsername(username: string, season?: number, game
   if (season != null) p.set('season', String(season));
   if (needsGameParam(game)) p.set('game', game as GameId);
   const qs = p.toString();
-  return getJson(`/api/profile/${encodeURIComponent(username)}/stats${qs ? `?${qs}` : ''}`);
+  return getJson<UserStats>(`/api/profile/${encodeURIComponent(username)}/stats${qs ? `?${qs}` : ''}`).then(played);
 }
 
 // ---- unified match history (Career + public profile) -----------------------
@@ -642,7 +658,7 @@ export interface MatchHistoryEntry {
   /** both alliances' final totals (versus only; null for record runs) */
   redScore: number | null;
   blueScore: number | null;
-  won: boolean | null; // versus only
+  won: boolean | null; // versus only; null there = a tie
   eloBefore: number | null;
   eloAfter: number | null;
   players: MatchHistoryPlayer[];
@@ -726,7 +742,7 @@ export async function updateUsername(username: string): Promise<{ username: stri
   if (!base) throw new Error('Setting a username needs the game server, and this build has none.');
   const token = await getAuthToken();
   if (!token) throw new Error(SIGN_IN_AGAIN);
-  const res = await fetchAuthed(token, base + '/api/user/username', {
+  const res = await fetchSaid(token, base + '/api/user/username', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ username: username.trim().toLowerCase() }),
@@ -774,7 +790,7 @@ export async function updateHandle(handle: string): Promise<{ userId: string; ha
   if (!base) throw new Error('Changing your name needs the game server, and this build has none.');
   const token = await getAuthToken();
   if (!token) throw new Error(SIGN_IN_AGAIN);
-  const res = await fetchAuthed(token, base + '/api/user/handle', {
+  const res = await fetchSaid(token, base + '/api/user/handle', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ handle }),
@@ -955,6 +971,10 @@ export interface PracticeRun {
   runLength?: 'auto';
 }
 
+/** a run that is still going up after this is given up on and tried again later: a hung one would hold up
+ *  every other tab's. Long enough for a megabyte at 10 KB/s. */
+const UPLOAD_TIMEOUT_MS = 2 * 60_000;
+
 /**
  * Send a finished SOLO PRACTICE run to the account.
  *
@@ -993,6 +1013,7 @@ export async function uploadPracticeRun(
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ replay, score, view: getViewPref() }),
+      signal: AbortSignal.timeout?.(UPLOAD_TIMEOUT_MS), // no `timeout` in Safari 15, which must still upload
     });
     if (!res.ok) {
       // the one refusal the player can fix: say so on Practice replays (`practiceRuns.ts`)
@@ -2252,7 +2273,7 @@ async function authedJson<T>(path: string, init?: RequestInit): Promise<T> {
   // error. Only once, so a genuinely signed-out client fails fast instead of looping.
   const token = await getAuthToken();
   if (!token) throw new Error(SIGN_IN_AGAIN);
-  const res = await fetchAuthed(token, base + path, {
+  const res = await fetchSaid(token, base + path, {
     ...init,
     headers: {
       ...(init?.body ? { 'content-type': 'application/json' } : {}),

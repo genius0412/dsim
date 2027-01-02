@@ -107,6 +107,7 @@ import {
   setSuspension,
   getSuspension,
   deleteAccount,
+  clearSpentRows,
   createAnnouncement,
   deleteAnnouncement,
   upsertPresence,
@@ -348,7 +349,7 @@ const authedUsers = new Map<string, number>(); // userId -> live socket count
  * here to see it, and a GitHub link sweeps on its own (`server/api.ts`), so an idle machine
  * skips the pass. See "IDLE MEANS SILENT" below.
  */
-const authedSinceSweep = { star: false, boost: false };
+const authedSinceSweep = { star: false, boost: false, tombstone: false };
 /** consume one sweep's flag: has this machine had a signed-in player since that sweep last ran? */
 const sweepWanted = (kind: keyof typeof authedSinceSweep): boolean => {
   const want = authedSinceSweep[kind] || authedUsers.size > 0;
@@ -3475,7 +3476,7 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
     authedUserId = userId;
     mySock.authed = true; // no longer a guest row
     authedUsers.set(userId, (authedUsers.get(userId) ?? 0) + 1);
-    authedSinceSweep.star = authedSinceSweep.boost = true;
+    authedSinceSweep.star = authedSinceSweep.boost = authedSinceSweep.tombstone = true;
   };
   // the one place a frame actually reaches the socket. `compress` is decided here rather
   // than by ws's `threshold` option, which is inert while context takeover is on — see
@@ -5176,6 +5177,7 @@ migrateWithRetry()
     await runRewardJob()
       .then((paid) => console.log(`[rewards] boot award job: ${paid.grants} grant(s) over ${paid.periods} new period(s)`))
       .catch((e) => console.error('[rewards] boot award job failed; the next boot or roll retries it:', e));
+    await clearSpentRows().catch((e) => console.error('[server] tombstone sweep failed; the next one retries it:', e));
     // the team badges follow the access groups (`syncTeamBadges`); a failure is retried next boot
     await syncTeamBadges()
       .then((t) => console.log(`[rewards] team badges synced: +${t.granted} -${t.revoked}`))
@@ -5308,6 +5310,13 @@ const boostSweeper = setInterval(() => {
   );
 }, BOOST_SWEEP_MS);
 boostSweeper.unref();
+
+/** what the privacy policy says is deleted once it has run out (`clearSpentRows`) */
+const tombstoneSweeper = setInterval(() => {
+  if (!dbEnabled || !sweepWanted('tombstone')) return;
+  void clearSpentRows().catch((e) => console.error('[server] tombstone sweep failed:', e));
+}, 60 * 60_000);
+tombstoneSweeper.unref();
 
 // WS heartbeat — reap ghost sockets (see socketAlive above). Every interval:
 // terminate any socket that didn't pong since the last ping (fires 'close' → the

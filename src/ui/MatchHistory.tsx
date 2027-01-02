@@ -147,7 +147,7 @@ function PhoneMatch({ r, userId, onWatch, onOpenProfile }: { r: MatchHistoryEntr
   const value = run || !both ? r.score : side === 'blue' ? `${r.blueScore}–${r.redScore}` : `${r.redScore}–${r.blueScore}`;
   return (
     <PhoneRow
-      word={run ? 'Run' : r.won == null ? '–' : r.won ? 'Win' : 'Loss'}
+      word={run ? 'Run' : r.won == null ? 'Tie' : r.won ? 'Win' : 'Loss'}
       tone={run || r.won == null ? undefined : r.won ? 'win' : 'loss'}
       title={title}
       sub={run ? (others ? `${day} · with ${others}` : day) : others ? `${day} · ${type}` : day}
@@ -383,7 +383,7 @@ export function MatchHistory({
                         {r.kind === 'record' ? (
                           <span className="mh-run">run</span>
                         ) : r.won == null ? (
-                          <span className="ds-muted">—</span>
+                          <span className="mh-result">TIE</span>
                         ) : (
                           <span className={`mh-result ${r.won ? 'win' : 'loss'}`}>
                             {r.won ? 'WIN' : 'LOSS'}

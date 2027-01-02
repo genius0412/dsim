@@ -10,7 +10,7 @@
  * reason nothing runs this by itself: a dry run is read by a person first.
  */
 import { q, tx, type Tx } from './pool';
-import { writeAudit } from './repo';
+import { NOT_STAND_IN, writeAudit } from './repo';
 import { locallyBlocked } from '../moderation';
 import { cleanName } from '../../src/sim/cleanName';
 import { DEFAULT_SPEC } from '../../src/sim/specDefaults';
@@ -73,7 +73,7 @@ export async function rewriteRecordNames(query: Tx, names: string[], to: string[
 
 export async function sweepNames(opts: { apply: boolean; adminId: string }): Promise<NameSweep> {
   const profiles = await q<{ user_id: string; handle: string; username: string | null }>(
-    `select user_id, handle, username from profiles`,
+    `select user_id, handle, username from profiles where ${NOT_STAND_IN('user_id')}`,
   );
   /** how many accounts show each name once cleaned, as people read it */
   const shown = new Map<string, number>();

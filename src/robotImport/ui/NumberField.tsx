@@ -21,6 +21,7 @@ export function NumberField({
   digits,
   suffix,
   narrow = true,
+  disabled,
   onCommit,
 }: {
   id?: string;
@@ -39,6 +40,7 @@ export function NumberField({
   /** decimals shown, when fewer than the step's own (a wheel at 1/16 in reads 11.34, not 11.3375) */
   digits?: number;
   narrow?: boolean;
+  disabled?: boolean;
   /** printed right after the number, e.g. "°" (`unit` sits after the label instead) */
   suffix?: string;
   onCommit: (v: number) => void;
@@ -63,6 +65,7 @@ export function NumberField({
       max={max}
       step={step}
       value={text}
+      disabled={disabled}
       onChange={(e) => setText(e.target.value)}
       onBlur={(e) => commit(e.currentTarget.value)}
       onKeyDown={(e) => {

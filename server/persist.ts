@@ -136,6 +136,19 @@ async function archiveMatch(o: MatchOutcome, archived: ArchivedIds): Promise<Per
     // `fresh`: past the memo. A deleted account that is still signed in has no row, and a stale
     // memo here turned that into an FK violation in the middle of everybody's result.
     for (const p of authed) await ensureProfile(p.userId!, p.handle ?? 'Player', true);
+    /** run a save, and again when it lost an account to a deletion that finished under it (23503) or was
+     *  the one ended because it and another write waited for each other (40P01). Each player can leave
+     *  once and cost it both: one player leaving must not cost the others their result. Every save here
+     *  is one transaction or one statement, so one that failed wrote nothing. */
+    const onProfiles = async <T>(save: () => Promise<T>, tries = authed.length * 2): Promise<T> => {
+      try {
+        return await save();
+      } catch (e) {
+        if (!['23503', '40P01'].includes((e as { code?: string }).code ?? '') || tries < 1) throw e;
+        for (const p of authed) await ensureProfile(p.userId!, p.handle ?? 'Player', true);
+        return onProfiles(save, tries - 1);
+      }
+    };
     const replayId = await saveReplay(o.replay, bv, game);
     archived.replayId = replayId;
 
@@ -154,11 +167,11 @@ async function archiveMatch(o: MatchOutcome, archived: ArchivedIds): Promise<Per
     if (!o.bots) {
       // ...except a room a bot was seated in: its match and replay are kept, but a match
       // against bots is not playtime (see the bot-seat block in room.ts)
-      await addActivity(
+      await onProfiles(() => addActivity(
         authed.map((p) => p.userId!),
         o.replay.ticks * C.SIM_DT,
         game,
-      ).catch((e: unknown) => console.error('[persist] activity write failed:', e));
+      )).catch((e: unknown) => console.error('[persist] activity write failed:', e));
     }
 
     if (o.config.kind === 'record') {
@@ -205,7 +218,7 @@ async function archiveMatch(o: MatchOutcome, archived: ArchivedIds): Promise<Per
       // moderate the robot/team names before they land on the public leaderboard card
       const primarySpec = await scrubSpecNames(primary.spec);
       const partnerSpec = partner?.spec ? await scrubSpecNames(partner.spec) : undefined;
-      const id = await submitRecord({
+      const id = await onProfiles(() => submitRecord({
         userId: primary.userId!,
         partnerId: partner?.userId,
         mode,
@@ -226,7 +239,7 @@ async function archiveMatch(o: MatchOutcome, archived: ArchivedIds): Promise<Per
         // each driver brings their OWN robot and drives it their own way; a duo stores both
         // builds and both drivers' assists (partner absent ⇒ solo run)
         config: { spec: primarySpec, assists: primary.assists, partnerSpec, partnerAssists: partner?.assists },
-      });
+      }));
       if (runLength) {
         console.log(`[persist] WROTE auto-only record ${id}: user=${primary.userId} score=${score} dt=${drivetrain} season=${bv}`);
         return {};
@@ -239,7 +252,8 @@ async function archiveMatch(o: MatchOutcome, archived: ArchivedIds): Promise<Per
         rank,
         total,
         isPB: prevBest === null || score > prevBest,
-        isWR: rank === 1,
+        // `rank` is the driver's BEST run's, so the holder of No. 1 has it after any run at all
+        isWR: rank === 1 && (prevBest === null || score > prevBest),
       };
       console.log(
         `[persist] WROTE record ${id}: user=${primary.userId} score=${score} dt=${drivetrain} rank=${rank}/${total} pb=${info.isPB} wr=${info.isWR} season=${bv}`,
@@ -253,7 +267,7 @@ async function archiveMatch(o: MatchOutcome, archived: ArchivedIds): Promise<Per
       return { record: info };
     } else {
       const ids: { matchId?: string } = {};
-      const elo = await persistVersusMatch(authed, o, bv, replayId, o.ranked, game, ids);
+      const elo = await onProfiles(() => persistVersusMatch(authed, o, bv, replayId, o.ranked, game, ids));
       /* ORPHAN SWEEP — the same one `saveLanRun` does when it loses its race, for the same
        * reason: a `replays` row has no back-reference, so one nothing points at is invisible
        * to `deleteAccount` and to both prunes and is freed only by a season purge.

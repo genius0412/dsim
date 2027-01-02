@@ -128,6 +128,8 @@ export interface MisscoreData extends MatchRef {
 export interface ReportOutcomeData {
   /** the name the reported player had when the ruling was made */
   subject: string;
+  /** that player's id: their name leaves the notice with their account (`deleteAccount`) */
+  about?: string;
   reasons: string[];
 }
 
@@ -197,6 +199,10 @@ export function durationWords(min: number): string {
   const d = Math.round(m / 1440);
   return `${d} day${d === 1 ? '' : 's'}`;
 }
+
+/** `durationWords` rounds to one unit; a lockdown's confirm names every minute of it */
+export const exactDurationWords = (min: number): string =>
+  [min >= 60 ? durationWords(min - (min % 60)) : '', min % 60 ? durationWords(min % 60) : ''].filter(Boolean).join(' ');
 
 const gameName = (id: string | null): string | null => SEASONS.find((s) => s.key === id)?.name ?? null;
 const scoreWords = (s: Score2): string => `Red ${s.red}, Blue ${s.blue}`;
@@ -410,6 +416,8 @@ export interface CompNoticeData {
   name: string;
   /** competition.invite: who invited you */
   from?: string;
+  /** ...and their id: the name leaves the notice with their account (`deleteAccount`) */
+  about?: string;
   /** competition.removed: how */
   how?: 'removed' | 'disqualified';
   /** competition.result: the match and what happened to it */

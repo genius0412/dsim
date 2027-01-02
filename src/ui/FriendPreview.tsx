@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { fetchUserStatsByUsername, type FriendRow, type PublicProfile, type UserStats } from '../net/api';
 import type { GameId } from '../games/types';
-import { playtimeText } from '../playtime';
+import { playtimeText, winLossText } from '../playtime';
 import { seasonFor } from '../seasons';
 import { BadgeMarks } from './BadgeMark';
 import { SupporterBadge } from './SupporterBadge';
@@ -178,7 +178,7 @@ export function FriendPreview({
             <span className="sl">{sub(stats && rank(elo2))}</span>
           </div>
           <div className="ds-stat">
-            <span className="sv">{stats && played > 0 ? `${stats.match.wins}–${stats.match.losses}` : '—'}</span>
+            <span className="sv">{stats && played > 0 ? winLossText(stats.match) : '—'}</span>
             <span className="sl">Ranked W–L</span>
             <span className="sl">{sub(stats && played > 0 ? `${Math.round((stats.match.wins / played) * 100)}% win` : null)}</span>
           </div>
