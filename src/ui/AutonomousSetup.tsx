@@ -18,6 +18,7 @@ import {
   type GameAutoLibrary,
   type RemovedAuto,
 } from '../auto/library';
+import { initPhysics } from '../sim/physicsEngine';
 import { verdictFromFindings, verdictFromLoadError } from '../auto/verdict';
 import { countOf, endsAtOnce, neverReadsTrue, planVerdict, warningsFact } from './autoHud';
 import { ToggleRow } from './OptRow';
@@ -91,8 +92,9 @@ export function AutonomousSetup({ settings }: { settings: GameSettings }) {
 
   useEffect(() => {
     let cancelled = false;
-    import('./zenithEditor').then(
-      (m) => !cancelled && setMod(m),
+    // the engine too: Simulate steps the sim on the press
+    Promise.all([import('./zenithEditor'), initPhysics()]).then(
+      ([m]) => !cancelled && setMod(m),
       (err) => {
         // eslint-disable-next-line no-console
         console.warn('[autos] the Zenith chunk failed to load', err);

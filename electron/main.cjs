@@ -1,10 +1,18 @@
-const { app, BrowserWindow, Menu, dialog, shell, ipcMain, nativeTheme, net, session } = require('electron');
+const { app, BrowserWindow, Menu, dialog, shell, ipcMain, nativeTheme, net, powerMonitor, session } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const lanHost = require('./lanHost.cjs');
 const trust = require('./trust.cjs');
 const { permissionAllowed, AD_URL_PATTERNS, isMailtoNavigation } = require('./permissions.cjs');
 const { shouldNotify } = require('./updateNotify.cjs');
+const { closeGuard, BUTTONS } = require('./closing.cjs');
+
+/**
+ * ONE COPY AT A TIME. Two shared the profile and the LAN port, and closing one with an update
+ * downloaded installed it and shut the other, in the middle of a match or not. A second start brings
+ * the first window forward (`second-instance`, below) and ends here, before it opens anything.
+ */
+if (!app.requestSingleInstanceLock()) process.exit(0);
 
 // one definition of the live site's address, shared with the trust rules (electron/trust.cjs)
 const SITE = trust.SITE_ORIGIN;
@@ -40,6 +48,25 @@ function openLink(url) {
  */
 const SPLASH_MAX_MS = 15000;
 let splash = null;
+/** the app's one window, or null (macOS keeps running with none) */
+let mainWindow = null;
+
+function bringForward() {
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+}
+
+/** Leave or Stay, on top of the window it is about. It blocks on purpose: `close`, `before-quit` and
+ * `will-prevent-unload` can only be answered before they return. */
+const closing = closeGuard({
+  hosting: () => lanHost.status().running,
+  ask: (text) => {
+    const box = { type: 'question', buttons: BUTTONS, defaultId: 1, cancelId: 1, noLink: true, title: 'DSIM', ...text };
+    if (!mainWindow) return dialog.showMessageBoxSync(box) === 0;
+    bringForward(); // a box on a minimised window is not seen
+    return dialog.showMessageBoxSync(mainWindow, box) === 0;
+  },
+});
 
 function showSplash() {
   splash = new BrowserWindow({
@@ -96,6 +123,18 @@ function createWindow() {
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#20262c' : '#f9faf7',
     title: 'DSIM',
   });
+  mainWindow = win;
+
+  // LEAVE OR STAY (`closing.cjs`). `close` comes before the page is asked, and on macOS closing the
+  // window does not quit, so the LAN server goes on. For `will-prevent-unload`, preventDefault means GO.
+  win.on('close', (event) => {
+    if (process.platform !== 'darwin' && !closing.mayQuit()) event.preventDefault();
+  });
+  win.webContents.on('will-prevent-unload', (event) => {
+    if (closing.mayUnload()) event.preventDefault();
+  });
+  // Windows is signing out or shutting down (macOS and Linux: `powerMonitor`, below)
+  win.on('session-end', () => closing.letGo());
 
   // External links in the app all use target=_blank / window.open — send those to
   // the user's real browser instead of opening a chrome-less child window. We do
@@ -143,6 +182,7 @@ function createWindow() {
     if (!win.isDestroyed() && !win.isVisible()) win.show();
   }, SPLASH_MAX_MS);
   win.on('closed', () => {
+    mainWindow = null;
     clearTimeout(splashTimer);
     closeSplash();
   });
@@ -311,6 +351,8 @@ const UPDATE_EVERY_MS = 4 * 60 * 60 * 1000;
 let updater = null;
 /** the version downloaded and waiting for the app to close, or null */
 let readyVersion = null;
+/** between `quitAndInstall` and the end of this copy */
+let installing = false;
 
 function loadUpdater() {
   if (!app.isPackaged || process.platform === 'darwin' || process.env.PORTABLE_EXECUTABLE_DIR) return null;
@@ -323,8 +365,14 @@ function loadUpdater() {
     autoUpdater.on('update-downloaded', (info) => {
       readyVersion = info.version;
     });
-    // a failed check or download is simply tried again at the next check
-    autoUpdater.on('error', () => {});
+    // a failed check or download is simply tried again at the next check. A failed INSTALL leaves this copy
+    // running, so the close question and the one-copy lock come back
+    autoUpdater.on('error', () => {
+      if (!installing) return;
+      installing = false;
+      closing.keep();
+      app.requestSingleInstanceLock();
+    });
     return autoUpdater;
   } catch {
     return null; // a package built without the bundle still has the notice-and-download path
@@ -334,6 +382,11 @@ function loadUpdater() {
 /** quit now and install the downloaded update, then relaunch. False when nothing is ready. */
 function installUpdate() {
   if (!updater || !readyVersion) return false;
+  // the installer is already waiting for this copy to be gone, so nothing may hold the window open
+  installing = true;
+  closing.letGo();
+  // and the Linux update starts the new copy BEFORE this one quits
+  app.releaseSingleInstanceLock();
   // after this reply reaches the renderer: quitAndInstall closes every window, its own included
   setImmediate(() => updater.quitAndInstall(true, true));
   return true;
@@ -585,6 +638,9 @@ ipcMain.handle(
 ipcMain.handle(
   'dsim:relaunch',
   guarded(() => {
+    if (!closing.mayQuit()) return;
+    // a relaunch is booked before the quit, so a Stay after this point would leave one booked
+    closing.letGo();
     app.relaunch();
     app.quit();
   }),
@@ -646,9 +702,28 @@ function lockDownSession() {
   });
 }
 
+app.on('second-instance', () => {
+  if (!mainWindow) {
+    if (app.isReady()) createWindow();
+    return;
+  }
+  // while the splash is up the window has nothing to show yet
+  if (!splash) bringForward();
+});
+
 app.whenReady().then(() => {
   lockDownSession();
   buildMenu();
+  // THE SYSTEM IS GOING DOWN: never hold it up with a question. A logout on Linux can arrive as a
+  // signal, which Electron turns into an ordinary quit, so that is answered here instead. Set after
+  // ready: Electron installs its own handlers before that, over any set earlier.
+  powerMonitor.on('shutdown', () => closing.letGo());
+  for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) {
+    process.on(signal, () => {
+      closing.letGo();
+      app.quit();
+    });
+  }
   // splash FIRST, so there is something on screen while `createWindow` starts its
   // reachability probe and the site load behind it
   showSplash();
@@ -678,7 +753,12 @@ app.whenReady().then(() => {
  * venue's network from an app the host believes they closed. `before-quit` covers the
  * ordinary exit and `quit` covers the paths that skip it.
  */
-app.on('before-quit', () => {
+app.on('before-quit', (event) => {
+  // before the server is stopped: Stay keeps it running
+  if (!closing.mayQuit()) {
+    event.preventDefault();
+    return;
+  }
   // a quit during startup must not leave the splash behind
   closeSplash();
   lanHost.stop();

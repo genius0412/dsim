@@ -23,6 +23,7 @@ import {
   keyDesynced,
   keyLabel,
   keyName,
+  keyWarning,
   padBindLabel,
   padBindPaused,
   padBinds,
@@ -235,6 +236,8 @@ export function ControlsSection({ bindings, onChange, onEditTouchControls, onTut
    *  `NOTICE_MS`, so a player who follows the red scope button to the holder's season still
    *  finds its keycap ringed there; a new capture or a bind that lands clears it at once. */
   const [conflict, setConflict] = useState<Conflict | null>(null);
+  /** the armed key slot was just given Ctrl, Cmd or the Windows key, and why that is refused */
+  const [refused, setRefused] = useState<string | null>(null);
   useEffect(() => {
     if (!conflict || capture) return;
     const t = window.setTimeout(() => setConflict(null), NOTICE_MS);
@@ -474,6 +477,9 @@ export function ControlsSection({ bindings, onChange, onEditTouchControls, onTut
       // stored layout-independently: the W key on a Russian layout binds as `w`, not `ц` (`canonicalKey`)
       const k = canonicalKey(e.key, e.code);
       // REFUSED, AND STILL ARMED: the next key the player tries lands on the same slot
+      const warning = keyWarning(k);
+      setRefused(warning);
+      if (warning) return;
       const taken = keyConflict(b, g, capture.action, k);
       if (taken) {
         setConflict({ device: 'key', action: taken.action, bind: k, label: keyName(k), scope: holderScope(taken) });
@@ -568,6 +574,7 @@ export function ControlsSection({ bindings, onChange, onEditTouchControls, onTut
   const begin = (c: Capture): void => {
     setNotice(null);
     setConflict(null);
+    setRefused(null);
     setStickCapture(false);
     setCapture(c);
   };
@@ -695,6 +702,8 @@ export function ControlsSection({ bindings, onChange, onEditTouchControls, onTut
         panel: panelFor(capture.action, game, activeGame),
         text: armedBind ? `Release to remove ${armedBind} from ${ACTION_LABELS[capture.action]}.` : 'Release to cancel.',
       }
+    : capture && refused
+    ? { panel: panelFor(capture.action, game, activeGame), text: `${refused} Press another key, or Esc.`, error: true }
     : capture && conflict
     ? { panel: panelFor(capture.action, game, activeGame), text: conflictText(conflict, scope, activeGame), error: true }
     : capture
@@ -738,9 +747,14 @@ export function ControlsSection({ bindings, onChange, onEditTouchControls, onTut
   const keyRow = (a: KeyAction) => {
     const list = view.keys[a];
     const armed = capture?.kind === 'key' && capture.action === a ? capture : null;
+    // a bind saved before `keyWarning` refused it: it still works, and its row says what it can do
+    const warning = list.map(keyWarning).find((w) => w);
     return (
       <div className="ds-bind-row" key={a}>
-        <span className="ds-bind-label">{ACTION_LABELS[a]}</span>
+        <span className="ds-bind-label">
+          {ACTION_LABELS[a]}
+          {warning && <span className="ds-hint warn ds-bind-warn">{warning}</span>}
+        </span>
         {/* a keycap's own name is only its key ("W"), so the group carries the action */}
         <span className="ds-keys" role="group" aria-label={`${ACTION_LABELS[a]}, keyboard`}>
           {game &&

@@ -268,7 +268,7 @@ export function PhoneRoom(props: RoomScreenProps) {
             disabled={bar.ready.disabled}
             onClick={bar.ready.onClick}
           >
-            {bar.ready.on ? '✓ Ready' : 'Ready up'}
+            {bar.ready.label ?? (bar.ready.on ? '✓ Ready' : 'Ready up')}
           </button>
         )}
         {bar.start && (

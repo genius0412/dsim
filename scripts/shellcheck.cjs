@@ -178,12 +178,16 @@ cp.spawn = function fakeSpawn(cmd, args, opts) {
   child.stdout = new EventEmitter();
   child.stderr = new EventEmitter();
   child.kill = () => {
-    realSetTimeout(() => child.emit('exit', 0), 0);
+    realSetTimeout(() => {
+      child.emit('exit', 0);
+      child.emit('close', 0);
+    }, 0);
     return true;
   };
   realSetTimeout(() => {
     child.stderr.emit('data', 'shellcheck fake server: not started');
     child.emit('exit', 1);
+    child.emit('close', 1);
   }, 20);
   return child;
 };

@@ -7259,6 +7259,9 @@ a.ds-cta {
   color: var(--ds-mut);
   font-size: var(--ds-t-sm);
 }
+.ds-bind-warn {
+  display: block;
+}
 .ds-keys {
   display: flex;
   gap: var(--ds-s-2);

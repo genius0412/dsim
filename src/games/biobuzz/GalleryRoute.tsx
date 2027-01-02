@@ -1,4 +1,5 @@
 import { lazy } from 'react';
+import { initPhysics } from '../../sim/physicsEngine';
 import { LoadBoundary } from '../../ui/LoadBoundary';
 
 /**
@@ -18,7 +19,10 @@ import { LoadBoundary } from '../../ui/LoadBoundary';
  * `GameDevRoute.Component`'s whole contract — and keeps the route table's shape the same for
  * every game.
  */
-const BiobuzzGalleryLazy = lazy(() => import('./Gallery').then((m) => ({ default: m.BiobuzzGallery })));
+const BiobuzzGalleryLazy = lazy(() =>
+  // the engine beside it: the gallery steps every scene as it mounts
+  Promise.all([import('./Gallery'), initPhysics()]).then(([m]) => ({ default: m.BiobuzzGallery })),
+);
 
 export function BiobuzzGalleryRoute(): JSX.Element {
   return (

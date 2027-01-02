@@ -772,6 +772,16 @@ the app. Nobody tags or uploads anything, and there is no version to bump.
 - **What updates itself:** the Windows installer and the Linux AppImage. macOS is unsigned, so a
   Mac player is told and sent to the download page; so is the portable exe. Silent Mac updates
   need an Apple Developer ID (`mac.identity`).
+- **Building one by hand:** `npm run dist` builds the app for the system it runs on into `release/`
+  (NSIS installer and portable exe on Windows, dmg on macOS, AppImage on Linux). It sets `ELECTRON=1`
+  through `node -e`, so cmd, PowerShell and sh read it the same; until 2026-12-30 it used cmd syntax and
+  built an app that opened blank anywhere but Windows. The release workflow does not use it: it runs the
+  same steps one by one.
+- **Closing asks only when something would be lost** (`electron/closing.cjs`): a live match, a match
+  waiting for you, a room this window hosts, or a running Host LAN server. Installing an update, a
+  sign-out and a shutdown never wait for the answer.
+- **One copy runs at a time.** A second start brings the first window forward. `installUpdate` lets the
+  lock go first, because the Linux update starts the new copy before the old one has quit.
 - **Zenith:** with the repository secrets `ZENITH_VENDOR_REPO` + `ZENITH_VENDOR_TOKEN` the bundled
   offline copy has autonomous; without them it builds with the stand-ins.
 - **Shells before 0.2 cannot update themselves.** v0.1.3 (July 2026) is told by its own launch check

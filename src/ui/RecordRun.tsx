@@ -13,11 +13,9 @@ import { ServerSession } from '../net/serverSession';
 import type { NetSession } from '../net/session';
 import { coerceRoomSettings, type ErrorCode, type RecordKind } from '../net/protocol';
 import { loadActiveGame } from '../net/activeGame';
-import { moduleFor } from '../games';
-import { serverPhysics } from '../games/types';
-import { initPhysics3d, physics3dReady } from '../games/biobuzz/sim3d/engine';
-import { announcePhysicsReady } from '../net/roomPhysics';
+import { announcePhysicsReady, preloadRoomPhysics, roomNeeds3d, roomPhysicsReady } from '../net/roomPhysics';
 import { preloadRoomView } from '../net/roomView';
+import { engineRetry } from './engineGate';
 import { ConsoleHead } from './ConsoleHead';
 import { useEscape } from './useEscape';
 import { VerifyEmailInline } from './VerifyCodeForm';
@@ -58,7 +56,9 @@ export function RecordRun({
    * against its own sentence would make the copy load-bearing, which is how a wording change
    * becomes a behaviour change.
    */
-  const [loading3d, setLoading3d] = useState(false);
+  const [loadingPhysics, setLoadingPhysics] = useState(false);
+  /** how many times the physics has failed to load here: the second time the way on is a reload (`engineRetry`) */
+  const [physicsFails, setPhysicsFails] = useState(0);
   const [error, setError] = useState('');
   /** the server's machine-readable reason, when it gave one (older servers give none —
    *  see the message fallback where this is set) */
@@ -105,9 +105,9 @@ export function RecordRun({
      * before a room is opened and a seat spent on a client that cannot step the world the
      * server will build (`Room.physics`).
      *
-     * Only for a game whose server rooms are 3D; DECODE and Chain Reaction never enter this
-     * branch and their record runs start exactly as they always did. Idempotent — a second run
-     * in the same tab finds `physics3dReady()` and connects with no await at all.
+     * The 2D engine is awaited here for the same reason, in every game: the server starts the run's
+     * clock once this seat connects. Idempotent: normally both are in before this screen opens, and
+     * it connects with no await at all.
      */
     let cancelled = false;
     /** whatever `connect()` opened, so the effect's own cleanup can close it — the connect may
@@ -116,7 +116,8 @@ export function RecordRun({
 
     const connectNow = (): void => {
       if (cancelled) return;
-      setLoading3d(false);
+      setLoadingPhysics(false);
+      setPhysicsFails(0);
       setStatus('Connecting to the record server…');
       const room = 'rec-' + Math.random().toString(36).slice(2, 9); // private, ephemeral
       // route to the picked region (one-app multi-region); solo, so no cross-region concern
@@ -215,17 +216,17 @@ export function RecordRun({
 
     // the view downloads beside the physics; the room holds the run until it is built
     preloadRoomView(settings.game);
-    if (serverPhysics(moduleFor(settings.game)) === '3d' && !physics3dReady()) {
-      setLoading3d(true);
-      setStatus('Loading 3D physics…');
-      void initPhysics3d().then(connect, (err: unknown) => {
+    if (!roomPhysicsReady(settings.game)) {
+      const engine = roomNeeds3d(settings.game) ? '3D physics' : 'physics engine';
+      setLoadingPhysics(true);
+      setStatus(roomNeeds3d(settings.game) ? 'Loading 3D physics…' : 'Loading the physics engine…');
+      void preloadRoomPhysics(settings.game).then(connect, (err: unknown) => {
         if (cancelled) return;
-        setLoading3d(false);
+        setLoadingPhysics(false);
         // eslint-disable-next-line no-console
-        console.warn('BIOBUZZ 3D physics failed to load; refusing to start a record run.', err);
-        setError(
-          'Couldn’t load the 3D physics that record runs need. Check your connection and try again.',
-        );
+        console.warn('The physics failed to load; refusing to start a record run.', err);
+        setPhysicsFails((n) => n + 1);
+        setError(`Couldn’t load the ${engine} that record runs need. Check your connection and try again.`);
       });
     } else {
       connect();
@@ -308,6 +309,7 @@ export function RecordRun({
     const stuckInAnother = errorCode === 'active_game';
     // the code, or the sentence from a server deployed before the code existed
     const unverified = errorCode === 'email_unverified' || /verify your email/i.test(error);
+    const again = engineRetry(physicsFails > 1, retry);
     const canRejoin = stuckInAnother && !!onRejoinActive && !!loadActiveGame();
     // plain ink, no accent word and no ⚠: a failure is not a place for decoration (06-22)
     return page(
@@ -335,8 +337,8 @@ export function RecordRun({
           ) : (
             !stuckInAnother &&
             (!unverified || verifiedHere) && (
-              <button className="ds-cta" onClick={retry}>
-                {verifiedHere ? 'START RUN' : 'TRY AGAIN'}
+              <button className="ds-cta" onClick={again.press}>
+                {verifiedHere ? 'START RUN' : again.label.toUpperCase()}
               </button>
             )
           )}
@@ -362,7 +364,7 @@ export function RecordRun({
           panel, and inside this 16px body it read as a hollow card */}
       <p className="ds-hint">{status}</p>
       {/* the second line keeps its place through the first wait, so the button under it never moves */}
-      <p className="ds-hint" style={{ visibility: loading3d ? 'hidden' : undefined }}>
+      <p className="ds-hint" style={{ visibility: loadingPhysics ? 'hidden' : undefined }}>
         First run after a quiet spell waits a few seconds for the server to wake.
       </p>
       <div className="ds-actions">

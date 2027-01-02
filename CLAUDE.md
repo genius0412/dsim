@@ -9,9 +9,9 @@ An FTC driver-practice sim hosting **more than one game**:
 | `chain` | **Chain Reaction** (2026 Unofficial-FTC CAD competition) | full match, scored, ranked |
 | `biobuzz` | **BIOBUZZ presented by RTX** (FTC 2026–27) | full match, scored, ranked; 2D or 3D physics + view |
 
-Vite + React + TypeScript, Canvas 2D. The CLIENT's main chunk is React + **Rapier 2D**
-(`@dimforge/rapier2d-compat`, wasm) + the auth SDK; `ws`, `tsx`, `pg`, `jose` are SERVER
-only — keep the client that lean. LAZY chunks, fetched only when used: BIOBUZZ 3D (Rapier 3D
+Vite + React + TypeScript, Canvas 2D. The CLIENT's main chunk is React + the auth SDK; `ws`, `tsx`, `pg`, `jose` are SERVER
+only — keep the client that lean. **Rapier 2D** (`@dimforge/rapier2d-compat`, wasm) is its own chunk, fetched behind
+every page. LAZY chunks, fetched only when used: BIOBUZZ 3D (Rapier 3D
 deterministic, Three.js, post FX), the robot importer (occt), Zenith autos (alpha), Discord SDK;
 `npm run bundleaudit` ratchets every chunk. Deploys to Vercel zero-config; a Node/`ws` authoritative game server on
 Fly; Electron wrapper for the desktop build.

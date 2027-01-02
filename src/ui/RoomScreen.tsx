@@ -129,7 +129,8 @@ export interface RoomScreenProps {
     status: string;
     warn?: string | null;
     error?: string | null;
-    ready?: { on: boolean; disabled: boolean; onClick: () => void };
+    /** `label` replaces READY UP: the engine is not in (`engineGate.tsx`) */
+    ready?: { on: boolean; label?: string; disabled: boolean; onClick: () => void };
     start?: { label: string; disabled: boolean; onClick: () => void };
   };
   drawer: ReactNode;
@@ -484,7 +485,7 @@ export function RoomScreen(props: RoomScreenProps) {
             disabled={props.bar.ready.disabled}
             onClick={props.bar.ready.onClick}
           >
-            {props.bar.ready.on ? '✓ READY' : 'READY UP'}
+            {props.bar.ready.label?.toUpperCase() ?? (props.bar.ready.on ? '✓ READY' : 'READY UP')}
           </button>
         )}
       </footer>

@@ -25,9 +25,6 @@ async function loadEngine(physics: Physics): Promise<void> {
   try {
     await (ready2d ??= initPhysics());
     if (physics === '3d' && !physics3dReady()) {
-      // Both 3D files first, so that one which does not arrive is caught here. `initPhysics3d` keeps a
-      // failure for good, and its second import would reject with nobody waiting, which ends a Node host.
-      await Promise.all([import('@dimforge/rapier3d-deterministic-compat'), import('../../../src/games/biobuzz/sim3d/impl')]);
       await initPhysics3d();
     }
   } catch (e) {

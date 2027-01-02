@@ -41,6 +41,10 @@ and then the code. **`uiaudit`** is what actually enforces both, as ratchets.
   steal code in `assignKey` / `assignPadBind` is still there and still tested, but the screen
   only calls it once the bind is free. Everything below that says "steals" describes those
   model functions, not what the player sees.
+  ⚠️ **CTRL, CMD AND THE WINDOWS KEY CANNOT BE NEWLY BOUND** (`keyWarning`, owner 2026-12-30), on the web
+  and the desktop: W drives, and no page can stop Ctrl+W from closing its tab. The capture refuses them
+  the way it refuses a taken key, armed and in red, with the reason. A bind saved before the rule still
+  loads and still works, and its row shows the same reason in `--ds-warn` under the action's name.
   **THE 3D VIEW KEYS ARE BINDINGS** (`VIEW_ACTIONS`: `viewToggle` T, `cameraCycle` L,
   `eyeUp` I, `eyeDown` O; BIOBUZZ-only, keyboard-only, on a "3D view" card in the BIOBUZZ
   scope). They were hard-coded in `graphics/viewKey.ts` and `scene/renderScene.ts`, missing from
@@ -877,11 +881,16 @@ worktree that did it; frame sheets in HANDOFF's 2026-11-02 section).
   screen (faded out, hidden, off screen, or under the stage) for 3 s it finishes the shell's
   fades, removes a boot screen that never left and resets the scroll; 2 s later, still blank, it
   goes Home, once per page. Both log a warning (`[app]`, `[shell]`). Smoke: "blank page:".
-  **A physics engine that does not load is a card too** (`StartFailed`, `AppBoundary.tsx`): nothing
-  mounts until `initPhysics()` answers, so a rejection (a browser or mode that refuses WebAssembly) left
-  the boot screen up for good, with no message and nothing to press. `main.tsx` handles the rejection:
-  `bootFailed` mounts the card (named cause, one Reload button) and the boot screen fades off it like
-  off any first screen; a site closed in the meantime still gets the closed screen first. Smoke: "boot:".
+  **A physics engine that does not load is a card too** (`ENGINE_FAILED`, `AppBoundary.tsx`). Pages open
+  without the 2D engine: `main.tsx` starts `initPhysics()` at boot and waits for nothing, and `GameView`
+  waits for it before it builds a controller, behind the loading screen. A failure is a card over the
+  field with Try again and Menu (a replay's is on its page); the loader forgets a failed load, so Try
+  again asks for it again. Safari and older Firefox keep a failed `import()` for the life of the page, so a
+  second failure offers Reload the page instead (`engineRetry`, `engineGate.tsx`). A record run waits before
+  it dials. **No seat without the engine** (`useEngineGate`): the ranked queue, and creating, joining and
+  readying up in a room (an invite, a LAN room, Discord), hold their button until it is in and say why when it
+  failed. Watching goes on, and so does a player already called (ranked, a competition match) or rejoining:
+  `GameView` keeps trying. Esc and a Leave button work on the loading screen from its first frame. Smoke: "boot:" and "engine:".
 - ⚠️ **THE FIRST PLAY CLICK** (owner, same day: "Extreme lag when clicking play for the first time").
   Profiled: every card on Play carries a BIOBUZZ 3D picture, made on first sight, and with no builder
   turntable to borrow the batch made a scene of its own at the PLAYER's tier. On Ultra that scene built
@@ -1738,7 +1747,7 @@ phone: `docs/mobile-ui-guidelines.md`.
     fails on a panel or a number that turns back.
   - Lengths, score final to live actions: a match 5.5 to 6.2 s (a close one is held 0.6 s before its last line),
     practice against bots 2.7 s, a run alone 2.6 s, a best 3.2 s. The first number of a match and the total of a run
-    land on the strike in `match_result.wav` (1.35 s).
+    land on the strike in `match_result.mp3` (1.35 s).
   - ⚠️ **It says only what is true.** The bright chord is the viewer's own win (or a watcher's). PERSONAL BEST in
     practice is `practiceBestBefore` (`net/practiceRuns.ts`): net points, same game, physics, run length and sim. The
     first run of a kind beats nothing and says nothing. A 0 says MATCH OVER, with no hit, light or sound.

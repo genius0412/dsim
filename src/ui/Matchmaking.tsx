@@ -14,6 +14,7 @@ import { STANDING_MAX, WINDOW_HOURS, lockRemaining, tierOf } from '../standing';
 import { BB3D_CAP, RANKED_JOIN_GRACE_MS, STRATEGY_DURATION_MS } from '../net/protocol';
 import { serverCaps } from '../net/api';
 import { announcePhysicsReady, preloadRoomPhysics } from '../net/roomPhysics';
+import { EngineWait, useEngineGate } from './engineGate';
 import { preloadRoomView } from '../net/roomView';
 import { moduleFor } from '../games';
 import { widenHint, queuesFor } from './queueDepth';
@@ -263,6 +264,8 @@ export function Matchmaking({
   const [robotRefused, setRobotRefused] = useState<{ msg: string } | null>(null);
   /** `lobbyRef` holds the MATCH ROOM's socket (our seat), not the matchmaker's */
   const joinedRef = useRef(false);
+  /** the 2D engine is not in yet: no search until it is. A match already found or staged still goes in. */
+  const gate = useEngineGate();
   /** the CURRENT player info, for the sockets that outlive this render. A parked socket joins
    *  its room after the screen is gone, and it must join with the robot the player queued
    *  with rather than whatever the first render happened to see. */
@@ -584,10 +587,19 @@ export function Matchmaking({
     }
     if (!challengeRef.current) return;
     onChallengeConsumed?.();
-    void find();
+    if (gate) challengeWaits.current = true;
+    else void find();
     // `arrivedRef` makes this once per screen; re-running `find` would double-queue
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [signedIn]);
+  /** a challenge that arrived before the engine did queues when it is in */
+  const challengeWaits = useRef(false);
+  useEffect(() => {
+    if (gate || !challengeWaits.current) return;
+    challengeWaits.current = false;
+    void find();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [!gate]);
 
   /**
    * ADOPTION IS NOT A MOUNT EVENT — it is "a parked search exists and nothing here owns it".
@@ -947,10 +959,10 @@ export function Matchmaking({
      * The room holds its start until every seat's 3D chunks have landed (`READY3D_CAP`), and
      * that wait is only invisible if it happened while the player was watching the search
      * spinner — a queue can sit for a minute and the fetch is ~1.1 MB. Unawaited on purpose:
-     * nothing on this screen depends on it, and a failure is answered by the room's own
-     * deadline rather than by refusing to queue.
+     * nothing on this screen depends on it, and a 3D failure is answered by the room's own
+     * deadline rather than by refusing to queue. The 2D engine is in by now (`gate`).
      */
-    void preloadRoomPhysics(queueGame);
+    void preloadRoomPhysics(queueGame).catch(() => {});
     preloadRoomView(queueGame);
     setError('');
     setUnverified(false);
@@ -1329,11 +1341,15 @@ export function Matchmaking({
       {restartPending && (
         <p className="ds-form-err">⚠ Server is restarting shortly. Queueing is paused for a moment.</p>
       )}
-      <div className="ds-actions">
-        <button className="ds-cta" disabled={restartPending} onClick={() => void find()}>
-          {phone ? 'Find match' : 'FIND MATCH'}
-        </button>
-      </div>
+      {gate ? (
+        <EngineWait gate={gate} />
+      ) : (
+        <div className="ds-actions">
+          <button className="ds-cta" disabled={restartPending} onClick={() => void find()}>
+            {phone ? 'Find match' : 'FIND MATCH'}
+          </button>
+        </div>
+      )}
     </>,
   );
 }

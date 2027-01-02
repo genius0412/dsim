@@ -143,6 +143,17 @@
           /^\/(configure(?!\/match)|records|profile|replay|download|contributors|privacy|terms|donate|changelogs|account|admin|my-robot|leaderboard|stats|discord-lobbies|competitions\/[a-z0-9])/.test(rest);
         var play = /^\/(modes|match-setup|solo-setup|practice-setup|configure\/match|lobby|rooms|watch|duo-record|record|ranked|lan|competitions)/.test(rest);
         document.documentElement.dataset.boot = shell || (!play && innerWidth <= 720) ? 'shell' : 'stage';
+        // the app itself did not arrive: say so, or the bar runs for good
+        addEventListener(
+          'error',
+          function (e) {
+            var bar = e.target && e.target.type === 'module' && document.querySelector('#seo-home .sh-load');
+            if (bar)
+              bar.outerHTML =
+                '<div class="sh-failed" role="alert"><p>Couldn’t load DSIM. Check your connection.</p><button type="button" onclick="location.reload()">Reload</button></div>';
+          },
+          true,
+        );
       })();
     </script>
 
@@ -332,6 +343,21 @@
       }
       #seo-home .sh-load {
         display: none;
+      }
+      #seo-home .sh-failed p {
+        margin: 0 0 14px;
+      }
+      #seo-home .sh-failed button {
+        min-height: 44px;
+        padding: 0 22px;
+        border: 0;
+        border-radius: 9999px;
+        background: var(--sh-accent);
+        color: var(--sh-accent-ink);
+        font-size: 15px;
+        font-weight: 700;
+        font-family: inherit;
+        cursor: pointer;
       }
 
       /* ── THE BOOT SCREEN (JS on) ─────────────────────────────────────────────

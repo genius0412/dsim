@@ -20,7 +20,8 @@ session and this is not needed by most of them. The `governs:` line above is rea
   contact — an off-centre ram, a flank drag, a held pair bearing itself flush — is the
   solver's own answer from the same normal and friction impulses. The wall SQUARE-UP and
   `rrContacts` stay in `physics.ts`. `RAPIER.init()` is async → **`initPhysics()` must be
-  awaited** in smoke, the server, and `main.tsx` before any step.
+  awaited** in smoke, the server, the two sim workers, and every screen that steps (`GameView`, `ReplayView`,
+  `RecordRun`, the gallery, an auto rehearsal). `main.tsx` starts it at boot and waits for nothing.
   - **EVERY robot gets a body, including one on an AUTO PATH** — a KINEMATIC one, so it is
     solid to everybody and pushed by nobody while `updatePathTraversal` keeps owning its pose.
     It used to get no body at all, i.e. a 30-second ghost you could drive straight through.

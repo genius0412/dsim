@@ -96,7 +96,9 @@ const reach = (entry) => {
 const rel = (f) => relative(root, join(dist, f)).replace(/\\/g, '/');
 const holds = (files, re) => files.some((f) => Object.keys(result.metafile.outputs[f].inputs).some((i) => re.test(i)));
 const main = reach(rel('index.js'));
-if (!holds(main, /rapier2d/)) die('the 2D engine is not in the main entry');
+/** the 2D engine's own chunk: `initPhysics()` imports it, so nothing reaches it statically */
+const engine2d = Object.keys(result.metafile.outputs).filter((f) => f.endsWith('.js') && holds([f], /rapier2d/));
+if (!engine2d.length) die('the 2D engine is not in the bundle');
 if (holds(main, /rapier3d|sim3d\/engineImpl/)) die('the 3D engine is in the main entry: a 2D host would download it');
 if (holds(reach(rel('client.js')), /^src\//)) die('client.js pulls in the sim');
 
@@ -163,7 +165,7 @@ const dynamic = (re) => {
   return [...new Set(entry)].filter((f) => !main.includes(f));
 };
 console.log(`physics:pack ${pkg.name} ${pkg.version} (${commit})`);
-console.log(`  2D, everything it loads   ${size(main)}`);
+console.log(`  2D, everything it loads   ${size([...new Set([...main, ...engine2d])])}`);
 console.log(`  3D, on top of that        ${size(dynamic(/rapier3d|sim3d\/engineImpl/))}`);
 console.log(`  share file reader, on top ${size(dynamic(/robotImport\/shareFile/))}`);
 console.log(`  client.js (the page half) ${size(reach(rel('client.js')))}`);

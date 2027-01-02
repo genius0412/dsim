@@ -1,4 +1,5 @@
-import RAPIER from '@dimforge/rapier2d-compat';
+import type Rapier2d from '@dimforge/rapier2d-compat';
+import { loadOptionalChunk } from '../optionalChunks';
 import type { Alliance, Artifact, RobotState, Vec2, World } from '../types';
 import * as C from '../config';
 import { clampBallPosToStatics, robotExtents, robotHullWorld } from './physics';
@@ -49,14 +50,30 @@ import type { FieldColliders } from '../games/types';
  */
 
 
+/** the resolved module, unset until `initPhysics()` has resolved */
+let RAPIER: typeof Rapier2d;
 let ready = false;
+let inFlight: Promise<void> | null = null;
 
-/** Load + init the Rapier WASM (async). MUST resolve before any `step()` runs;
- * awaited at every entry point (smoke, server, browser). Idempotent. */
-export async function initPhysics(): Promise<void> {
-  if (ready) return;
-  await RAPIER.init();
-  ready = true;
+/**
+ * Load + init the Rapier WASM (async). MUST resolve before any `step()` runs; awaited at every entry
+ * point (smoke, server, workers, and in the browser every screen that steps: GameView, ReplayView, …).
+ *
+ * Idempotent: every caller shares the one load. A FAILED load is forgotten, so the next call is a real
+ * retry. An optional chunk, because the page works without it: the screen that needs it says so.
+ */
+export function initPhysics(): Promise<void> {
+  if (ready) return Promise.resolve();
+  inFlight ??= loadOptionalChunk('rapier2d', () => import('./rapier2d'))
+    .then(async (m) => {
+      await m.default.init();
+      RAPIER = m.default;
+      ready = true;
+    })
+    .finally(() => {
+      inFlight = null;
+    });
+  return inFlight;
 }
 
 export function physicsReady(): boolean {
@@ -66,7 +83,7 @@ export function physicsReady(): boolean {
 /** give a static field collider a ball-bounce restitution combined with Min, so
  * a ground ball caroms off it at BALL_WALL_RESTITUTION while a robot (restitution
  * 0) still resolves fully inelastically against it — slice-1 robot feel intact. */
-function statics(desc: RAPIER.ColliderDesc, groups?: number, friction: number = C.PHYS_WALL_FRICTION): RAPIER.ColliderDesc {
+function statics(desc: Rapier2d.ColliderDesc, groups?: number, friction: number = C.PHYS_WALL_FRICTION): Rapier2d.ColliderDesc {
   const d = desc
     // stated, not inherited — see PHYS_WALL_FRICTION; the artifact world passes its own
     .setFriction(friction)
@@ -87,8 +104,8 @@ function statics(desc: RAPIER.ColliderDesc, groups?: number, friction: number = 
  * rotation and the four setters — twice a tick. Keyed on the colliders object (a game's
  * `statics` array is fixed at module load) and on the group/friction pair each solve asks for,
  * so a world gets exactly the colliders it used to, in the same order. */
-const STATIC_DESCS = new WeakMap<FieldColliders, Map<string, readonly RAPIER.ColliderDesc[]>>();
-function buildStatics(rw: RAPIER.World, colliders: FieldColliders, groups?: number, friction?: number): void {
+const STATIC_DESCS = new WeakMap<FieldColliders, Map<string, readonly Rapier2d.ColliderDesc[]>>();
+function buildStatics(rw: Rapier2d.World, colliders: FieldColliders, groups?: number, friction?: number): void {
   let byKind = STATIC_DESCS.get(colliders);
   if (!byKind) STATIC_DESCS.set(colliders, (byKind = new Map()));
   const key = `${groups}|${friction}`;
@@ -120,7 +137,8 @@ function makeWorld(
   allowedError: number = C.PHYS_ALLOWED_ERROR,
   staticGroups?: number,
   staticFriction?: number,
-): RAPIER.World {
+): Rapier2d.World {
+  if (!ready) throw new Error('2D physics not initialised: await initPhysics() first');
   const rw = new RAPIER.World({ x: 0, y: 0 }); // top-down plane: no gravity
   rw.timestep = dt;
   // Rapier's tolerances default to METERS; our world is in INCHES (~40× bigger),
@@ -261,7 +279,7 @@ export function solveRobots(
   if (robots.length === 0) return preVels;
 
   const rw = makeWorld(dt, colliders, robotContactFreq(robots), undefined, R_STAT);
-  const bodies: { r: RobotState; body: RAPIER.RigidBody; wasOut: Vec2 }[] = [];
+  const bodies: { r: RobotState; body: Rapier2d.RigidBody; wasOut: Vec2 }[] = [];
   for (const r of robots) {
     // Always record preVels for all robots, even if Rapier will not move this one
     preVels.set(r.id, { x: r.vel.x, y: r.vel.y });
@@ -612,7 +630,7 @@ const A_BALLS = A_LOOSE | A_CLAIMED | A_DOOR;
 const groups = (membership: number, filter: number): number => (membership << 16) | filter;
 
 /** a convex-hull collider for a robot-local polygon, in the parent body's frame */
-function hullDesc(pts: readonly Vec2[]): RAPIER.ColliderDesc | null {
+function hullDesc(pts: readonly Vec2[]): Rapier2d.ColliderDesc | null {
   const flat = new Float32Array(pts.length * 2);
   pts.forEach((p, i) => {
     flat[2 * i] = p.x;
@@ -622,7 +640,7 @@ function hullDesc(pts: readonly Vec2[]): RAPIER.ColliderDesc | null {
 }
 
 /** a Rapier collider for one artifact-solid shape, in the parent body's frame */
-function solidDesc(sh: SolidShape): RAPIER.ColliderDesc | null {
+function solidDesc(sh: SolidShape): Rapier2d.ColliderDesc | null {
   if (sh.kind === 'box') return RAPIER.ColliderDesc.cuboid(sh.hx, sh.hy).setTranslation(sh.cx, sh.cy);
   if (sh.kind === 'circle') return RAPIER.ColliderDesc.ball(sh.r).setTranslation(sh.cx, sh.cy);
   const flat = new Float32Array(sh.pts.length * 2);
@@ -716,7 +734,7 @@ export function solveArtifacts(
   );
   rw.integrationParameters.normalizedPredictionDistance = C.PHYS_BALL_PREDICTION;
 
-  const ballBodies: { b: Artifact; body: RAPIER.RigidBody }[] = [];
+  const ballBodies: { b: Artifact; body: Rapier2d.RigidBody }[] = [];
   for (const b of groundBalls) {
     const body = rw.createRigidBody(
       RAPIER.RigidBodyDesc.dynamic()

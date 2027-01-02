@@ -16,6 +16,7 @@ import type { GameSettings } from '../types';
 import { autoTooLarge, loadAutoLibrary, saveAutoLibrary, upsertAuto, type GameAutoLibrary } from '../auto/library';
 import { hostLibraryView, leftOutSentence, planHostSave, waypointsForSave, type HostSaveState } from '../auto/hostLibrary';
 import { autoAdapterFor, parseAutoText, runAutoHeadless } from '../auto/zenithAutos';
+import { initPhysics } from '../sim/physicsEngine';
 import { openZenith } from './zenithHost';
 import { hostLabelFor, playerStartPose } from './zenithProject';
 
@@ -120,6 +121,7 @@ export function launchZenith(o: LaunchOptions): string | null {
       const own = loadAutoLibrary(game).entries.find((e) => e.name === (state.alias.get(name) ?? name))?.waypoints;
       // the waypoints Zenith drew it against: its own, plus any name it uses from the merged file
       const wp = waypointsForSave(own, state.sent, text);
+      await initPhysics();
       const r = runAutoHeadless({ game, spec: live().spec, setup: { auto: text, ...(wp ? { waypoints: wp } : {}) } });
       return r.trace;
     },

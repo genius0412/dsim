@@ -107,6 +107,23 @@ export default defineConfig(({ mode }) => ({
         });
       },
     },
+    // A REPLAY LINK ASKS FOR THE 2D ENGINE WITH THE PAGE. Every other page opens first and fetches it behind
+    // (`src/main.tsx`), but a replay link has nothing else to show, and asking only once the app had run made
+    // it open about a second later than when the engine was in the main file (measured, 1.5 Mbit/s).
+    {
+      name: 'replay-link-engine-preload',
+      transformIndexHtml: {
+        order: 'post',
+        handler(_html, ctx) {
+          const engine = Object.keys(ctx.bundle ?? {}).find((f) => /rapier2d-[^/]*\.js$/.test(f));
+          if (!engine) return [];
+          const children =
+            "if (/^\\/([^/]+\\/)?replay\\/./.test(location.pathname)) document.head.appendChild(Object.assign(document.createElement('link'), " +
+            `{ rel: 'modulepreload', crossOrigin: '', href: '/${engine}' }));`;
+          return [{ tag: 'script', children, injectTo: 'head' }];
+        },
+      },
+    },
     // ads.txt — the IAB authorized-sellers file. AdSense flags an account with no
     // ads.txt as "earnings at risk" and some demand simply will not bid without
     // it, so it is not optional once ads are live.
