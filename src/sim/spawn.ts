@@ -83,6 +83,7 @@ import { COSMETIC_AXES, COSMETIC_DEFAULTS, clampCosmetics, type Cosmetics } from
 import { butterflyTankRpmLimits, lengthLimits, massLimits, rpmLimits, widthLimits } from './drivetrain';
 import { heldSlotPos } from './physics';
 import { coerceImported, polyBounds } from './imported';
+import { cleanName } from './cleanName';
 import { coerceFlywheel, flySeed } from './flywheel';
 import { flywheelSpinTarget, loadPreStage, spikeMarkBalls, startPose } from './field';
 import { emptyScore } from './scoring';
@@ -525,8 +526,8 @@ export function coerceSpec(raw: unknown, base: RobotSpec = DEFAULT_SPEC, game?: 
 
   // identity + flags (no cross-field dependency)
   if (typeof sp.canSort === 'boolean') out.canSort = sp.canSort;
-  if (typeof sp.name === 'string' && sp.name.trim()) out.name = sp.name.slice(0, 24);
-  if (typeof sp.teamName === 'string') out.teamName = sp.teamName.slice(0, 48);
+  if (typeof sp.name === 'string') out.name = cleanName(sp.name, 24) || out.name;
+  if (typeof sp.teamName === 'string') out.teamName = cleanName(sp.teamName, 48);
   out.teamNumber = Math.round(clampFinite(sp.teamNumber, 0, 99999, base.teamNumber));
 
   /**

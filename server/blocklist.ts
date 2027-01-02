@@ -106,11 +106,11 @@ export const EMPTY_BLOCKLIST: Blocklist = { words: new Set(), anywhere: [], word
 
 const stripAccents = (s: string): string => s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
 
-/** the name as it LOOKS: no invisible characters, and a word whose every letter is Latin or a
+/** the name as it LOOKS: no invisible characters (an emoji's joiners and selectors included), and a word whose every letter is Latin or a
  * Latin lookalike read as Latin. A word with any other letter in it is really written in that
  * alphabet and is left alone: reading half of it would invent words nobody typed. */
 function asSeen(name: string): string {
-  const visible = name.replace(/[\u00ad\u200b-\u200f\u2060-\u2064\ufeff]/g, '');
+  const visible = name.replace(/[\p{Default_Ignorable_Code_Point}\p{Bidi_Control}\ufff9-\ufffb]/gu, '');
   return visible
     .split(/(\s+)/)
     .map((w) => {

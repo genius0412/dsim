@@ -6,6 +6,19 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, maximum-scale=1, user-scalable=no, viewport-fit=cover"
     />
+    <!--
+      AN ACCOUNT LINK COMES BACK HERE (`/api/link/<provider>/callback`) with a one-time code in the
+      fragment. This is the first script on the page so that the code leaves the address and the
+      history entry before anything else can read them; `takeLinkReturn` (src/net/api.ts) picks it up.
+    -->
+    <script>
+      (function () {
+        var q = new URLSearchParams(location.hash.slice(1));
+        if (!q.get('link') || !q.get('code') || !q.get('state')) return;
+        window.__dsimLink = { provider: q.get('link'), code: q.get('code'), state: q.get('state') };
+        history.replaceState(history.state, '', location.pathname);
+      })();
+    </script>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <!-- installable on phones (Add to Home Screen → standalone app) -->
     <link rel="manifest" href="/manifest.webmanifest" />

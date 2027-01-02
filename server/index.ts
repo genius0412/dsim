@@ -17,12 +17,14 @@ import {
 } from './roomHost';
 import { IMPORT_REFUSED_RANKED, importAdmission, importErrorFrame, importIdOf, isImportedSpec } from '../src/net/imported';
 import { isSandboxSpec, SANDBOX_REFUSED_RANKED } from '../src/net/sandbox';
-import { stripUnranked } from '../src/net/unranked';
+import { ROBOT_REFUSED_CODE, stripUnranked } from '../src/net/unranked';
 import { VisualGetGate, visualSourceKey } from './importVisuals';
 import { VISUAL_GETS_PER_SOURCE_MIN, VISUAL_ID_RX, VISUAL_REFUSAL_COPY, isVisualKind } from '../src/net/importVisuals';
 import { clientIp } from './analytics';
 import { coerceCaps, coerceRoomSettings, decodeClientMsg, encodeMsg, BB3D_REFUSAL, CUSTOM_ROOM_WATCHERS, DEFAULT_ROOM_CONFIG, physicsAllowed, runLengthAllowed, RATED_FORMATS, SERVER_CAPS, type ClientMsg, type LiveRoom, type LobbyPlayer, type RoomConfig, type ServerMsg, type SiteStatus } from '../src/net/protocol';
 import { coerceName, sanitizePlayer } from '../src/net/sanitize';
+import type { RobotSpec } from '../src/types';
+import { cleanName } from '../src/sim/cleanName';
 import { stripUnentitledCosmetics } from '../src/cosmetics';
 import { authConfigured, emailGateRefusal, verifyAuthToken } from './auth';
 import { initPhysics } from '../src/sim/physicsEngine';
@@ -34,6 +36,7 @@ import { routeTarget } from './routing';
 import { IMPORTS_OPEN_HERE, SERVER_CHANNEL, advertisedCaps, isAlphaServer } from './channel';
 import { makeAdopter, prodApiBase } from './usernameAdopt';
 import { moderateName } from './moderation';
+import { admitCalled, admitPlayer, ROBOT_UNFIT } from '../src/net/fitDoor';
 import { sweepNames } from './db/nameSweep';
 import { handleWatch } from './watch';
 import { LAN_MODE, enforceLanPolicy } from './lanMode';
@@ -218,6 +221,8 @@ const rooms = new Map<string, RoomHandle>();
  * arrived. Settled and removed whether the claim found a match, found none or threw.
  */
 const stagedClaims = new Map<string, Promise<void>>();
+/** the robot each driver of a staged match was fitted with, by user id, where theirs did not fit (`admitCalled`) */
+const calledFits = new WeakMap<RoomHandle, Map<string, RobotSpec>>();
 /**
  * LAN rendezvous, kept deliberately apart from `rooms`.
  *
@@ -1173,6 +1178,11 @@ setCompetitionLive(async () => {
 });
 
 const httpServer = createServer((req, res) => {
+  // an address `new URL` cannot read is refused here, once for every `new URL` below
+  if (!URL.canParse(req.url ?? '/', 'http://x')) {
+    res.writeHead(400).end();
+    return;
+  }
   // what woke / is keeping this satellite up (see wakeLog.ts). The platform's own health
   // check (a `/health` with no Origin) and the operator's `/api/perf` are not callers.
   if (AUTO_STOPS && req.url) {
@@ -2377,7 +2387,7 @@ const httpServer = createServer((req, res) => {
         // POST /api/admin/user/rename?userId=&handle= — force a clean display name
         if (req.method === 'POST' && u.pathname === '/api/admin/user/rename') {
           const uid = u.searchParams.get('userId') ?? '';
-          const handle = (u.searchParams.get('handle') ?? '').trim();
+          const handle = cleanName(u.searchParams.get('handle') ?? '');
           if (!uid) {
             jsonOut(400, { ok: false, error: 'missing userId' });
             return;
@@ -4187,7 +4197,18 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
         return;
       }
     }
-    room = r;
+    // a driver called to this match is seated whatever they brought (`admitCalled`); anyone else's robot has to fit
+    let player = admitPlayer(msg.player, r.gameId);
+    if (!player && user && r.stagedFor(user.userId)) {
+      const fitted = calledFits.get(r) ?? new Map<string, RobotSpec>();
+      calledFits.set(r, fitted);
+      player = admitCalled(msg.player, r.gameId, fitted, user.userId);
+    }
+    if (!player) {
+      send({ t: 'error', code: ROBOT_REFUSED_CODE, message: ROBOT_UNFIT });
+      abandon();
+      return;
+    }
     const client: Client = {
       id,
       send,
@@ -4200,7 +4221,7 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
       // read 'decode', and a BIOBUZZ driver's spec was coerced as a DECODE one on the way
       // in: `bbMech` dropped and the mounts reset, i.e. a default robot in every ranked
       // BIOBUZZ match. For a custom room the two agree (a mismatched joiner is refused above).
-      player: { ...sanitizePlayer(msg.player, r.gameId), clientId: id },
+      player: { ...player, clientId: id },
       connected: true,
       disconnectAt: 0,
       // protocol capabilities this client build understands (mixed-version safe:
@@ -4224,7 +4245,7 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
       // beside it (which joins `profiles`) showed the real one. `profiles.handle` is also
       // the MODERATED value — `POST /api/user/handle` length-bounds it and runs
       // `moderateName` — which is the property `room.ts` already assumes of this field.
-      client.player.name = user.handle;
+      client.player.name = coerceName(user.handle, 'Player');
       // ONE READ FOR NAME + BADGES, resolved once at join rather than per broadcast. A
       // lapse mid-match therefore keeps the badge until the next join, which is the right
       // trade: the alternative is a database read on every roster frame. `getProfile`
@@ -4234,7 +4255,7 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
       // Never fatal — a DB hiccup costs a badge, not a join.
       if (dbEnabled) {
         const p = await getProfile(user.userId).catch(() => null);
-        if (p?.handle) client.player.name = p.handle;
+        if (p?.handle) client.player.name = coerceName(p.handle, client.player.name);
         if (p?.supporter) client.player.supporter = true;
         if (p?.role) client.player.role = p.role;
         // the worn badges and their counters (0048), on the same server-authored terms
@@ -4244,7 +4265,7 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
       markAuthed(user.userId);
     }
     // ENTITLEMENT STRIP (docs/cosmetics-plan.md §3.3), AFTER the badge fields above are
-    // known and AFTER `sanitizePlayer` above only shape-clamped the spec (`coerceSpec`
+    // known and AFTER `admitPlayer` above only shape-clamped the spec (`coerceSpec`
     // never checks entitlement — see its header) — a hand-edited or spoofed join can ask
     // for any allowlisted key, gold chassis included, and an anonymous guest owns nothing
     // at all. Never runs over replay re-simulation or `createWorld`, neither of which
@@ -4257,10 +4278,16 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
     // LAST GAP: the supporter lookup above is another await, and a socket that went away
     // inside it would be added to a room that will never hear its close (detach finds no
     // client and returns before `onEmpty`). Nothing may await between here and `add`.
-    if (closed) {
+    // `room` IS TAKEN HERE, IN THE SAME STEP AS THE SEAT, and asked about as after every other await: a
+    // socket that was given a role in the meantime keeps that one, and a seat always has its socket.
+    if (closed || room) {
       abandon();
       return;
     }
+    // THE ROOM THIS JOIN FOUND MAY BE GONE: another player's join opened it and was refused, or it emptied.
+    // A seat in it could not be reached by its code, so the join is made again on whatever the code names now.
+    if (rooms.get(code) !== theRoom) return joinRoom(msg);
+    room = r;
     room.add(client);
     conn = client.conn ?? 0; // remember which socket-generation owns our slot
     room.maybeStartRanked(); // no-op unless a staged ranked room is now fully present
@@ -4271,6 +4298,20 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
     // but every older client does not, which is how an accepted challenge outlived its match.
     // Fire-and-forget, after `add` per the no-await rule above; a miss leaves the row to its TTL.
     if (dbEnabled && client.userId) void clearRoomInvitesTo(code, client.userId).catch(() => {});
+  };
+
+  /** joins this socket has under way: until they end, it may not also queue, watch or rejoin */
+  let joining = 0;
+  const enterRoom = (msg: Extract<ClientMsg, { t: 'join' }>, sorry: string): void => {
+    joining++;
+    void joinRoom(msg)
+      .catch((e) => {
+        console.error(`[server] join error from ${id}:`, e);
+        // A join that throws used to answer nothing at all, and every waiting screen waits
+        // for an answer: a ranked client sat on "Match found" with nothing coming.
+        if (!room && !closed) send({ t: 'error', message: sorry });
+      })
+      .finally(() => joining--);
   };
 
   /** attach this socket to a live room as a watcher (the `spectate` message, once any gate has passed) */
@@ -4427,16 +4468,15 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
     room = null;
     conn = 0;
     const player = { ...((msg.player ?? {}) as Omit<LobbyPlayer, 'clientId'>), alliance: msg.to };
-    void joinRoom({ t: 'join', room: code, player, config: msg.config, authToken: msg.authToken, caps: msg.caps, channel: msg.channel, group: msg.group }).catch((e) => {
-      console.error(`[server] seat error from ${id}:`, e);
-      if (!room && !closed) send({ t: 'error', message: 'Couldn’t take that seat. Try again.' });
-    });
+    enterRoom({ t: 'join', room: code, player, config: msg.config, authToken: msg.authToken, caps: msg.caps, channel: msg.channel, group: msg.group }, 'Couldn’t take that seat. Try again.');
   };
 
   // inbound rate bucket for this socket — see MSG_RATE_LIMIT
   let msgWindow = 0;
   let msgCount = 0;
+  let flooding = false;
   ws.on('message', (data: unknown) => {
+    if (flooding) return; // closed below, and still sending
     // RATE LIMIT FIRST, before `String(data)` and the parse — the point is to not pay for
     // a flood, and both of those are the cost being defended against.
     const now = Date.now();
@@ -4448,7 +4488,9 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
     if (msgCount > MSG_RATE_LIMIT) {
       if (msgCount > MSG_RATE_KILL) {
         console.warn(`[rate] closing ${id}: ${msgCount} messages in one second`);
+        flooding = true;
         ws.close(1008, 'rate');
+        setTimeout(() => ws.terminate(), 1000).unref(); // a close waits for the other side to answer it
       }
       return;
     }
@@ -4476,14 +4518,9 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
       }
       if (msg.t === 'join') {
         if (room) return; // already in a room on this connection
-        void joinRoom(msg).catch((e) => {
-          console.error(`[server] join error from ${id}:`, e);
-          // A join that throws used to answer nothing at all, and every waiting screen waits
-          // for an answer: a ranked client sat on "Match found" with nothing coming.
-          if (!room && !closed) send({ t: 'error', message: 'Couldn’t join that room. Try again.' });
-        });
+        enterRoom(msg, 'Couldn’t join that room. Try again.');
       } else if (msg.t === 'spectate') {
-        if (room) return;
+        if (room || joining) return;
         /* A CLOSED SITE CLOSES WATCHING TOO. Asked only while a site lockdown is armed, so the
            common path stays synchronous. */
         if (currentLockdown().active && currentLockdown().scope === 'site') {
@@ -4491,7 +4528,7 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
           void (async () => {
             const u = await verifyAuthToken(m.authToken).catch(() => null);
             const refusal = await lockdownRefusal(u?.userId, 'site');
-            if (closed || room) return;
+            if (closed || room || joining) return;
             if (refusal) send({ t: 'error', message: refusal });
             else attachSpectator(m);
           })();
@@ -4501,7 +4538,8 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
       } else if (msg.t === 'seat') {
         handleSeat(msg);
       } else if (msg.t === 'rejoin') {
-        if (room || rejoining) return;
+        if (room || rejoining || joining) return;
+        if (typeof msg.room !== 'string') return send({ t: 'rejoined', ok: false });
         const r = rooms.get(msg.room.toLowerCase());
         // THE THIRD DOOR. A seat in a `'3d'` room can only have been taken by a client that
         // passed the gate on `join`, so this refuses almost nothing — but it refuses it with
@@ -4566,7 +4604,7 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
          * Still no reply, for the original reason: answering nothing keeps it from being a
          * probe for which rooms and which seats exist.
          */
-        rooms.get(msg.room.toLowerCase())?.abandonSlot(msg.clientId, msg.seatToken);
+        rooms.get(String(msg.room).toLowerCase())?.abandonSlot(msg.clientId, msg.seatToken);
       } else if (msg.t === 'reportScore') {
         /**
          * A MISSCORE claim from this room. No target to resolve — see the protocol note —
@@ -4648,7 +4686,7 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
         else fileReport(found);
         send({ t: 'reported', ok: true });
       } else if (msg.t === 'queue') {
-        if (room) return; // already in a room/match
+        if (room || joining) return; // already in a room/match, or on the way into one
         // a mode the matchmaker has no pool for used to throw inside `enqueue` AFTER it had
         // already evicted this account's other queue entries, leaving a silent dead search
         if (!isQueueMode(msg.mode)) {
@@ -4698,8 +4736,8 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
         }
         const gen = ++queueGen;
         /** has this queue attempt been overtaken — cancelled, closed, re-issued, or already
-         *  seated in a room — while one of its awaits was outstanding? */
-        const stale = (): boolean => closed || room !== null || gen !== queueGen;
+         *  seated in a room or joining one — while one of its awaits was outstanding? */
+        const stale = (): boolean => closed || room !== null || joining > 0 || gen !== queueGen;
         /** a queue step that THREW (a database error mid-chain). It used to surface only as an
          *  unhandledRejection line while the player sat on a search that did not exist. */
         const queueFailed = (e: unknown): void => {
@@ -4821,7 +4859,12 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
             // one would leak an unentitled cosmetic there even though the later join would
             // have corrected it. `prof` (fetched above) carries supporter + earned in one
             // query, same as the join path.
-            const queuedPlayer = sanitizePlayer(msg.player, coerceGameId(msg.game));
+            const queuedPlayer = admitPlayer(msg.player, coerceGameId(msg.game));
+            // refused before a pairing exists, like the doors above
+            if (!queuedPlayer) {
+              send({ t: 'error', code: ROBOT_REFUSED_CODE, message: ROBOT_UNFIT });
+              return;
+            }
             // neither kind reaches the pool: refused above, and dropped here as the backstop
             queuedPlayer.spec = stripUnranked(stripUnentitledCosmetics(
               queuedPlayer.spec,
@@ -4833,7 +4876,7 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
             send,
             player: {
               ...queuedPlayer,
-              name: prof?.handle || u.handle || msg.player.name,
+              name: coerceName(prof?.handle || u.handle, queuedPlayer.name),
             },
             userId: u.userId,
             mode: msg.mode,
@@ -4898,7 +4941,7 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
         matchmaker.expand(id);
       } else if (msg.t === 'leaveQueue') {
         queueGen++; // cancels an attempt still working through its awaits
-        matchmaker.remove(id);
+        matchmaker.cancel(id);
       } else if (room) {
         /* A NEW MATCH INSIDE A ROOM THAT ALREADY EXISTS (a lobby's start, a host restart, a
            rematch vote) is refused under a lockdown like a join is, or a lobby formed before

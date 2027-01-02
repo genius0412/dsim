@@ -70,6 +70,7 @@ import type {
   MyCompetition,
 } from '../src/competition/wire';
 import { TIEBREAKERS } from '../src/competition/types';
+import { cleanName } from '../src/sim/cleanName';
 import type {
   Alliance,
   AllianceFacts,
@@ -1255,6 +1256,8 @@ async function body(req: IncomingMessage, ctx: ApiCtx): Promise<Record<string, u
 }
 
 const str = (v: unknown, max: number): string => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, max) : '');
+/** a name that is shown publicly: a competition's, an entry's */
+const nameText = (v: unknown, max: number): string => (typeof v === 'string' ? cleanName(v, max) : '');
 const text = (v: unknown, max: number): string =>
   // eslint-disable-next-line no-control-regex
   typeof v === 'string' ? v.replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, '').slice(0, max) : '';
@@ -1425,7 +1428,7 @@ async function readEdit(b: Record<string, unknown>, prev: db.CompRow | null, ent
   const has = (k: string): boolean => Object.prototype.hasOwnProperty.call(b, k);
   const lockedShape = prev !== null && (prev.status !== 'draft' && prev.status !== 'published' ? true : entryCount > 0);
   if (has('name') || !prev) {
-    const name = str(b.name, LIMITS.name.max);
+    const name = nameText(b.name, LIMITS.name.max);
     if (name.length < LIMITS.name.min) refuse(400, `The name needs at least ${LIMITS.name.min} characters.`);
     out.name = await cleanPublic(name, 'name');
   }
@@ -1787,7 +1790,7 @@ async function registerRoute(comp: db.CompRow, user: AuthedUser, b: Record<strin
   await ensureProfile(user.userId, user.handle || 'Player');
   const me = await getProfile(user.userId);
   if (!me?.username) refuse(409, 'Choose a username first, so the schedule can name you.');
-  const teamName = await cleanPublic(str(b.name, 40), 'team name');
+  const teamName = await cleanPublic(nameText(b.name, 40), 'team name');
   const number = b.number === undefined || b.number === null || b.number === '' ? null : intIn(b.number, 0, 999999);
   if (b.number !== undefined && b.number !== null && b.number !== '' && number === null) refuse(400, 'A team number is a whole number up to 999999.');
   let partnerId: string | null = null;
@@ -2144,7 +2147,7 @@ async function entriesRoute(
       if (p.ok) partnerId = p.userId;
       if (partnerId === found.userId) refuse(400, 'A duo is two different players.');
     }
-    const name = (await cleanPublic(str(b.name, 40), 'team name')) || found.handle;
+    const name = (await cleanPublic(nameText(b.name, 40), 'team name')) || found.handle;
     const added = await db.tx(async (query) => {
       const locked = await db.lockCompetition(query, comp.id);
       if (!locked) refuse(404, 'No such competition.');
@@ -2215,7 +2218,7 @@ async function entriesRoute(
       return {};
     }
     case 'rename': {
-      const nm = await cleanPublic(str(b.name, 40), 'team name');
+      const nm = await cleanPublic(nameText(b.name, 40), 'team name');
       if (!nm) refuse(400, 'A name is required.');
       await db.updateEntry(entry.id, { name: nm, number: b.number === undefined ? undefined : intIn(b.number, 0, 999999) });
       await db.addLog(comp.id, user.userId, 'entry.rename', { entry: entry.id, from: name, to: nm, users: usersOf(entry) });

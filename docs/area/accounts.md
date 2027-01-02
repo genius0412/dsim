@@ -181,6 +181,16 @@ canonicalizes `pathname + search` on mount, so anything put there is stripped.
 
 ### Names, reports, the boot and account deletion (merge audit, 2026-11-26)
 
+- **LINKING GITHUB OR DISCORD ENDS ON THE ACCOUNT PAGE** (`server/oauthLink.ts`, `/api/link/*`). The
+  signed `state` is keyed from that provider's client secret, so any machine reads it and a deploy does not
+  break a link in progress. The callback links nothing: it sends the browser to `/account` with the code and
+  state in the fragment, the first script in `index.html` takes them out of the address, and `LinkedAccounts`
+  posts them to `finish`, which requires the signed-in account to be the one that started. Signed out, or a
+  different account: a sentence and no link. ⚠️ **Website first, then the server.** An old server links in
+  its callback and the new page still words `?link=ok`; a new server with an old page shows "Couldn’t finish
+  linking" and links nothing. A link started before this deploy and finished after it is refused once.
+  ⚠️ **`APP_ORIGIN` IS REQUIRED**: unset, there is no known site to finish on, so the callback carries no code
+  or state, links nothing and logs `[link] APP_ORIGIN is not set`.
 - ⚠️ **THE HOSTED MODERATION BUDGET HAS TWO POOLS AND TWO BEHAVIOURS** (`server/moderation.ts`). The
   provider key's rate limit is one counter of 300 calls a minute. A PUBLIC probe
   (`moderateName(raw, { probe: true })`, used only by the unauthenticated `GET /api/username-available`)
@@ -197,10 +207,18 @@ canonicalizes `pathname + search` on mount, so anything put there is stripped.
   account name went public. It goes through `firstHandle` now, which fails CLOSED to "Player": an address,
   a refused name, or one nobody could check. The hosted model's own `flagged` also misses one-word
   spellings, so a hate score of 0.25 refuses too (`HATE_REFUSE`, measured over every live name).
+- ⚠️ **ONE NAME CLEANER, `cleanName` (`src/sim/cleanName.ts`), BEFORE ANY LENGTH CHECK.** Account, sign-up,
+  admin rename, guest, watcher, robot (`coerceSpec`), team and competition names all go through it: no
+  invisible, control or direction characters, and at least one visible one. A new door that stores or shows a
+  name calls it too. Do not swap it for `\p{C}`: that breaks emoji families, Persian and Hindi. A joiner or an
+  emoji selector stays only where it does something (`KEPT`), and the word list reads a name without any.
 - **THE LIST REACHES OLD NAMES ONLY THROUGH THE SWEEP** (`server/db/nameSweep.ts`,
   `POST /api/admin/name-sweep`, admin or `ADMIN_SECRET`): a dry run lists the stored display names,
-  usernames and record robot / team names the list refuses; `apply=1` renames, clears and rewrites them,
-  audited. Local list only, and never automatic: a person reads the dry run first. Run it after every
+  usernames and record robot / team names the list refuses, and the names holding characters `cleanName`
+  removes; `apply=1` renames, clears and rewrites them, audited. A hidden-character name becomes its
+  cleaned self, or the @username (else "Player") when under two characters are left. `shared: true` means
+  another account already shows the new name: the rename still happens, because display names are not unique.
+  An @username is never set. Local list only, and never automatic: a person reads the dry run first. Run it after every
   change to `MODERATION_BLOCKLIST`. Stored replays are cleaned as they are read (`cleanStoredSpec`).
 - ⚠️ **A `-word` ENTRY IS AN EXCEPTION** (a given name containing a starred word). A server older than
   2026-12-24 reads it as a word to BLOCK: deploy the code first, then set the list.
@@ -890,6 +908,15 @@ and refuses any group that puts two of them on opposite alliances (`friendsOppos
 `bestSplit` prefers a clash-free split, and a group with none is skipped). Cost: two friends
 alone in one bucket cannot match each other and wait for a third player. **`partySize` (2) is load-bearing** — the members enqueue seconds apart, and
 without it the first arrival reads as a complete unit and is swallowed by an open group.
+**A party is one bucket** (`bucketKey`: season, site, build): when a member arrives in another one than its mate,
+queued or in a match being written, `enqueue` takes both out and tells both what to do. The client learns of a new build within two minutes
+(`src/net/version.ts`), so after a deploy this is a refresh, and the open queue already splits the same way.
+**A player who leaves while the match is being WRITTEN is not in it**: `assign` checks the `staging` map after
+the write and, when a member is gone, deletes the row, sends nobody, and `restoreGroup` puts the rest back in
+their places. **A cancel that crosses `matchAssigned`** takes the match back if nobody has claimed its row
+(`Matchmaker.cancel`, the same delete-returning as a room's claim, so only one of them gets it), once per account per
+ten minutes. The others get `match_gone` at the room's door and search again: they are not re-queued, because their
+clients have already closed the queue. A socket that only closes, or a player who never comes, is still a no-show.
 **The token is VERIFIED, never trusted** (`challengeParty` → `verifyParty`): it resolves
 against the real challenge row and only answers for an account named on it, so two clients
 can't agree on a string and stage themselves a rated match, and a guessed token can't join a

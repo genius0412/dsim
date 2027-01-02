@@ -7,6 +7,8 @@ import { simModuleFor } from '../games/sim';
 import { coerceSpec, coerceAssists, coerceStartPose, DEFAULT_SPEC, DEFAULT_ASSISTS } from '../sim/spawn';
 import { clamp } from '../math';
 import { standardizeSpec } from '../sim/standard';
+import { withoutFit } from '../sim/fitBudget';
+import { cleanName } from '../sim/cleanName';
 
 /**
  * SERVER-SIDE untrusted-input sanitization for the lobby model. Everything a
@@ -28,7 +30,7 @@ import { standardizeSpec } from '../sim/standard';
  */
 
 export function coerceName(raw: unknown, fallback: string): string {
-  return typeof raw === 'string' && raw.trim() ? raw.slice(0, 24) : fallback;
+  return (typeof raw === 'string' && cleanName(raw, 24)) || fallback;
 }
 
 /**
@@ -166,8 +168,9 @@ export function sanitizeReplay(raw: unknown, game?: GameId): Replay | null {
     if (seen.has(id)) return null; // two robots with one id cannot be spawned
     seen.add(id);
     // the SAME coercion `createWorld` runs, so a stored setup can never spawn a robot the
-    // builder would not have offered
-    const setup = coerceSetup({ ...(raws as RobotSetup), id }, replayGame);
+    // builder would not have offered. Except the search for the nearest build that fits, up to a second for an older
+    // build's robot: whoever plays the replay runs it, and gets the same robot. Without it a robot costs under 2 ms
+    const setup = withoutFit(() => coerceSetup({ ...(raws as RobotSetup), id }, replayGame));
     // ...but at the size it was RECORDED at: a limit raised since must not resize an old robot
     const recorded = (raws as RobotSetup).spec;
     if (recorded && typeof recorded === 'object') setup.spec = simModuleFor(replayGame).recordedSpec?.(setup.spec, recorded, patch) ?? setup.spec;

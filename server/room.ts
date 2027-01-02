@@ -68,6 +68,7 @@ import {
   type ServerMsg,
 } from '../src/net/protocol';
 import { coerceStartIndex, sanitizePlayerPatch } from '../src/net/sanitize';
+import { admitPatch, ROBOT_UNFIT } from '../src/net/fitDoor';
 import { allianceDuo, categoryDefaultIndex, derivedRole, indexCategory } from '../src/net/startRoles';
 import {
   IMPORT_OFF_REFUSED,
@@ -146,6 +147,15 @@ export interface PersistOutcome {
    *  claim filed from the results screen can point at the match a moderator has to open. */
   matchId?: string;
 }
+
+/** a patch with its robot left out: the team fields ride the spec when one is sent, so they go with it */
+const withoutSpec = (patch: unknown): Record<string, unknown> => {
+  const rest = { ...(patch as Record<string, unknown>) };
+  delete rest.spec;
+  delete rest.teamName;
+  delete rest.teamNumber;
+  return rest;
+};
 
 const ZERO_CMD: RobotCommand = { driveX: 0, driveY: 0, rotate: 0, leftDrive: 0, rightDrive: 0, intake: false, fire: false };
 /** send an authoritative snapshot every N ticks. 2 = 30 Hz: the client hard-snaps
@@ -2543,7 +2553,14 @@ export class Room {
         const raw = this.vetImportedPatch(c, msg.patch);
         // sanitize the patch against this player's current config: a spoofed
         // spec/size/assist patch is clamped to legal ranges before it applies
-        const patch = sanitizePlayerPatch(raw, c.player, this.game);
+        let patch = admitPatch(raw, c.player, this.game);
+        if (!patch) {
+          // the robot does not fit: the seat keeps the one it has, and the rest of the patch still applies.
+          // ⚠️ A build from before sandbox robots (and so before `isRobotRefusal`) reads any error in a staged
+          // match as its cancellation and closes the socket, which is charged: there the roster says it alone
+          if (!this.pendingMatch || hasSandboxCap(c.caps)) c.send({ t: 'error', code: ROBOT_REFUSED_CODE, message: ROBOT_UNFIT });
+          patch = sanitizePlayerPatch(withoutSpec(raw), c.player, this.game);
+        }
         // the sent spec has no import ⇒ the robot is standard, whatever the patch's base held
         // (`coerceSpec` starts from the seat's CURRENT spec)
         if (patch.spec && !isImportedSpec((raw as { spec?: unknown } | null)?.spec)) patch.spec = stripImported(patch.spec);
@@ -2790,12 +2807,7 @@ export class Room {
     // the host's "Not allowed" carries its code; any other refusal of a patch says it is only that, so a
     // strategy window does not read it as its match being cancelled (`isRobotRefusal`)
     c.send({ code: ROBOT_REFUSED_CODE, ...importErrorFrame(refusal) });
-    // the team fields ride the spec when one is sent, so they go with it
-    const rest = { ...(rawPatch as Record<string, unknown>) };
-    delete rest.spec;
-    delete rest.teamName;
-    delete rest.teamNumber;
-    return rest;
+    return withoutSpec(rawPatch);
   }
 
   private onInput(id: string, tick: number, q: unknown, ack?: number, gen?: number): void {
@@ -4073,6 +4085,7 @@ export class Room {
   private finalizeMatch(): void {
     if (this.finalized || !this.world || !this.recorder) return;
     this.finalized = true;
+    if (this.ranked) this.broadcastRematch(); // the vote opens now (`rematchClosed`)
     // the match is DECIDED — free every single-game lock so players can immediately
     // start a fresh game (the room lingers in 'post' only for the results screen)
     this.releaseActiveUsers();
@@ -4346,9 +4359,17 @@ export class Room {
    *
    * In a matchmade room the rematch is UNRATED (`maybeRematch` clears `this.ranked`): it was a
    * second rated match that skipped the matchmaker, and its standing was judged like the first.
+   *
+   * ⚠️ THE VOTE OPENS ONCE THE RATED MATCH IS FINAL. Until then no tally is sent, and a client with
+   * no tally draws no button (`GameController.rematchTally`).
    */
+  private rematchClosed(): boolean {
+    return !!this.pendingMatch?.competition || (this.ranked && !this.finalized);
+  }
+
   private voteRematch(id: string, on: boolean): void {
     if (!this.clients.has(id)) return; // spectators do not get a vote
+    if (this.rematchClosed()) return;
     if (on) this.rematchVotes.add(id);
     else this.rematchVotes.delete(id);
     this.broadcastRematch();
@@ -4362,8 +4383,8 @@ export class Room {
   }
 
   private broadcastRematch(): void {
-    // no vote to show in a competition room (see the `rematch` case)
-    if (this.pendingMatch?.competition) return;
+    // no vote to show in a competition room (see the `rematch` case) or a live rated match
+    if (this.rematchClosed()) return;
     const ids = this.connectedDrivers();
     const votes = ids.filter((i) => this.rematchVotes.has(i)).length;
     /**
@@ -4376,8 +4397,11 @@ export class Room {
      * visibly missing from the roster. `matchSetups` is empty before the first match and after
      * a recycle, where the connected count is the only answer there is (and a one-driver record
      * room must keep reporting 1, or the client grows a 1/1 ballot where it shows a button).
+     *
+     * After a RATED match an empty seat reads 0, which draws no button at all: these were strangers
+     * and the one who left is in another queue. They get it back if the seat is filled again.
      */
-    const need = Math.max(ids.length, this.matchSetups.length);
+    const need = this.ranked && !this.rematchSeatsHeld() ? 0 : Math.max(ids.length, this.matchSetups.length);
     for (const c of this.clients.values()) {
       c.send({ t: 'rematch', votes, need, you: this.rematchVotes.has(c.id) });
     }

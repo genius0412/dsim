@@ -2,6 +2,7 @@ import { envVar } from './runtimeEnv';
 import { blocklistHit, parseBlocklist } from './blocklist';
 // `specDefaults` is a LEAF on purpose (see its own header) — importing it here adds no
 // browser-hostile weight to the modules `server/room.ts` pulls into the LAN host's tab.
+import { cleanName } from '../src/sim/cleanName';
 import { DEFAULT_SPEC } from '../src/sim/specDefaults';
 import type { RobotSpec } from '../src/types';
 /**
@@ -181,9 +182,10 @@ export const locallyBlocked = (raw: string | null | undefined): boolean => !!raw
  * is not blocked, they start as "Player" and can set a name themselves.
  */
 export async function firstHandle(raw: string): Promise<string> {
-  const name = (raw ?? '').trim();
+  const name = cleanName(raw ?? '');
+  if (!name) return raw?.trim() ? 'Player' : '';
   if (/\S@\S+\.\S/.test(name)) return 'Player';
-  if (!name || !moderationEnabled) return name;
+  if (!moderationEnabled) return name;
   const r = await moderateName(name);
   return r.allowed && r.checked ? name : 'Player';
 }
@@ -257,10 +259,12 @@ export async function scrubSpecNames(spec: RobotSpec): Promise<RobotSpec> {
 }
 
 /** `scrubSpecNames` with the LOCAL list only, for a stored replay as it is read: one saved before a
- * word was on the list still draws that word over the robot. Same object when clean. */
+ * word was on the list, or before names were cleaned (`cleanName`), still draws that name over the
+ * robot. Same object when clean. */
 export function cleanStoredSpec(spec: RobotSpec): RobotSpec {
-  const name = locallyBlocked(spec.name);
-  const team = locallyBlocked(spec.teamName);
-  if (!name && !team) return spec;
-  return { ...spec, name: name ? DEFAULT_SPEC.name : spec.name, teamName: team ? '' : spec.teamName };
+  // `?? ''`: a very old container may lack one
+  const was = { name: spec.name ?? '', teamName: spec.teamName ?? '' };
+  const name = was.name && ((!locallyBlocked(was.name) && cleanName(was.name)) || DEFAULT_SPEC.name);
+  const teamName = locallyBlocked(was.teamName) ? '' : cleanName(was.teamName);
+  return name === was.name && teamName === was.teamName ? spec : { ...spec, name, teamName };
 }

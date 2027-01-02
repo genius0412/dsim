@@ -811,6 +811,27 @@ export function startLink(provider: LinkProvider): Promise<{ url: string }> {
   return authedJson(`/api/link/${provider}/start`);
 }
 
+/** what a provider sent this page back with */
+export interface LinkReturn {
+  provider: LinkProvider;
+  code: string;
+  state: string;
+}
+
+/** the link this page load came back from, once: `index.html` took it out of the address */
+export function takeLinkReturn(): LinkReturn | null {
+  const w = window as { __dsimLink?: LinkReturn };
+  const r = w.__dsimLink;
+  delete w.__dsimLink;
+  return r && (r.provider === 'github' || r.provider === 'discord') ? r : null;
+}
+
+/** finish it, as whoever is signed in here. The server links only the account that started it. */
+export async function finishLink({ provider, code, state }: LinkReturn): Promise<void> {
+  if (!(await getAuthToken())) throw new Error('You’re signed out, so nothing was linked. Sign in, then connect it again.');
+  await authedJson(`/api/link/${provider}/finish`, { method: 'POST', body: JSON.stringify({ code, state }) });
+}
+
 /** disconnect. For GitHub the server also takes the star badge and decal back. */
 export function unlinkProvider(provider: LinkProvider): Promise<{ unlinked: boolean }> {
   return authedJson(`/api/link/${provider}/unlink`, { method: 'POST' });

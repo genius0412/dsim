@@ -9497,13 +9497,6 @@ body:has(.ds-tut-quiet.open, .ds-tut.done) .ds-queuechip {
   color: var(--ds-ink);
 }
 
-/* ── THE STAR REWARD HINT (`ui/StarReward.tsx`) ─────────────────────────────────────────────
-   Linked GitHub but no star: one quiet sentence, no emphasis. The reward itself, when there is
-   one, is the claim dialog's (`.rw-*` below). */
-.star-reward .ds-hint {
-  margin: 0;
-}
-
 /* ====================================================================================
    BADGES — `src/ui/BadgeMark.tsx`, `src/badges.ts` (0048). A SIBLING of `.sup-badge`, told
    apart from it by SHAPE: a crest for the ranked podium, a bookmark ribbon for the record

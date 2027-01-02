@@ -512,6 +512,21 @@ The old P2P lockstep/mesh/TURN/Supabase-lobby is DELETED. Full roadmap: `docs/ne
     client asks `isRobotRefusal` (the code, or the sentence from a server that sends none), only once its
     window is open: the same sentence before that is a refused join. The window offers standard robots only
     (`strategyPicks`, the builder's `standardOnly`).
+- ⚠️ **A ROBOT THAT DOES NOT FIT IS REFUSED AT THE SERVER'S DOORS** (`src/net/fitDoor.ts`, 2026-12-30). ⚠️ **A SERVER
+  CHANGE, it needs a deploy.** The full search for the nearest one that fits (`bbFitBuild`) is the builder's. `join`, `queue` and an `update` patch (and the tab that hosts a LAN room) give
+  a robot 4 tries (`boundedFit`); a robot a client has fitted needs 1. One from a page older than the size rules gets 512 more, while
+  the door has spent under a twentieth of its time on that (`fitted`). Past either it is refused with `robot_refused`. No robot sent is
+  the game's default and is always taken. The builder, matches and replays being played search in full, as before.
+  - **A driver on a staged roster is never refused at `join`** (`admitCalled`): a full search once per driver per match,
+    kept in `calledFits`, and a later odd robot of theirs is answered with that one, so reconnecting does not search again.
+  - In a staged match, a client without the sandbox cap is not told its patch's robot was refused: it would read
+    any `error` as a cancellation and leave. Its roster shows the robot it kept.
+  - An uploaded replay is never searched or refused over its robot (`withoutFit`): it is stored as recorded, and whoever plays it
+    runs the search and gets the same robot. The search does not run on the server.
+  - A custom room shows the refusal and the robot the seat still has until the next pick (`Lobby.tsx` `robotRefused`).
+  - **A join whose room went away while it waited is made again** (`joinRoom`, before the seat): the player who opened the room
+    was refused, or it emptied. And a socket with a join under way may not queue, watch or rejoin (`joining`).
+  - ⚠️ A new door that takes a spec off the wire goes through `fitDoor.ts`, never `sanitizePlayer` alone.
 - ⚠️ **IMPORTED ROBOTS GO PUBLIC: THE SERVER HALF (`'imports2'`, 2026-11-26).** ⚠️ **A SERVER CHANGE, it needs a deploy.** Still ALPHA ONLY (above): this is what has to be true on every machine BEFORE the flip adds `'stable'` to `IMPORTER_CHANNELS`, and it is correct with the importer closed (production today) and open. The server enforces every rule here; the client only avoids asking for what will be refused. Nothing is per tick (`costprobe` bytes unchanged).
   - **`'imports2'` is a SERVER cap only**, and `advertisedCaps` keeps it on a CLOSED server too: `/api/presence` listing it (and lacking `robotImport`/`importVisuals`) is how the flip proves every region runs this code, closed. No client cap pairs it: every new server field is ignored by an older client, and every new client message is sent only to a server that advertises it.
   - **The wire, all additive:**
@@ -651,7 +666,10 @@ The old P2P lockstep/mesh/TURN/Supabase-lobby is DELETED. Full roadmap: `docs/ne
   RATED match that skipped the matchmaker, so a 2v2 driver who walked away from it was charged a
   leave. A ranked room's rematch is now unrated (`matchStart.ranked: false`; the button reads
   UNRATED REMATCH), its counters start from zero, and a vote is dropped with its socket, so it
-  can no longer complete the moment an iPad comes back to Safari. Checks: `smoke.ts` "score
+  can no longer complete the moment an iPad comes back to Safari. **The vote opens when the rated
+  match is final** (`Room.rematchClosed`): before that a vote is ignored and no tally is sent, so no
+  client draws the button; after it, an empty seat sends `need` 0, which hides it too. Casual and duo
+  record rooms still vote mid-match. Checks: `smoke.ts` "score
   screen:", "ranked rematch:", "rematch vote:". A server change: deploy it.
 - ⚠️ **THE ONE-GAME LOCK IS PER PROCESS, SO THE DOORS ALSO READ THE HEARTBEAT.** `userRoom`
   lives in one machine's memory, and a record run (selected region), a custom room (host region)
